@@ -111,7 +111,7 @@ test('a type changes, and every refused change is tried: old entries read back t
     {
       name: 'a kind changed',
       change: { label, fields: [title, steps, { ...cookNow, kind: 'text' }, servesNow] },
-      says: /^"Minutes" is a number field, and its kind is frozen, .* Add a new text field for this, and hide "Minutes"\.$/,
+      says: /^"Minutes" is a number field, and its kind is frozen, .* Add a new text field for this, and remove "Minutes"\.$/,
     },
     {
       name: "a removed field's key reused",

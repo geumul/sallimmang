@@ -113,7 +113,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A new kind for a field, after the first entry**
 
-> "Minutes" is a number field, and its kind is frozen, because the type already has entries. Add a new text field for this, and hide "Minutes".
+> "Minutes" is a number field, and its kind is frozen, because the type already has entries. Add a new text field for this, and remove "Minutes".
 
 **Making a field required while entries have it empty**
 
@@ -344,11 +344,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is in a folder that does not exist**
 
-> sallimmang: could not open /home/you/missing/data.sqlite: unable to open database file
+> sallimmang: could not open /home/you/missing/data.sqlite: unable to open database file. Check that the folder exists and that you can read and write in it, or point SALLIMMANG\_DB at a different file.
 
 **The database file is something else**
 
-> sallimmang: could not open /home/you/notes.txt: file is not a database
+> sallimmang: could not open /home/you/notes.txt: file is not a database. If your data is in this file, it is damaged: put a copy you saved earlier in its place. If not, point SALLIMMANG\_DB at a different file.
 
 **The database belongs to another program**
 
@@ -357,6 +357,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **The same, from a program that numbers its files**
 
 > sallimmang: /home/you/numbered.sqlite is not a sallimmang database. Point SALLIMMANG\_DB at a different file.
+
+**The database file is cut short**
+
+> sallimmang: could not open /home/you/cut.sqlite: database disk image is malformed. If your data is in this file, it is damaged: put a copy you saved earlier in its place. If not, point SALLIMMANG\_DB at a different file.
+
+**Another program is holding the database**
+
+> sallimmang: could not open /home/you/whole.sqlite: database is locked. Another program is using the file. Close it (another sallimmang, or a database viewer) and start again.
 
 **The database is from a newer sallimmang**
 
