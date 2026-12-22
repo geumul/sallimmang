@@ -1,0 +1,380 @@
+// Every refusal a person or a script can get, provoked through the real interface and written down in
+// docs/refusals.md, so they can all be read in one go. This test fails when the file no longer says what the code
+// says. After changing or adding a refusal: REFUSALS=write npm test
+//
+// A new refusal only shows up in the file once it has a case here.
+
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { buildApp } from '../src/app.ts';
+import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
+import { listenErrorMessage } from '../src/listen-error.ts';
+import { openStore, type Store } from '../src/store.ts';
+import { issueToken } from '../src/tokens.ts';
+import { changeType, createType, type FieldChange } from '../src/types.ts';
+
+const file = fileURLToPath(new URL('../docs/refusals.md', import.meta.url));
+const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
+
+const PASSWORD = 'correct horse';
+const HOST = 'localhost:3000';
+
+type Form = Record<string, string>;
+type Sent = { form?: Form; signedIn?: boolean; origin?: string };
+
+// A fresh app on an empty file, with a way to use the admin and the API.
+async function world(t: TestContext) {
+  const store: Store = openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-refusals-')), 'data.sqlite'));
+  const app = buildApp({ store, password: PASSWORD, wrongGuessDelayMs: 0 });
+  await app.ready();
+  let open = true;
+  const close = (): void => {
+    if (open) store.close();
+    open = false;
+  };
+  t.after(async () => {
+    await app.close();
+    close();
+  });
+
+  const form = (values: Form) => new URLSearchParams(values).toString();
+  const login = await app.inject({
+    method: 'POST',
+    url: '/admin/login',
+    headers: { host: HOST, origin: `http://${HOST}`, 'content-type': 'application/x-www-form-urlencoded' },
+    payload: form({ password: PASSWORD }),
+  });
+  const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+
+  async function admin(method: 'GET' | 'POST', url: string, sent: Sent = {}): Promise<string> {
+    const headers: Form = { host: HOST, origin: sent.origin ?? `http://${HOST}` };
+    if (sent.signedIn !== false) headers.cookie = cookie;
+    if (sent.form) headers['content-type'] = 'application/x-www-form-urlencoded';
+    const res = await app.inject({ method, url, headers, payload: sent.form && form(sent.form) });
+    assert.ok(res.statusCode >= 400, `${method} ${url} was not refused: ${res.statusCode}`);
+    if (!String(res.headers['content-type']).startsWith('text/html')) {
+      const body = res.json() as { error: string; message: string };
+      return `${body.error}: ${body.message}`;
+    }
+    return wordsOn(res.body);
+  }
+
+  const writer = issueToken(store, { name: 'script', access: 'read+write' }).secret;
+
+  type Call = { token?: string | null; body?: unknown; raw?: string | Buffer; contentType?: string };
+  async function api(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, call: Call = {}): Promise<string> {
+    const headers: Form = {};
+    const token = call.token === undefined ? writer : call.token;
+    if (token !== null) headers.authorization = `Bearer ${token}`;
+    const payload = call.body === undefined ? call.raw : JSON.stringify(call.body);
+    if (payload !== undefined) headers['content-type'] = call.contentType ?? 'application/json';
+    const res = await app.inject({ method, url: `/api${url}`, headers, payload });
+    assert.ok(res.statusCode >= 400, `${method} ${url} was not refused: ${res.statusCode}`);
+    const { error } = res.json() as { error: { message: string; fields: { message: string }[] } };
+    return [error.message, ...error.fields.map((field) => `- ${field.message}`)].join('\n');
+  }
+
+  return { store, admin, api, close };
+}
+
+// What the page says about the refusal: the paragraphs and field messages of its alert, or of the whole page
+// when it has none. What is shown of the data (entry names, saved values, typed text) is only marked, in brackets.
+function wordsOn(page: string): string {
+  const part = page.match(/<div role="alert">([\s\S]*?)<\/div>/)?.[1] ?? page.match(/<main>([\s\S]*?)<\/main>/)![1]!;
+  const marked = part
+    .replace(/<textarea[\s\S]*?<\/textarea>/g, ' [the typed text, in a box to copy from]')
+    .replace(/<dl>[\s\S]*?<\/dl>/g, '<p>[each field and its saved value]</p>')
+    .replace(/<ul>(<li><a href="\/admin\/types\/[^/"]+\/entries\/[^"]+">[^<]*<\/a><\/li>)+<\/ul>/g, '<p>[the entries, by name, as links]</p>');
+  return [...marked.matchAll(/<(h1|p|li)>([\s\S]*?)<\/\1>/g)]
+    .map((m) => `${m[1] === 'li' ? '- ' : ''}${unescape(m[2]!.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()}`)
+    .join('\n');
+}
+
+function unescape(text: string): string {
+  return text.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+}
+
+const title: FieldChange = { label: 'Title', kind: 'text', required: true };
+const minutes: FieldChange = { label: 'Minutes', kind: 'number', required: false };
+
+// A type "recipe" with a required Title and a Minutes field.
+function withRecipe(store: Store): void {
+  assert.ok(createType(store, { label: 'Recipe', fields: [title, minutes] }).ok);
+}
+
+function addRecipe(store: Store, data: Record<string, unknown> = { title: 'Soup' }) {
+  const saved = createEntry(store, 'recipe', data);
+  assert.ok(saved.ok);
+  return saved.entry;
+}
+
+// The form for changing "recipe" as the admin would send it, with some boxes altered. `null` unticks or drops one.
+function typeForm(changes: Record<string, string | null> = {}, version = 1): Form {
+  const form: Record<string, string | null> = {
+    version: String(version),
+    type_label: 'Recipe',
+    keep_title: 'on',
+    label_title: 'Title',
+    required_title: 'on',
+    keep_minutes: 'on',
+    label_minutes: 'Minutes',
+    ...changes,
+  };
+  return Object.fromEntries(Object.entries(form).filter((pair): pair is [string, string] => pair[1] !== null));
+}
+
+function removeMinutes(store: Store): void {
+  const changed = changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] });
+  assert.ok(changed.ok);
+}
+
+async function collect(t: TestContext): Promise<string> {
+  const out: string[] = [
+    '# Every refusal',
+    '',
+    'Written by `test/refusals.test.ts`, so don\'t edit it here. After changing or adding a message, run',
+    '`REFUSALS=write npm test`. Names, numbers and ids are the ones the test happened to use.',
+  ];
+  const section = (name: string) => out.push('', `## ${name}`);
+  const say = (when: string, words: string) => {
+    const quoted = words
+      .replace(/[\\`*_<>[\]]/g, '\\$&')
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n>\n')
+      // Field messages are a list, so they stay together.
+      .replace(/(> - .*)\n>\n(?=> - )/g, '$1\n');
+    out.push('', `**${when}**`, '', quoted);
+  };
+
+  section('Admin: logging in and getting around');
+  {
+    const { admin } = await world(t);
+    say('A form sent from another site', await admin('POST', '/admin/tokens', { origin: 'http://elsewhere.example', form: {} }));
+    say('A form sent after being logged out', await admin('POST', '/admin/tokens', { signedIn: false, form: { name: 'n' } }));
+    say('A page that does not exist', await admin('GET', '/admin/nothing'));
+    say('A wrong password', await admin('POST', '/admin/login', { signedIn: false, form: { password: 'guess' } }));
+  }
+  {
+    const { admin, close } = await world(t);
+    close();
+    say('Something broke on the server, opening a page', await admin('GET', '/admin'));
+    say('Something broke on the server, sending a form', await admin('POST', '/admin/types', { form: { type_label: 'Recipe' } }));
+  }
+  {
+    // Its own app, with the wait switched on, so the second guess lands inside it.
+    const store = openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-refusals-')), 'data.sqlite'));
+    const app = buildApp({ store, password: PASSWORD });
+    await app.ready();
+    t.after(async () => {
+      await app.close();
+      store.close();
+    });
+    const guess = () =>
+      app.inject({
+        method: 'POST',
+        url: '/admin/login',
+        headers: { host: HOST, origin: `http://${HOST}`, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: 'password=guess',
+      });
+    await guess();
+    say('Another try straight after a wrong password', wordsOn((await guess()).body));
+  }
+
+  section('Admin: tokens');
+  {
+    const { admin } = await world(t);
+    say('No name', await admin('POST', '/admin/tokens', { form: { name: ' ', access: 'read' } }));
+    say('No access chosen (only a hand-made request can do this)', await admin('POST', '/admin/tokens', { form: { name: 'n' } }));
+  }
+
+  section('Admin: making a type');
+  {
+    const { admin, store } = await world(t);
+    const make = (form: Form) => admin('POST', '/admin/types', { form: { type_label: 'Recipe', ...form } });
+    say('No name', await make({ type_label: '' }));
+    say('A name no key can be made from', await make({ type_label: '살림' }));
+    say('A key with characters it cannot have', await make({ type_key: 'My Recipes' }));
+    say('A field label no key can be made from', await make({ new_label_0: '2 eggs', new_kind_0: 'text' }));
+    say(
+      'Two fields with one key',
+      await make({ new_label_0: 'Title', new_kind_0: 'text', new_label_1: 'title', new_kind_1: 'text' }),
+    );
+    say('A kind that is not on the menu (only a hand-made request can do this)', await make({ new_label_0: 'Day', new_kind_0: 'date' }));
+    withRecipe(store);
+    say('A key another type has', await make({}));
+  }
+
+  section('Admin: changing a type');
+  {
+    const { admin, store } = await world(t);
+    withRecipe(store);
+    assert.ok(createType(store, { label: 'Book', fields: [] }).ok);
+    const change = (form: Form) => admin('POST', '/admin/types/recipe', { form });
+    say('Somebody changed the type since this form was opened', await change(typeForm({}, 0)));
+    say('No name', await change(typeForm({ type_label: '' })));
+    say('No name on a field', await change(typeForm({ label_minutes: '' })));
+    say('A key another type has', await change(typeForm({ type_key: 'book' })));
+    removeMinutes(store);
+    say(
+      'A new field with the key of a removed one',
+      await change(typeForm({ new_label_0: 'Minutes', new_kind_0: 'number', keep_minutes: null }, 2)),
+    );
+  }
+  {
+    const { admin, store } = await world(t);
+    withRecipe(store);
+    // The form below was opened before the first entry, so it still offers keys and kinds.
+    addRecipe(store);
+    const change = (form: Form) => admin('POST', '/admin/types/recipe', { form });
+    say('A new key for the type, after its first entry', await change(typeForm({ type_key: 'dish' })));
+    say('A new key for a field, after the first entry', await change(typeForm({ key_minutes: 'cook_time' })));
+    say('A new kind for a field, after the first entry', await change(typeForm({ kind_minutes: 'text' })));
+    addRecipe(store);
+    say('Making a field required while entries have it empty', await change(typeForm({ required_minutes: 'on' })));
+    say(
+      'Adding a required field to a type with entries',
+      await change(typeForm({ new_label_0: 'Source', new_kind_0: 'text', new_required_0: 'on' })),
+    );
+    for (let i = 0; i < 19; i++) addRecipe(store);
+    say('The same with more than twenty entries in the way', await change(typeForm({ required_minutes: 'on' })));
+  }
+  {
+    const { admin, store } = await world(t);
+    withRecipe(store);
+    addRecipe(store);
+    removeMinutes(store);
+    const form = typeForm({ keep_minutes: null, back_minutes: 'on', required_minutes: 'on' }, 2);
+    say('Bringing a removed field back as required', await admin('POST', '/admin/types/recipe', { form }));
+  }
+
+  section('Admin: entries');
+  {
+    const { admin, store } = await world(t);
+    withRecipe(store);
+    const add = (form: Form) => admin('POST', '/admin/types/recipe/entries', { form });
+    say('A required box left empty, and a number box with words in it', await add({ f_title: '', f_minutes: 'ten' }));
+    say('A whole number too big to keep exactly', await add({ f_title: 'Soup', f_minutes: '9007199254740993' }));
+
+    const entry = addRecipe(store);
+    const url = `/admin/types/recipe/entries/${entry.id}`;
+    assert.ok(updateEntry(store, 'recipe', entry.id, 1, { minutes: 5 }).ok);
+    say(
+      'Saving an entry somebody else saved in the meantime',
+      await admin('POST', url, { form: { version: '1', f_title: 'Stew', f_minutes: '' } }),
+    );
+    say('Deleting an entry somebody else saved in the meantime', await admin('POST', `${url}/delete`, { form: { version: '1' } }));
+    removeMinutes(store);
+    say(
+      'Saving text typed into a field that was removed in the meantime',
+      await admin('POST', url, { form: { version: '2', f_title: 'Soup', f_minutes: '45' } }),
+    );
+    assert.ok(deleteEntry(store, 'recipe', entry.id, 2).ok);
+    say('Saving an entry somebody deleted in the meantime', await admin('POST', url, { form: { version: '2', f_title: 'Stew' } }));
+    say('Opening an entry that was deleted', await admin('GET', url));
+    say('A form with more than 1 MB of text', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'x'.repeat(1_100_000) } }));
+  }
+
+  section('API');
+  {
+    const { api, store, close } = await world(t);
+    withRecipe(store);
+    const entries = '/types/recipe/entries';
+    const entry = addRecipe(store);
+    const one = `${entries}/${entry.id}`;
+    const reader = issueToken(store, { name: 'viewer', access: 'read' }).secret;
+
+    say('No token', await api('GET', '/types', { token: null }));
+    say('A token that is not known', await api('GET', '/types', { token: 'slm_nope' }));
+    say('Writing with a read token', await api('POST', entries, { token: reader, body: { data: {} } }));
+    say('A path that does not exist', await api('GET', '/nothing'));
+    say('PUT', await api('PUT', one, { body: {} }));
+    say('A type that does not exist', await api('GET', '/types/book/entries'));
+    say('An entry that does not exist', await api('GET', `${entries}/nope`));
+    say('Changing an entry that does not exist', await api('PATCH', `${entries}/nope`, { body: { version: 1, data: {} } }));
+    say('Deleting an entry that does not exist', await api('DELETE', `${entries}/nope?version=1`));
+    say('A body that is not sent as JSON', await api('POST', entries, { raw: 'title=Soup', contentType: 'text/plain' }));
+    say('A body that is not UTF-8', await api('POST', entries, { raw: Buffer.from([0x22, 0xff, 0x22]) }));
+    say('Broken JSON', await api('POST', entries, { raw: '{"data":' }));
+    say('A body over 1 MB', await api('POST', entries, { raw: `"${'x'.repeat(1_100_000)}"` }));
+    say('Fields next to "data" instead of inside it', await api('POST', entries, { body: { title: 'Soup' } }));
+    say('No "data"', await api('POST', entries, { body: {} }));
+    say('A required field left out', await api('POST', entries, { body: { data: {} } }));
+    say(
+      'Values of the wrong kind, and a field that is not there',
+      await api('POST', entries, { body: { data: { title: 5, minutes: 'ten', colour: 'red' } } }),
+    );
+    say('A whole number too big to keep exactly', await api('POST', entries, { raw: '{"data":{"title":"Soup","minutes":9007199254740993}}' }));
+    say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
+    say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
+    say('A delete without the version', await api('DELETE', one));
+    say('A delete with an old version', await api('DELETE', `${one}?version=0`));
+    say('A list with a parameter it does not take', await api('GET', `${entries}?page=2`));
+    say('A limit out of range', await api('GET', `${entries}?limit=500`));
+    say('A cursor that is not one', await api('GET', `${entries}?cursor=abc`));
+    removeMinutes(store);
+    say('Sending a removed field', await api('PATCH', one, { body: { version: 1, data: { minutes: 3 } } }));
+    close();
+    say('Something broke on the server', await api('GET', '/types'));
+  }
+
+  section('Starting the server');
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'sallimmang-refusals-'));
+    const start = (env: Form): string => {
+      const full = { PATH: process.env.PATH, SALLIMMANG_PASSWORD: 'pw', PORT: '0', SALLIMMANG_DB: join(dir, 'ok.sqlite'), ...env };
+      const run = spawnSync(process.execPath, [main], { env: full, encoding: 'utf8', timeout: 10_000 });
+      assert.equal(run.status, 1, run.stderr);
+      return run.stderr.trim().replaceAll(dir, '/home/you');
+    };
+    const database = (name: string, sql: string): string => {
+      const path = join(dir, name);
+      const db = new DatabaseSync(path);
+      db.exec(sql);
+      db.close();
+      return path;
+    };
+
+    say('No password', start({ SALLIMMANG_PASSWORD: '' }));
+    say('A port that is not a number', start({ PORT: 'http' }));
+    const taken = createServer().listen(0, '127.0.0.1');
+    await once(taken, 'listening');
+    const port = (taken.address() as { port: number }).port;
+    say('The port is taken', start({ PORT: String(port) }).replaceAll(String(port), '3000').replaceAll(String(port + 1), '3001'));
+    taken.close();
+    // These two depend on the machine, so they are asked for directly.
+    const listen = (code: string) => `sallimmang: ${listenErrorMessage({ code }, { host: '10.1.2.3', port: 80 })}`;
+    say('A port this user may not use', listen('EACCES'));
+    say('An address this machine does not have', listen('EADDRNOTAVAIL'));
+    say('The database is in a folder that does not exist', start({ SALLIMMANG_DB: join(dir, 'missing', 'data.sqlite') }));
+    writeFileSync(join(dir, 'notes.txt'), 'buy more rope\n'.repeat(100));
+    say('The database file is something else', start({ SALLIMMANG_DB: join(dir, 'notes.txt') }));
+    say('The database belongs to another program', start({ SALLIMMANG_DB: database('other.sqlite', 'CREATE TABLE a (b)') }));
+    say('The same, from a program that numbers its files', start({ SALLIMMANG_DB: database('numbered.sqlite', 'PRAGMA user_version = 3') }));
+    say(
+      'The database is from a newer sallimmang',
+      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 9') }),
+    );
+  }
+
+  // Ids differ on every run.
+  return `${out.join('\n')}\n`.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID');
+}
+
+test('docs/refusals.md says what the code says', async (t) => {
+  const now = await collect(t);
+  if (process.env.REFUSALS === 'write') writeFileSync(file, now);
+  assert.equal(
+    readFileSync(file, 'utf8').replaceAll('\r\n', '\n'),
+    now,
+    'A refusal changed. Run "REFUSALS=write npm test", read what changed in docs/refusals.md, and commit it.',
+  );
+});

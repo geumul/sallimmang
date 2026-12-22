@@ -16,6 +16,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({ logger: options.logger ?? false });
 
   app.get('/health', async () => ({ ok: true }));
+  // The address in the log is the one people open first, and there's nothing at it but the way in.
+  app.get('/', async (_request, reply) => reply.redirect('/admin', 303));
   app.register(api, { prefix: '/api', store: options.store });
   app.register(admin, {
     prefix: '/admin',

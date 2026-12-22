@@ -1,0 +1,363 @@
+# Every refusal
+
+Written by `test/refusals.test.ts`, so don't edit it here. After changing or adding a message, run
+`REFUSALS=write npm test`. Names, numbers and ids are the ones the test happened to use.
+
+## Admin: logging in and getting around
+
+**A form sent from another site**
+
+> This form was sent from another site, so nothing was saved. Open the admin from its own address and try again.
+
+**A form sent after being logged out**
+
+> You were logged out, so nothing was saved or changed. What you sent is kept in this page, so don't close it.
+>
+> Log in (opens in a new tab), then come back here and press Send again.
+
+**A page that does not exist**
+
+> Not found
+>
+> There is no such page here. Check the address.
+
+**A wrong password**
+
+> That password isn't right. Check it and try again.
+
+**Something broke on the server, opening a page**
+
+> Something went wrong on the server, so this page can't be shown. The last lines where sallimmang is running say what it was. Once that's put right, load this page again.
+
+**Something broke on the server, sending a form**
+
+> Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.
+>
+> The last lines where sallimmang is running say what it was. Once that's put right, press Send again.
+
+**Another try straight after a wrong password**
+
+> Too many wrong passwords. Wait a few seconds and try again.
+
+## Admin: tokens
+
+**No name**
+
+> A token needs a name, so you can tell it apart later. Give it one, like recipe site.
+
+**No access chosen (only a hand-made request can do this)**
+
+> Choose read or read and write for this token.
+
+## Admin: making a type
+
+**No name**
+
+> A type needs a name. Give it one, like Recipe.
+
+**A name no key can be made from**
+
+> "살림" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, starting with a letter, like cook\_time. You can change it until the type has its first entry.
+
+**A key with characters it cannot have**
+
+> "My Recipes" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, and are 64 characters at most, like cook\_time.
+
+**A field label no key can be made from**
+
+> "2 eggs" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, starting with a letter, like cook\_time. You can change it until the type has its first entry.
+
+**Two fields with one key**
+
+> The key "title" is used by two fields. Give one of them another key.
+
+**A kind that is not on the menu (only a hand-made request can do this)**
+
+> "Day" has the kind "date", which isn't one of text, long text or number.
+
+**A key another type has**
+
+> There's already a type with the key "recipe". Pick another key for this one.
+
+## Admin: changing a type
+
+**Somebody changed the type since this form was opened**
+
+> "Recipe" changed since you opened it, so this change was not saved.
+>
+> Open the type as it is now (opens in a new tab), then make the change again there.
+
+**No name**
+
+> "Recipe" needs a name. Give it one, like Recipe.
+
+**No name on a field**
+
+> A field needs a name. Give it one, like Title.
+
+**A key another type has**
+
+> There's already a type with the key "book". Pick another key.
+
+**A new field with the key of a removed one**
+
+> The key "minutes" is already used on this type, or was used by a removed field. Keys are never reused, so pick another key for this field.
+
+**A new key for the type, after its first entry**
+
+> The key of "Recipe" is "recipe" and is frozen, because the type already has entries. Keys can be changed only until a type gets its first entry. Keep the key and change the label instead.
+
+**A new key for a field, after the first entry**
+
+> The key of "Minutes" is "minutes" and is frozen, because the type already has entries. Keys can be changed only until a type gets its first entry. Keep "minutes" and change the label instead.
+
+**A new kind for a field, after the first entry**
+
+> "Minutes" is a number field, and its kind is frozen, because the type already has entries. Add a new text field for this, and hide "Minutes".
+
+**Making a field required while entries have it empty**
+
+> "Minutes" can't be required yet: 2 entries have no value for it. Fill those entries in, then make it required.
+>
+> These entries are in the way:
+>
+> \[the entries, by name, as links\]
+
+**Adding a required field to a type with entries**
+
+> "Source" can't be required yet: 2 entries have no value for it. Add it as optional, fill those entries in, then make it required.
+>
+> These entries are in the way:
+>
+> \[the entries, by name, as links\]
+
+**The same with more than twenty entries in the way**
+
+> "Minutes" can't be required yet: 21 entries have no value for it. Fill those entries in, then make it required.
+>
+> These entries are in the way:
+>
+> \[the entries, by name, as links\]
+>
+> and 1 more. See all the entries of this type.
+
+**Bringing a removed field back as required**
+
+> "Minutes" can't be required yet: 1 entry has no value for it. Bring it back as optional, fill those entries in, then make it required.
+>
+> These entries are in the way:
+>
+> \[the entries, by name, as links\]
+
+## Admin: entries
+
+**A required box left empty, and a number box with words in it**
+
+> Not saved: 2 fields need fixing.
+>
+> - Title is required. Fill it in.
+> - Minutes has to be a number, like 12 or 2.5.
+
+**A whole number too big to keep exactly**
+
+> Not saved: 1 field needs fixing.
+>
+> - Minutes is too big to keep exactly. The largest whole number, above or below zero, is 9007199254740991. Keep longer ones, like serial numbers, in a text field.
+
+**Saving an entry somebody else saved in the meantime**
+
+> Someone saved this entry after you opened it, so your change was not saved. What you typed is still in the form.
+>
+> Open the entry as it is now (opens in a new tab), then make the change again there.
+>
+> The saved values now:
+>
+> \[each field and its saved value\]
+
+**Deleting an entry somebody else saved in the meantime**
+
+> Someone saved this entry after you opened this page, so nothing was deleted.
+>
+> Open the entry as it is now (opens in a new tab), then decide again there.
+
+**Saving text typed into a field that was removed in the meantime**
+
+> Not saved: "Minutes" was removed from this type while this form was open, so there is nowhere to save what you typed for it. Copy that text if you want to keep it, then press Save again to save the rest.
+>
+> What you typed for Minutes, which is no longer a field of this type. Copy it if you want to keep it. \[the typed text, in a box to copy from\]
+
+**Saving an entry somebody deleted in the meantime**
+
+> This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it's saved as a new entry.
+
+**Opening an entry that was deleted**
+
+> This entry isn't there any more
+>
+> It may have been deleted. Back to the entries.
+
+**A form with more than 1 MB of text**
+
+> That's too much text for one save, so nothing was saved. It can be 1 MB at most, all the boxes together. Go back in your browser, make it shorter, and save again.
+
+## API
+
+**No token**
+
+> Send a token, in the header: Authorization: Bearer \<your token\>.
+
+**A token that is not known**
+
+> This token isn't known here. It may have been revoked. Make a new one in the admin.
+
+**Writing with a read token**
+
+> This token can only read. To change things, use a read+write token.
+
+**A path that does not exist**
+
+> There is nothing at GET /api/nothing. Check the address.
+
+**PUT**
+
+> There is nothing at PUT /api/types/recipe/entries/ID. Check the address. To change an entry, use PATCH.
+
+**A type that does not exist**
+
+> There is no type "book". GET /api/types lists the ones there are.
+
+**An entry that does not exist**
+
+> Not found: there is no "recipe" entry with id "nope". It may have been deleted.
+
+**Changing an entry that does not exist**
+
+> Not saved: there is no "recipe" entry with id "nope". It may have been deleted.
+
+**Deleting an entry that does not exist**
+
+> Not deleted: there is no "recipe" entry with id "nope". It may have been deleted.
+
+**A body that is not sent as JSON**
+
+> Send the body as JSON, with the header Content-Type: application/json.
+
+**A body that is not UTF-8**
+
+> Not saved: the body isn't UTF-8, so some letters would be lost. Send it as UTF-8.
+
+**Broken JSON**
+
+> The body isn't JSON we can read. Check the quotes and commas.
+
+**A body over 1 MB**
+
+> The body is too big. It can be 1 MB at most.
+
+**Fields next to "data" instead of inside it**
+
+> Not saved: fields go inside "data". Move or remove "title".
+
+**No "data"**
+
+> Not saved: put the fields inside "data", like { "data": { "title": "Soup" } }.
+
+**A required field left out**
+
+> Not saved: 1 field needs fixing.
+>
+> - Title is required. Fill it in.
+
+**Values of the wrong kind, and a field that is not there**
+
+> Not saved: 3 fields need fixing.
+>
+> - Title has to be text. A script has to send it in quotes.
+> - Minutes has to be a number, like 12 or 2.5.
+> - There is no field "colour". Check the spelling. The fields are: title, minutes.
+
+**A whole number too big to keep exactly**
+
+> Not saved: 1 field needs fixing.
+>
+> - Minutes is too big to keep exactly. The largest whole number, above or below zero, is 9007199254740991. Keep longer ones, like serial numbers, in a text field.
+
+**A change without the version**
+
+> Not saved: send "version", the whole number from the entry you read, like { "version": 3, "data": { … } }.
+
+**A change with an old version**
+
+> Not saved: this entry changed since you read it, and is at version 1 now. Read it again, then send that version.
+
+**A delete without the version**
+
+> Not deleted: add ?version=, the whole number from the entry you read, like ?version=3.
+
+**A delete with an old version**
+
+> Not deleted: this entry changed since you read it, and is at version 1 now. Read it again, then send that version.
+
+**A list with a parameter it does not take**
+
+> There is no "?page=". A list takes ?limit= and ?cursor=.
+
+**A limit out of range**
+
+> ?limit= has to be a whole number from 1 to 200.
+
+**A cursor that is not one**
+
+> ?cursor= has to be the "next" of the page before, as it came. Leave it out to start over.
+
+**Sending a removed field**
+
+> Not saved: 1 field needs fixing.
+>
+> - "minutes" was removed from this type. Stop sending it, or bring the field back first.
+
+**Something broke on the server**
+
+> Something went wrong on the server. Its log says what.
+
+## Starting the server
+
+**No password**
+
+> sallimmang: SALLIMMANG\_PASSWORD is not set. Set it to the admin password and start again. The server does not start without one.
+
+**A port that is not a number**
+
+> sallimmang: PORT must be a whole number from 0 to 65535. It is set to "http".
+
+**The port is taken**
+
+> sallimmang: port 3000 is already in use. Set PORT to another one and start again, for example PORT=3001.
+
+**A port this user may not use**
+
+> sallimmang: not allowed to use port 80. Ports below 1024 often need extra rights. Set PORT to a higher one and start again, for example PORT=3000.
+
+**An address this machine does not have**
+
+> sallimmang: cannot listen on "10.1.2.3", it is not an address of this machine. Set SALLIMMANG\_HOST to one that is, to 0.0.0.0 for all of them, or leave it out for this machine only.
+
+**The database is in a folder that does not exist**
+
+> sallimmang: could not open /home/you/missing/data.sqlite: unable to open database file
+
+**The database file is something else**
+
+> sallimmang: could not open /home/you/notes.txt: file is not a database
+
+**The database belongs to another program**
+
+> sallimmang: /home/you/other.sqlite already has tables but is not a sallimmang database. Point SALLIMMANG\_DB at a new file, or at the file this sallimmang wrote.
+
+**The same, from a program that numbers its files**
+
+> sallimmang: /home/you/numbered.sqlite is not a sallimmang database. Point SALLIMMANG\_DB at a different file.
+
+**The database is from a newer sallimmang**
+
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 1. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
