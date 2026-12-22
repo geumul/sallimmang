@@ -196,6 +196,13 @@ async function collect(t: TestContext): Promise<string> {
     say('No name', await admin('POST', '/admin/tokens', { form: { name: ' ', access: 'read' } }));
     say('No access chosen (only a hand-made request can do this)', await admin('POST', '/admin/tokens', { form: { name: 'n' } }));
   }
+  {
+    const { admin, store } = await world(t);
+    withRecipe(store);
+    const make = (extra: Form) => admin('POST', '/admin/tokens', { form: { name: 'n', access: 'read', ...extra } });
+    say('No type ticked', await make({}));
+    say("A ticked type's key changed after the page was opened", await make({ types: 'dish' }));
+  }
 
   section('Admin: making a type');
   {

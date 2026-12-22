@@ -49,6 +49,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Choose read or read and write for this token.
 
+**No type ticked**
+
+> Tick at least one type for this token.
+
+**A ticked type's key changed after the page was opened**
+
+> The types changed after you opened this page, so no token was made. Check the ticks under Types, then press Make token again.
+
 ## Admin: making a type
 
 **No name**
@@ -440,11 +448,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Deleting an entry that only entries the token can't see point at**
 
-> Not deleted: 2 entries this token can't see point at "Ana". Try deleting "Ana" in the admin: the page there says what to do.
+> Not deleted: 2 entries this token can't see point at "Ana". Try deleting it in the admin, at /admin/types/person/entries/ID/delete: the page there says what to do.
 
 **The same, with some the token can see too**
 
-> Not deleted: 1 entry points at "Ana" through "Owner". Change it first, then delete. It is: Rex. 2 entries this token can't see also point at "Ana". Try deleting "Ana" in the admin: the page there says what to do.
+> Not deleted: 1 entry points at "Ana" through "Owner". Change it first, then delete. It is: Rex. 2 entries this token can't see also point at "Ana". Try deleting it in the admin, at /admin/types/person/entries/ID/delete: the page there says what to do.
 
 ## API
 
@@ -474,7 +482,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A type that does not exist**
 
-> There is no type "book". GET /api/types lists the ones there are.
+> There is no type "book". GET /api/types lists the ones this token can open.
 
 **An entry that does not exist**
 

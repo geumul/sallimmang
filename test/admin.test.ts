@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { openStore, type FieldDef, type Store } from '../src/store.ts';
 import { createEntry } from '../src/entries.ts';
+import { issueToken } from '../src/tokens.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -29,7 +30,7 @@ async function setUp(t: TestContext, { withRecipe = true, wrongGuessDelayMs = 0 
 
   let cookie = '';
 
-  async function send(method: string, url: string, options: { form?: Record<string, string>; origin?: string; cookie?: boolean; headers?: Record<string, string> } = {}) {
+  async function send(method: string, url: string, options: { form?: Record<string, string> | [string, string][]; origin?: string; cookie?: boolean; headers?: Record<string, string> } = {}) {
     const headers: Record<string, string> = { host: HOST, origin: options.origin ?? ORIGIN, ...options.headers };
     if (options.cookie !== false && cookie) headers.cookie = cookie;
     let payload: string | undefined;
@@ -265,7 +266,7 @@ test('a token is made once, works on the API, and stops working when revoked', a
   assert.equal(blank.statusCode, 422);
   assert.equal(store.listTokens().length, 0);
 
-  const made = await send('POST', '/admin/tokens', { form: { name: 'recipe script', access: 'read+write' } });
+  const made = await send('POST', '/admin/tokens', { form: { name: 'recipe script', access: 'read+write', types: 'recipe' } });
   assert.equal(made.statusCode, 200);
   const secret = /slm_[A-Za-z0-9_-]+/.exec(made.body)?.[0];
   assert.ok(secret, 'the page shows the secret');
@@ -281,6 +282,68 @@ test('a token is made once, works on the API, and stops working when revoked', a
   assert.equal(revoked.statusCode, 303);
   const after = await app.inject({ method: 'GET', url: '/api/types', headers: { authorization: `Bearer ${secret}` } });
   assert.equal(after.statusCode, 401);
+});
+
+test('a token gets the types ticked, and says which', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  store.createType({
+    key: 'menu',
+    label: 'Menu',
+    fields: [
+      { key: 'main', label: 'Main', kind: 'reference', target: 'recipe', required: false, hidden: false },
+      { key: 'next', label: 'Next', kind: 'reference', target: 'menu', required: false, hidden: false },
+    ],
+  });
+
+  const page = await send('GET', '/admin/tokens');
+  assert.match(page.body, /value="recipe"> <label for="type_recipe">Recipe<\/label>/);
+  // Itself is left out: it's the box being ticked.
+  assert.match(page.body, /value="menu"> <label for="type_menu">Menu \(points at Recipe\)<\/label>/);
+
+  const made = await send('POST', '/admin/tokens', { form: { name: 'menus', access: 'read', types: 'menu' } });
+  assert.match(made.body, /<p>Types: Menu<\/p>/);
+  assert.deepEqual(store.listTokens()[0]!.types, ['menu']);
+
+  // A browser sends one `types` for every ticked box.
+  const both = await send('POST', '/admin/tokens', { form: [['name', 'both'], ['access', 'read'], ['types', 'recipe'], ['types', 'menu']] });
+  assert.match(both.body, /<p>Types: Menu, Recipe<\/p>|<p>Types: Recipe, Menu<\/p>/);
+  assert.deepEqual(store.listTokens().find((token) => token.name === 'both')!.types, ['recipe', 'menu']);
+
+  issueToken(store, { name: 'old', access: 'read', types: 'every' });
+  const listed = await send('GET', '/admin/tokens');
+  assert.match(listed.body, /<br>Types: Menu<\/p>/);
+  assert.match(listed.body, /<br>Types: every type, also ones added later<\/p>/);
+});
+
+test('a refused token form comes back as it was sent', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+
+  const none = await send('POST', '/admin/tokens', { form: { name: 'site', access: 'read+write' } });
+  assert.equal(none.statusCode, 422);
+  assert.match(none.body, /Tick at least one type for this token\./);
+  assert.match(none.body, /name="name" type="text" value="site"/);
+  assert.match(none.body, /value="read\+write" checked>/);
+
+  const unnamed = await send('POST', '/admin/tokens', { form: { name: ' ', access: 'read', types: 'recipe' } });
+  assert.match(unnamed.body, /value="recipe" checked>/);
+
+  // A key that has changed since the page was opened. Making a token without it would open less than was asked for.
+  const gone = await send('POST', '/admin/tokens', { form: { name: 'site', access: 'read', types: 'receipe' } });
+  assert.equal(gone.statusCode, 422);
+  assert.match(gone.body, /The types changed after you opened this page/);
+  assert.equal(store.listTokens().length, 0);
+});
+
+test('with no types there is no token form, and old tokens are still listed', async (t) => {
+  const { send, store, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  issueToken(store, { name: 'old', access: 'read', types: 'every' });
+  const page = await send('GET', '/admin/tokens');
+  assert.match(page.body, /There are no types yet\. <a href="\/admin\/new-type">Make a type<\/a> first/);
+  assert.equal(page.body.includes('action="/admin/tokens"'), false);
+  assert.match(page.body, /Delete old/);
 });
 
 test('logging out ends the session', async (t) => {
@@ -587,7 +650,7 @@ test('the keyboard starts on the message after a save and after a refused type',
   assert.match(saved.body, /<div role="status" tabindex="-1" autofocus><p>Saved\.<\/p>/);
   const loaded = await send('GET', '/admin?loaded=1');
   assert.match(loaded.body, /<div role="status" tabindex="-1" autofocus><p>Loaded\.<\/p>/);
-  const token = await send('POST', '/admin/tokens', { form: { name: 'website', access: 'read' } });
+  const token = await send('POST', '/admin/tokens', { form: { name: 'website', access: 'read', types: 'recipe' } });
   assert.match(token.body, /<div role="status" tabindex="-1" autofocus>\n<p>Token "website" is made/);
   const refused = await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: 'Title', new_kind_0: 'text' } });
   assert.equal(refused.statusCode, 422);

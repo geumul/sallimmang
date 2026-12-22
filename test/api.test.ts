@@ -196,7 +196,7 @@ test('403: a read token reads and cannot write', async (t) => {
 
 test('404: no such type, entry or address', async (t) => {
   const { call } = await serve(t);
-  const noType = 'There is no type "soup". GET /api/types lists the ones there are.';
+  const noType = 'There is no type "soup". GET /api/types lists the ones this token can open.';
   for (const res of [
     await call('GET', '/api/types/soup/entries'),
     await call('GET', '/api/types/soup/entries/x'),
