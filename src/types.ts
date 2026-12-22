@@ -392,6 +392,11 @@ function planFields(
     if (field.kind === 'reference' && field.target === undefined) {
       return refuse(`"${field.label}" is a reference, so it needs a type to point at. Give it "target", the key of that type.`);
     }
+    // A removed field's choices are checked like the field's own key: a bad one would block bringing the field back.
+    for (const choice of field.choices ?? []) {
+      const choiceProblem = keyProblem(choice.key);
+      if (choiceProblem) return refuse(choiceProblem);
+    }
     const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: choice.hidden }));
     kept.push({
       key: field.key,

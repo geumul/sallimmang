@@ -447,6 +447,64 @@ test('a yes or no is a dropdown that saves true, false, or nothing, and an entry
   assert.doesNotMatch(stale.body, /<dd>true<\/dd>/);
 });
 
+test('a choice is a dropdown of its labels that saves the key, and the list and the page show the label, not the key', async (t) => {
+  const course: FieldDef = {
+    key: 'course',
+    label: 'Course',
+    kind: 'choice',
+    required: false,
+    hidden: false,
+    choices: [
+      { key: 'soup', label: 'Soup', hidden: false },
+      { key: 'bread', label: 'Bread', hidden: false },
+      { key: 'old', label: 'Old', hidden: true },
+    ],
+  };
+  const { store, send } = await setUp(t, [course, ...fields]);
+  const blank = await send('GET', '/admin/types/recipe/entries/new');
+  assert.match(blank.body, /<select id="field-0" name="f_course">/);
+  assert.match(blank.body, /<option value="soup">Soup<\/option>/);
+  assert.doesNotMatch(blank.body, /value="old"/);
+
+  const res = await send('POST', '/admin/types/recipe/entries', { f_course: 'soup', f_title: 'Tomato' });
+  assert.equal(res.statusCode, 303);
+  const entry = store.listEntries('recipe').entries[0]!;
+  assert.deepEqual(entry.data, { course: 'soup', title: 'Tomato' });
+  const list = await send('GET', '/admin/types/recipe/entries');
+  // The first field with text names the entry. A choice is an answer, not a name: Title wins over Course.
+  assert.match(list.body, /Tomato,/);
+  assert.doesNotMatch(list.body, /Soup,/);
+  assert.doesNotMatch(list.body, /soup,/);
+  const page = await send('GET', `/admin/types/recipe/entries/${entry.id}`);
+  assert.match(page.body, /<option value="soup" selected>Soup<\/option>/);
+
+  // A key sent by hand that the list doesn't have stays in the box and is refused, with the key shown.
+  const bad = await send('POST', `/admin/types/recipe/entries/${entry.id}`, { version: String(entry.version), f_course: 'old' });
+  assert.equal(bad.statusCode, 422);
+  // A removed choice keeps its label on the page, so the box never shows a key the person didn't type.
+  assert.match(bad.body, /<option value="old" selected>Old<\/option>/);
+  assert.match(bad.body, /&quot;old&quot; isn&#39;t one of them|"old" isn't one of them/);
+});
+
+test('an entry with only a choice filled is named by the choice label, and an empty one is still Untitled', async (t) => {
+  const course: FieldDef = {
+    key: 'course',
+    label: 'Course',
+    kind: 'choice',
+    required: false,
+    hidden: false,
+    choices: [{ key: 'soup', label: 'Soup', hidden: false }],
+  };
+  const { store, send } = await setUp(t, [course, { ...fields[0]!, required: false }, fields[2]!]);
+  const res = await send('POST', '/admin/types/recipe/entries', { f_course: 'soup' });
+  assert.equal(res.statusCode, 303);
+  await send('POST', '/admin/types/recipe/entries', {});
+  const list = await send('GET', '/admin/types/recipe/entries');
+  assert.match(list.body, /Soup,/);
+  assert.match(list.body, /Untitled entry/);
+  assert.equal(store.listEntries('recipe').entries.length, 2);
+});
+
 test('a date is a plain text box with the format beside it; a wrong day is refused with what was typed still in the box', async (t) => {
   const day: FieldDef = { key: 'day', label: 'Day', kind: 'date', required: false, hidden: false };
   const { store, send } = await setUp(t, [day, ...fields]);
