@@ -30,7 +30,7 @@ async function setUp(t: TestContext, { withRecipe = true, wrongGuessDelayMs = 0 
 
   let cookie = '';
 
-  async function send(method: string, url: string, options: { form?: Record<string, string>; origin?: string; cookie?: boolean; headers?: Record<string, string> } = {}) {
+  async function send(method: string, url: string, options: { form?: Record<string, string> | [string, string][]; origin?: string; cookie?: boolean; headers?: Record<string, string> } = {}) {
     const headers: Record<string, string> = { host: HOST, origin: options.origin ?? ORIGIN, ...options.headers };
     if (options.cookie !== false && cookie) headers.cookie = cookie;
     let payload: string | undefined;
@@ -304,6 +304,11 @@ test('a token gets the types ticked, and says which', async (t) => {
   const made = await send('POST', '/admin/tokens', { form: { name: 'menus', access: 'read', types: 'menu' } });
   assert.match(made.body, /<p>Types: Menu<\/p>/);
   assert.deepEqual(store.listTokens()[0]!.types, ['menu']);
+
+  // A browser sends one `types` for every ticked box.
+  const both = await send('POST', '/admin/tokens', { form: [['name', 'both'], ['access', 'read'], ['types', 'recipe'], ['types', 'menu']] });
+  assert.match(both.body, /<p>Types: Menu, Recipe<\/p>|<p>Types: Recipe, Menu<\/p>/);
+  assert.deepEqual(store.listTokens().find((token) => token.name === 'both')!.types, ['recipe', 'menu']);
 
   issueToken(store, { name: 'old', access: 'read', types: 'every' });
   const listed = await send('GET', '/admin/tokens');
