@@ -603,3 +603,15 @@ test('after a wrong password the keyboard starts in the password box, not on the
   assert.equal(wrong.body.match(/ autofocus/g)?.length, 1);
   assert.match(wrong.body, /<input id="password"[^>]* autofocus>/);
 });
+
+test('the key line is closed until a refusal is about it, and then it is open', async (t) => {
+  const { send, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  const blank = await send('GET', '/admin/new-type');
+  assert.equal(blank.body.includes('<details>'), true);
+  assert.equal(blank.body.includes('<details open>'), false);
+  const refused = await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: '밥', new_kind_0: 'text' } });
+  assert.equal(refused.statusCode, 422);
+  assert.equal(refused.body.split('<details open>').length, 2);
+  assert.match(refused.body, /<details open>\s*<summary>[^\n]*<\/summary>\s*<p><label for="new_key_0">/);
+});

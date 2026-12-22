@@ -10,8 +10,9 @@ copy the file.
 
 From nothing to your own recipe in your own script.
 
-**1. Get Node 24 or newer.** `node --version` tells you what you have. If it's older or missing, get it from
-[nodejs.org](https://nodejs.org).
+**1. Get Node 24 or newer.** Node is the free program that sallimmang runs on. To see if you have it, open a terminal (on
+Windows, PowerShell), type `node --version` and press Enter. If the number is below 24, or you're told there's
+no such command, install it from [nodejs.org](https://nodejs.org), then open a new terminal.
 
 **2. Get sallimmang.**
 
@@ -41,7 +42,7 @@ It's up when it says `Server listening at http://127.0.0.1:3000`. Leave it runni
 what to change. Same place if a page ever says something went wrong on the server: the last lines there say what it was.
 
 **4. Make a type.** Open <http://127.0.0.1:3000/admin>, log in, and choose **Make a type**. Name it `Recipe` and give it
-these fields. Leave every Key box empty.
+these fields. Leave the Key lines closed.
 
 | Label | Kind | Required |
 | --- | --- | --- |
