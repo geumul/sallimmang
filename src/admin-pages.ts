@@ -1,6 +1,7 @@
 // The admin's pages. Every one is server-rendered through the html helper, so nothing typed by a person
 // reaches the page unescaped. Works without JavaScript; nothing here needs it.
 
+import { personTime } from './admin-entries.ts';
 import { html, type Html } from './html.ts';
 import type { FieldDef, Token, TypeRecord } from './store.ts';
 import type { LoadedType } from './type-file.ts';
@@ -137,9 +138,9 @@ ${loaded ? status('Loaded.') : ''}
 <p><a href="/admin/new-type">Make a type</a> · <a href="/admin/load-types">Load types from a file</a></p>
 ${
   types.length === 0
-    ? html`<p>No types yet.</p>`
+    ? html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
     : html`<ul>${types.map(
-        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> (<code>${type.key}</code>) · <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
+        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> · <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
       )}</ul>
 <p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`
 }`,
@@ -199,15 +200,24 @@ ${
 }
 
 function typeKeyBox(draft: TypeDraft, frozen: boolean, flagged: ReadonlySet<string>): Html {
-  if (draft.current === undefined) {
-    return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}"${flag(flagged, 'type_key')}>
-<br><span>Leave blank to make it from the name. Scripts use this name, so it's fixed once the type gets its first entry.</span></p>`;
-  }
-  if (frozen) {
-    return html`<p>Key: <code>${draft.current.key}</code>. Fixed, because the type already has entries.</p>`;
-  }
-  return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}"${flag(flagged, 'type_key')}>
-<br><span>Scripts use this name. You can change it only until the type gets its first entry.</span></p>`;
+  if (frozen && draft.current) return fixedKey(draft.current.key);
+  return keyBox('type_key', draft.typeKey, 'name', 'type', flagged);
+}
+
+// A key is for programs, so it's a closed line until somebody wants it, and open when a refusal is about it.
+function keyBox(box: string, value: string, from: 'name' | 'label', what: 'type' | 'field', flagged: ReadonlySet<string>): Html {
+  return html`<details${flagged.has(box) ? html` open` : ''}>
+<summary>Key: ${value === '' ? `made from the ${from}` : html`<code>${value}</code>`}</summary>
+<p><label for="${box}">Key</label><br><input id="${box}" name="${box}" type="text" value="${value}"${flag(flagged, box)}>
+<br><span>Programs use the key to ask for this ${what}. Leave it empty to make it from the ${from}. It can't change once the type has its first entry.</span></p>
+</details>`;
+}
+
+function fixedKey(key: string): Html {
+  return html`<details>
+<summary>Key: <code>${key}</code></summary>
+<p>Programs use the key, so it's fixed once the type has entries.</p>
+</details>`;
 }
 
 function fieldRow(row: FieldRow, frozen: boolean, flagged: ReadonlySet<string>, draft: TypeDraft): Html {
@@ -242,15 +252,7 @@ ${fieldInputs(row, frozen, (part) => `new_${part}_${n}`, flagged)}
 
 function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>): Html {
   const isNew = row.from === undefined;
-  const keyBox =
-    frozen && !isNew
-      ? html`<p>Key: <code>${row.key}</code>. Fixed, because the type already has entries.</p>`
-      : html`<p><label for="${name('key')}">Key</label><br><input id="${name('key')}" name="${name('key')}" type="text" value="${row.key}"${flag(flagged, name('key'))}>
-<br><span>${
-          isNew
-            ? "Leave blank to make it from the label. Scripts use this name, so it's fixed once the type gets its first entry."
-            : 'Scripts use this name. Change it only until the type gets its first entry.'
-        }</span></p>`;
+  const key = frozen && !isNew ? fixedKey(row.key) : keyBox(name('key'), row.key, 'label', 'field', flagged);
   const kindBox =
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
@@ -260,7 +262,7 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
           (kind) => (kind !== 'choice' && kind !== 'reference') || row.kind === kind,
         ).map((kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`)}</select></p>`;
   return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"${flag(flagged, name('label'))}></p>
-${keyBox}
+${key}
 ${kindBox}
 <p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}${flag(flagged, name('required'))}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
 }
@@ -406,6 +408,7 @@ export function tokensPage(
   return layout(
     'Tokens',
     html`<h1>Tokens</h1>
+<p>A token is a password for a program. With one it can see your entries, or also change them, without your admin password.</p>
 ${options.created ? created(options.created) : ''}
 ${notice(options.notice)}
 <h2>Make a token</h2>
@@ -413,8 +416,8 @@ ${notice(options.notice)}
 <p><label for="token_name">Name</label><br><input id="token_name" name="name" type="text" required></p>
 <fieldset>
 <legend>Access</legend>
-<p><input type="radio" id="access_read" name="access" value="read" checked> <label for="access_read">Read: list and get entries</label></p>
-<p><input type="radio" id="access_write" name="access" value="read+write"> <label for="access_write">Read and write: also create, change and delete entries</label></p>
+<p><input type="radio" id="access_read" name="access" value="read" checked> <label for="access_read">Read: see entries</label></p>
+<p><input type="radio" id="access_write" name="access" value="read+write"> <label for="access_write">Read and write: see, add, change and delete entries</label></p>
 </fieldset>
 <p><button>Make token</button></p>
 </form>
@@ -424,8 +427,8 @@ ${
     ? html`<p>No tokens yet.</p>`
     : html`<ul>${tokens.map(
         (token) => html`<li>
-<p>${token.name}: ${token.access === 'read' ? 'read only' : 'read and write'}, made ${token.created}</p>
-<form method="post" action="/admin/tokens/${token.id}/revoke"><button>Revoke ${token.name}</button></form>
+<p>${token.name}: ${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time></p>
+<form method="post" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
 </li>`,
       )}</ul>`
 }`,
@@ -435,7 +438,7 @@ ${
 
 function created(token: { name: string; secret: string }): Html {
   return html`<div role="status" tabindex="-1" autofocus>
-<p>Token "${token.name}" is made. It is shown only this once, so copy it now and keep it where your script can read it.</p>
+<p>Token "${token.name}" is made. It is shown only this once, so copy it now and paste it into the program that will use it.</p>
 <p><code>${token.secret}</code></p>
 </div>`;
 }
