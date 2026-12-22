@@ -6,12 +6,80 @@ A home for structured data that you run yourself. Describe a kind of thing in th
 write it from any app with a token. One process, one file on disk. To leave, stop it and
 copy the file.
 
-**Nothing to run yet.** The first slice is being built, see the [issues](https://github.com/geumul/sallimmang/issues).
+## Quickstart
+
+From nothing to your own recipe in your own script.
+
+**1. Get Node 24 or newer.** `node --version` tells you what you have. If it's older or missing, get it from
+[nodejs.org](https://nodejs.org).
+
+**2. Get sallimmang.**
+
+```
+git clone https://github.com/geumul/sallimmang.git
+cd sallimmang
+npm install
+```
+
+If PowerShell says running scripts is disabled, type `npm.cmd` instead of `npm`, here and in the next step.
+
+**3. Start it,** with a password you pick. It's the one for the admin.
+
+Mac and Linux:
+
+```
+SALLIMMANG_PASSWORD=pick-one npm start
+```
+
+Windows, in PowerShell:
+
+```
+$env:SALLIMMANG_PASSWORD='pick-one'; npm start
+```
+
+It's up when it says `Server listening at http://127.0.0.1:3000`. Leave it running. If it stops instead, the last lines say
+what to change.
+
+**4. Make a type.** Open <http://127.0.0.1:3000/admin>, log in, and choose **Make a type**. Name it `Recipe` and give it
+these fields. Leave every Key box empty.
+
+| Label | Kind | Required |
+| --- | --- | --- |
+| Title | Text | yes |
+| Cook time | Number | |
+| Method | Long text | |
+
+Press **Make type**. Each field now has a key: `title`, `cook_time`, `method`. Scripts use the keys, people see the labels.
+
+**5. Add a recipe.** On the page you're on, choose **Entries of this type**, then **Add an entry**. Fill in the title and
+the cook time, in minutes, just the number. Press **Add entry**.
+
+**6. Make a token.** Choose **Tokens**, name it `my script`, keep **Read**, press **Make token**. Copy it now, it's shown
+once.
+
+**7. Read it.** In a second terminal, in any folder, save this as `recipes.mjs` with your token pasted in:
+
+```js
+const response = await fetch('http://127.0.0.1:3000/api/types/recipe/entries', {
+  headers: { authorization: 'Bearer PASTE-YOUR-TOKEN-HERE' },
+});
+const body = await response.json();
+if (!response.ok) throw new Error(body.error.message);
+
+for (const { data } of body.entries) {
+  console.log(`${data.title}, ${data.cook_time} minutes`);
+}
+```
+
+```
+node recipes.mjs
+```
+
+That's your recipe.
 
 ## API
 
-Every request needs a token, sent as `Authorization: Bearer <token>`. A read token can only read. (Making one in the
-admin is still [to be built](https://github.com/geumul/sallimmang/issues/7).)
+Every request needs a token, sent as `Authorization: Bearer <token>`. A read token can only read.
 
 ```
 GET    /api/types
@@ -22,9 +90,36 @@ PATCH  /api/types/:type/entries/:id             { "version": 3, "data": { only w
 DELETE /api/types/:type/entries/:id?version=3
 ```
 
+An entry is `{ "id", "type", "version", "createdAt", "updatedAt", "data" }`. Send back the version you read when you change or delete
+one. If somebody saved in between, you're refused and nothing is lost.
+
 The API lists entries newest **created** first and the admin newest **saved** first, so that an edit can't make a script
 that is paging skip an entry.
 
 A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
+
+## Settings
+
+Set these the same way as the password, before you start it.
+
+| Setting | Without it | What it does |
+| --- | --- | --- |
+| `SALLIMMANG_PASSWORD` | doesn't start | The admin's password. |
+| `PORT` | `3000` | The port it listens on. |
+| `SALLIMMANG_HOST` | `127.0.0.1` | Who can reach it. As it is, only this machine. `0.0.0.0` is every machine that can reach yours. |
+| `SALLIMMANG_DB` | `sallimmang.sqlite` in this folder | The file with everything in it. |
+
+**The admin doesn't work behind an https proxy yet.** It refuses every form, the login too. The API works there.
+
+## Your data is one file
+
+Everything is in `sallimmang.sqlite`: types, entries, tokens. To back it up or move it, **stop sallimmang first**
+(Ctrl+C), then copy the file. Start another sallimmang on the copy and it's all there.
+
+If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
+the copy can be broken.
+
+To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
+left next to a copy scrambles it, and nothing warns you.
 
 Built by [geumul](https://github.com/geumul/byeori).
