@@ -68,8 +68,8 @@ test('the list shows the newest saved first, twenty at a time, with a link to th
   const older = res.body.match(/href="(\/admin\/types\/recipe\/entries\?before=\d+)">Older entries/);
   assert.ok(older, 'an Older entries link');
   const rest = await send('GET', older[1]!.replace(/&amp;/g, '&'));
-  assert.match(rest.body, /Dish 0</);
-  assert.match(rest.body, /Dish 1</);
+  assert.match(rest.body, /Dish 0,/);
+  assert.match(rest.body, /Dish 1,/);
   assert.doesNotMatch(rest.body, /Dish 2</);
   assert.doesNotMatch(rest.body, /Older entries/, 'no further link on the last page');
 });
@@ -364,4 +364,14 @@ test('a field named like a JavaScript object property is an ordinary field', asy
   const made = store.listEntries('recipe').entries[0]!;
   assert.equal(Object.getPrototypeOf(made.data), Object.prototype);
   assert.equal(made.data['__proto__'], 'still text');
+});
+
+test('the whole entry line is the link, so the date is in its name too', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', { title: 'Soup' });
+  const list = await send('GET', '/admin/types/recipe/entries');
+  assert.match(
+    list.body,
+    new RegExp(`<a href="/admin/types/recipe/entries/${made.id}">Soup,\\s+saved <time datetime="${made.updatedAt}">[^<]+</time></a></li>`),
+  );
 });
