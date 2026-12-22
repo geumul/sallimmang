@@ -63,14 +63,14 @@ test('the list shows the newest saved first, twenty at a time, with a link to th
   assert.equal(res.statusCode, 200);
   assert.equal([...res.body.matchAll(/<li><a href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+">/g)].length, 20);
   assert.match(res.body, /Dish 21/);
-  assert.doesNotMatch(res.body, /Dish 0</);
+  assert.doesNotMatch(res.body, /Dish 0,/);
   assert.match(res.body, /22 in all, newest saved first\./);
   const older = res.body.match(/href="(\/admin\/types\/recipe\/entries\?before=\d+)">Older entries/);
   assert.ok(older, 'an Older entries link');
   const rest = await send('GET', older[1]!.replace(/&amp;/g, '&'));
   assert.match(rest.body, /Dish 0,/);
   assert.match(rest.body, /Dish 1,/);
-  assert.doesNotMatch(rest.body, /Dish 2</);
+  assert.doesNotMatch(rest.body, /Dish 2,/);
   assert.doesNotMatch(rest.body, /Older entries/, 'no further link on the last page');
 });
 
