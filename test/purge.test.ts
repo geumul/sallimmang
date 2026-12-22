@@ -99,7 +99,8 @@ test('a page opened before the type changed removes nothing', async (t) => {
   assert.equal(res.statusCode, 422);
   assert.match(res.body, /changed since you opened this page, so no values were removed/);
   assert.doesNotMatch(res.body, /<button>Remove its values/);
-  assert.match(res.body, /<div role="alert" tabindex="-1" autofocus>/);
+  // What to do next is inside the message, or a screen reader stops before it.
+  assert.match(res.body, /<div role="alert" tabindex="-1" autofocus>[^]*<a href="\/admin\/types\/recipe">Open the type as it is now<\/a>[^]*<\/div>/);
   assert.deepEqual(now(), entries);
 });
 

@@ -226,10 +226,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **A field that was never removed (only a hand-made request can do this)**
 
 > "Minutes" is still a field of this type, so its values stay. Remove the field first.
+>
+> Open the type as it is now, then decide again there.
 
 **The type changed since the page asking was opened**
 
 > "Recipe" changed since you opened this page, so no values were removed.
+>
+> Open the type as it is now, then decide again there.
 
 ## Admin: loading types from a file
 
