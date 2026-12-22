@@ -10,7 +10,7 @@
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import type { PointingGroup } from './entries.ts';
-import { namesOf, tellingApart, textIn } from './entry-name.ts';
+import { entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { personTime } from './person-time.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
@@ -119,6 +119,22 @@ function countOf(texts: string[]): Map<string, number> {
 
 export function visibleFieldsOf(type: TypeRecord): FieldDef[] {
   return type.fields.filter((field) => !field.hidden);
+}
+
+// What an entry holds, for a person about to delete it: each filled field under its label, then the time its row in
+// the list shows. Two entries can share a name. Reads this entry and what it points at, never the whole type.
+export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label: string, text: string][] {
+  const fields = visibleFieldsOf(type).flatMap((field): [string, string][] => {
+    const stored = textIn(entry.data, field.key).trim();
+    if (stored === '') return [];
+    if (field.kind !== 'reference') {
+      const text = shownAs(field, stored);
+      return [[field.label, text.length > 80 ? `${text.slice(0, 80)}…` : text]];
+    }
+    const target = store.getEntry(field.target!, stored);
+    return target ? [[field.label, entryName(store, store.getType(field.target!)!, target)]] : [];
+  });
+  return [...fields, ['Saved', personTime(entry.updatedAt)]];
 }
 
 // The form as a person opens it: each visible field as it is stored.
@@ -409,8 +425,8 @@ export function entryDeletePage(
   type: TypeRecord,
   entry: Entry,
   version: number,
-  // A name to ask about, or why nothing was deleted.
-  state: { name: string } | { stale: true } | { pointed: readonly PointingGroup[] },
+  // What to ask about, or why nothing was deleted.
+  state: { name: string; contents: readonly [string, string][] } | { stale: true } | { pointed: readonly PointingGroup[] },
 ): Html {
   const stale = 'stale' in state;
   const pointed = 'pointed' in state ? state.pointed : undefined;
@@ -431,6 +447,7 @@ ${
   // the entry will be gone, because it won't.
   'name' in state
     ? html`<p>"${state.name}" will be gone for good. This can't be undone.</p>
+<dl>${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="version" value="${version}">
 <p><button>Delete entry</button></p>

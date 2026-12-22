@@ -31,12 +31,12 @@ import {
 import {
   LIST_SHOWN,
   blankValues,
+  contentsOf,
   entryDeletePage,
   entryFormPage,
   entryGonePage,
   entryListPage,
   ourId,
-  pickerOptions,
   pickersOf,
   readEntryForm,
   valuesOf,
@@ -464,9 +464,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
-    // The name a dropdown would give it, which no other entry of the type has: there's no undoing the wrong one.
-    const { name } = pickerOptions(store, type, store.allEntries(type.key)).find((option) => option.id === entry.id)!;
-    return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, { name }));
+    const about = { name: entryName(store, type, entry), contents: contentsOf(store, type, entry) };
+    return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, about));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
