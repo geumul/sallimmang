@@ -38,6 +38,8 @@ export type EntryForm = {
   version: number;
   failure?: EntryFailure;
   saved?: boolean;
+  // The entry just added, named above the blank form for the next one.
+  added?: Entry;
 };
 
 export function visibleFieldsOf(type: TypeRecord): FieldDef[] {
@@ -168,6 +170,7 @@ export function entryFormPage(form: EntryForm): Html {
     heading,
     html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
+${form.added ? addedLine(type, form.added) : ''}
 ${failure ? failureBox(type, entry, failure) : ''}
 <form method="post" action="${action}" novalidate>
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : ''}
@@ -178,9 +181,13 @@ ${
 }
 <p><button>${entry ? 'Save entry' : 'Add entry'}</button></p>
 </form>
-<p>${entry ? html`<a href="/admin/types/${type.key}/entries/${entry.id}/delete">Delete this entry</a> · ` : ''}<a href="/admin/types/${type.key}/entries">Back to entries</a></p>`,
+<p>${entry ? html`<a href="/admin/types/${type.key}/entries/${entry.id}/delete">Delete this entry</a> · <a href="/admin/types/${type.key}/entries/new">Add another entry</a> · ` : ''}<a href="/admin/types/${type.key}/entries">Back to entries</a></p>`,
     true,
   );
+}
+
+function addedLine(type: TypeRecord, entry: Entry): Html {
+  return status(html`Added ${entryName(type, entry)}. <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a>`);
 }
 
 // The refusal, above the form. Each field message links to its box; a message about no one field is only text.
