@@ -26,7 +26,7 @@ try {
   throw error;
 }
 
-const app = buildApp({ logger: true });
+const app = buildApp({ store, logger: true });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
