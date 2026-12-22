@@ -364,8 +364,13 @@ function plain(message: string): TypeLoadChange {
   return { message, entries: [] };
 }
 
+// A reference's target is said too: this is the last look before it freezes.
+function kindAndTarget(field: FieldDef): string {
+  return field.kind === 'reference' ? `${kindName(field.kind)} to "${field.target}"` : kindName(field.kind);
+}
+
 function newField(field: FieldDef): TypeLoadChange {
-  return plain(`New field "${field.label}": ${kindName(field.kind)}${field.required ? ', has to be filled in' : ''}.`);
+  return plain(`New field "${field.label}": ${kindAndTarget(field)}${field.required ? ', has to be filled in' : ''}.`);
 }
 
 // The visible choices of a choice field, compared by key. A choice that's new, back, or gone is said by its label.
@@ -404,7 +409,7 @@ function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoa
       changes.push(plain(`"${field.label}" comes back, ${how}.`));
     }
     if (old.label !== field.label) changes.push(plain(`"${old.label}" is called "${field.label}" now.`));
-    if (old.kind !== field.kind) changes.push(plain(`"${field.label}" was ${kindName(old.kind)} and is ${kindName(field.kind)} now.`));
+    if (old.kind !== field.kind) changes.push(plain(`"${field.label}" was ${kindName(old.kind)} and is ${kindAndTarget(field)} now.`));
     if (old.required !== field.required) {
       changes.push(plain(`"${field.label}" ${field.required ? 'has to be filled in' : 'can be left empty'} now.`));
     }

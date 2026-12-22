@@ -286,3 +286,25 @@ test('a file that says version 4 can not hold a reference', () => {
   const file = readTypeFile(JSON.stringify({ sallimmang: 4, types: [inFile('a', 'a')] }));
   assert.match(file.ok ? '' : file.message, /is reference, which a file saved as version 4 can't hold.*change "sallimmang" at the top to 5/);
 });
+
+test('the page before Load says what a reference points at, new field or changed one', async (t) => {
+  const { store } = await box(t);
+  make(store, 'Person', [name]);
+  make(store, 'Recipe', [name]);
+  const file = read([
+    {
+      key: 'recipe',
+      label: 'Recipe',
+      fields: [
+        { key: 'name', label: 'Name', kind: 'reference', target: 'person' },
+        { key: 'cook', label: 'Cook', kind: 'reference', target: 'person' },
+      ],
+    },
+  ]);
+  const tried = tryTypes(store, file);
+  assert.ok(tried.ok, JSON.stringify(tried));
+  assert.deepEqual(
+    tried.types[0]!.changes.map((c) => c.message),
+    ['"Name" was text and is reference to "person" now.', 'New field "Cook": reference to "person".'],
+  );
+});
