@@ -492,6 +492,6 @@ ${
 }`;
 }
 
-export function status(message: string): Html {
+export function status(message: string | Html): Html {
   return html`<div role="status"><p>${message}</p></div>`;
 }
