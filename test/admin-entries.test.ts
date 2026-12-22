@@ -383,6 +383,25 @@ test('a field named like a JavaScript object property is an ordinary field', asy
   assert.equal(made.data['__proto__'], 'still text');
 });
 
+test('a field keyed "constructor" that an entry has nothing in is empty in the form, the list and a stale save', async (t) => {
+  const constructor: FieldDef = { key: 'constructor', label: 'Constructor', kind: 'text', required: false, hidden: false };
+  const { store, send } = await setUp(t, [constructor, ...fields]);
+  // Saved before the type had the field, so there's nothing under its key, not even null.
+  const { id } = store.createEntry('recipe', { title: 'Monza' });
+  const url = `/admin/types/recipe/entries/${id}`;
+  const stale = { version: '0', f_constructor: 'Ferrari', f_title: 'Monza' };
+  for (const res of [await send('GET', url), await send('GET', '/admin/types/recipe/entries'), await send('POST', url, stale)]) {
+    assert.match(res.body, /Monza/);
+    assert.doesNotMatch(res.body, /native code/);
+  }
+
+  // Removed while the form was open: the empty box holds nothing that could be lost.
+  store.updateType('recipe', { label: 'Recipe', fields: [{ ...constructor, hidden: true }, ...fields] });
+  const saved = await send('POST', url, { version: '1', f_constructor: '', f_title: 'Spa' });
+  assert.equal(saved.statusCode, 303);
+  assert.deepEqual(store.getEntry('recipe', id)?.data, { title: 'Spa' });
+});
+
 test('the whole entry line is the link, so the date is in its name too', async (t) => {
   const { store, send } = await setUp(t);
   const made = store.createEntry('recipe', { title: 'Soup' });
