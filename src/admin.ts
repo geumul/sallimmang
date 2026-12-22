@@ -39,7 +39,7 @@ import { createEntry, deleteEntry, updateEntry } from './entries.ts';
 import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
-import { changeType, createType, type FieldChange, type RuleResult } from './types.ts';
+import { changeType, createType, type FieldChange, type Pointer, type RuleResult } from './types.ts';
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
@@ -191,7 +191,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function showOutcome(reply: FastifyReply, result: RuleResult, draft: TypeDraft) {
     if (result.ok) return reply.redirect(`/admin/types/${result.type.key}?saved=1`, 303);
     const stale = draft.current !== undefined && draft.version !== draft.current.version;
-    const failure: Notice = { message: result.message, stale, ...namedEntries(store, draft.current, result.entries) };
+    const failure: Notice = {
+      message: result.message,
+      stale,
+      fields: boxesOf(draft, result.pointers),
+      ...namedEntries(store, draft.current, result.entries),
+    };
     return sendHtml(reply, 422, typeFormPage(draft, failure));
   }
 
@@ -424,12 +429,28 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
 // A removed field is simply not listed.
 export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
   return rows
-    .filter((row) => row.from === undefined || row.checked)
+    .filter(isSent)
     .map((row) => {
       const change: FieldChange = { label: row.label, key: row.key, kind: row.kind, required: row.required };
       if (row.from !== undefined) change.from = row.from;
       return change;
     });
+}
+
+// Whether a row is part of the field list the rules read: a removed field is only sent when it is brought back.
+function isSent(row: FieldRow): boolean {
+  return row.from === undefined || row.checked;
+}
+
+// Turns the rules' pointers, which count the fields that were sent, into rows of the draft. Only the rows sent
+// are counted, the same way changesOf counts them, so a pointer lands on the box the person filled in.
+function boxesOf(draft: TypeDraft, pointers: readonly Pointer[]): { part: Pointer['part']; row?: number }[] {
+  const sent = draft.rows.flatMap((row, index) => (isSent(row) ? [index] : []));
+  return pointers.flatMap((pointer) => {
+    if (pointer.change === undefined) return [{ part: pointer.part }];
+    const index = sent[pointer.change];
+    return index === undefined ? [] : [{ part: pointer.part, row: index }];
+  });
 }
 
 // A refusal for text typed into a field the type no longer has. The save is refused as a whole; pressing Save again

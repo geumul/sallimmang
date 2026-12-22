@@ -3,6 +3,7 @@
 
 import { html, type Html } from './html.ts';
 import type { Token, TypeRecord } from './store.ts';
+import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
 
 // One row of the type form: an existing field (visible or removed) or a new one.
@@ -37,6 +38,19 @@ export type Notice = {
   moreEntries?: number;
   // The type changed since the form was opened, so this form can't be saved as it is.
   stale?: boolean;
+  // The boxes the refusal is about. `row` is an index into the draft's rows; absent, the part is the type's own.
+  fields?: { part: FieldPart; row?: number }[];
+};
+
+// A link from the refusal to a box on the page, and the words it has.
+type BoxLink = { box: string; text: string };
+
+const PART_NAMES: Record<FieldPart, string> = {
+  label: 'Label',
+  key: 'Key',
+  kind: 'Kind',
+  required: 'Required',
+  keep: 'Keep or bring back',
 };
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
@@ -121,6 +135,8 @@ export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false):
   const title = current ? current.label : 'New type';
   const action = current ? `/admin/types/${current.key}` : '/admin/types';
   const frozen = current?.hasEntries === true;
+  const links = failure ? linksOf(draft, failure) : [];
+  const flagged = new Set(links.map((link) => link.box));
   // A frozen type shows its stored key and kind, not whatever was typed into a form that was opened earlier.
   const existing = draft.rows
     .filter((row) => row.from !== undefined)
@@ -143,14 +159,14 @@ export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false):
     html`<h1>${title}</h1>
 ${current ? html`<p><a href="/admin/types/${current.key}/entries">Entries of this type</a></p>` : ''}
 ${saved ? status('Saved.') : ''}
-${notice(failure, current?.key)}
+${notice(failure, current?.key, links)}
 <form method="post" action="${action}">
 ${current ? html`<input type="hidden" name="version" value="${draft.version}">` : ''}
-<p><label for="type_label">Name</label><br><input id="type_label" name="type_label" type="text" value="${draft.label}" required></p>
-${typeKeyBox(draft, frozen)}
+<p><label for="type_label">Name</label><br><input id="type_label" name="type_label" type="text" value="${draft.label}" required${flag(flagged, 'type_label')}></p>
+${typeKeyBox(draft, frozen, flagged)}
 <h2>Fields</h2>
-${existing.map((row) => fieldRow(row, frozen))}
-${[...added, ...blanks].map((row, i) => newFieldRow(i, row, frozen))}
+${existing.map((row) => fieldRow(row, frozen, flagged))}
+${[...added, ...blanks].map((row, i) => newFieldRow(i, row, frozen, flagged))}
 <p><button>${current ? 'Save changes' : 'Make type'}</button></p>
 </form>
 ${current ? html`<p><a href="/admin">Back to types</a></p>` : ''}`,
@@ -158,19 +174,19 @@ ${current ? html`<p><a href="/admin">Back to types</a></p>` : ''}`,
   );
 }
 
-function typeKeyBox(draft: TypeDraft, frozen: boolean): Html {
+function typeKeyBox(draft: TypeDraft, frozen: boolean, flagged: ReadonlySet<string>): Html {
   if (draft.current === undefined) {
-    return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}">
+    return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}"${flag(flagged, 'type_key')}>
 <br><span>Leave blank to make it from the name. Scripts use this name, so it's fixed once the type gets its first entry.</span></p>`;
   }
   if (frozen) {
     return html`<p>Key: <code>${draft.current.key}</code>. Fixed, because the type already has entries.</p>`;
   }
-  return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}">
+  return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}"${flag(flagged, 'type_key')}>
 <br><span>Scripts use this name. You can change it only until the type gets its first entry.</span></p>`;
 }
 
-function fieldRow(row: FieldRow, frozen: boolean): Html {
+function fieldRow(row: FieldRow, frozen: boolean, flagged: ReadonlySet<string>): Html {
   const from = row.from ?? '';
   const name = (part: string) => `${part}_${from}`;
   const legend = row.label.trim() === '' ? row.key : row.label;
@@ -180,27 +196,27 @@ function fieldRow(row: FieldRow, frozen: boolean): Html {
 ${
   row.hidden
     ? html`<p>Removed. Its values are kept, and its key stays taken.</p>
-<p><input type="checkbox" id="${name('back')}" name="${name('back')}" ${check}> <label for="${name('back')}">Bring this field back</label></p>`
-    : html`<p><input type="checkbox" id="${name('keep')}" name="${name('keep')}" ${check}> <label for="${name('keep')}">Keep this field. Untick it to remove the field; its values are kept.</label></p>`
+<p><input type="checkbox" id="${name('back')}" name="${name('back')}" ${check}${flag(flagged, name('back'))}> <label for="${name('back')}">Bring this field back</label></p>`
+    : html`<p><input type="checkbox" id="${name('keep')}" name="${name('keep')}" ${check}${flag(flagged, name('keep'))}> <label for="${name('keep')}">Keep this field. Untick it to remove the field; its values are kept.</label></p>`
 }
-${fieldInputs(row, frozen, name)}
+${fieldInputs(row, frozen, name, flagged)}
 </fieldset>`;
 }
 
-function newFieldRow(n: number, row: FieldRow, frozen: boolean): Html {
+function newFieldRow(n: number, row: FieldRow, frozen: boolean, flagged: ReadonlySet<string>): Html {
   const legend = row.label.trim() === '' ? 'New field' : row.label;
   return html`<fieldset>
 <legend>${legend}</legend>
-${fieldInputs(row, frozen, (part) => `new_${part}_${n}`)}
+${fieldInputs(row, frozen, (part) => `new_${part}_${n}`, flagged)}
 </fieldset>`;
 }
 
-function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => string): Html {
+function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>): Html {
   const isNew = row.from === undefined;
   const keyBox =
     frozen && !isNew
       ? html`<p>Key: <code>${row.key}</code>. Fixed, because the type already has entries.</p>`
-      : html`<p><label for="${name('key')}">Key</label><br><input id="${name('key')}" name="${name('key')}" type="text" value="${row.key}">
+      : html`<p><label for="${name('key')}">Key</label><br><input id="${name('key')}" name="${name('key')}" type="text" value="${row.key}"${flag(flagged, name('key'))}>
 <br><span>${
           isNew
             ? "Leave blank to make it from the label. Scripts use this name, so it's fixed once the type gets its first entry."
@@ -209,14 +225,61 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
   const kindBox =
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
-      : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}">${FIELD_KINDS.map(
+      : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.map(
           (kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`,
         )}</select></p>`;
-  return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"></p>
+  return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"${flag(flagged, name('label'))}></p>
 ${keyBox}
 ${kindBox}
-<p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
+<p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}${flag(flagged, name('required'))}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
 }
+
+// The attributes that mark a box the refusal is about. The message it points at has the id `refusal`.
+function flag(flagged: ReadonlySet<string>, box: string): Html {
+  return flagged.has(box) ? html` aria-invalid="true" aria-describedby="refusal"` : html``;
+}
+
+// The links from a refusal to the boxes it is about, as the page draws them. A pointer to a box the page doesn't
+// draw (a frozen key or kind, shown as text) gets no link: the message says what's wrong, and that's all.
+function linksOf(draft: TypeDraft, failure: Notice): BoxLink[] {
+  const links: BoxLink[] = [];
+  for (const pointer of failure.fields ?? []) {
+    const box = boxOf(draft, pointer);
+    if (box === undefined) continue;
+    const row = pointer.row === undefined ? undefined : draft.rows[pointer.row];
+    const who = row === undefined ? undefined : row.label.trim() === '' ? row.key || 'New field' : row.label;
+    const text =
+      who === undefined
+        ? pointer.part === 'label'
+          ? 'Type name'
+          : 'Type key'
+        : `${PART_NAMES[pointer.part]} of "${who}"`;
+    if (!links.some((link) => link.box === box)) links.push({ box, text });
+  }
+  return links;
+}
+
+// The id the page draws for one part of a row, or undefined when it draws no box for it.
+function boxOf(draft: TypeDraft, pointer: { part: FieldPart; row?: number }): string | undefined {
+  const frozen = draft.current?.hasEntries === true;
+  if (pointer.row === undefined) {
+    if (pointer.part === 'label') return 'type_label';
+    if (pointer.part === 'key') return frozen ? undefined : 'type_key';
+    return undefined;
+  }
+  const row = draft.rows[pointer.row];
+  if (row === undefined) return undefined;
+  if (row.from !== undefined) {
+    if (pointer.part === 'keep') return `${row.hidden ? 'back' : 'keep'}_${row.from}`;
+    if (frozen && (pointer.part === 'key' || pointer.part === 'kind')) return undefined;
+    return `${pointer.part}_${row.from}`;
+  }
+  // New rows are numbered among themselves, the way the page draws them.
+  if (pointer.part === 'keep') return undefined;
+  const n = draft.rows.slice(0, pointer.row).filter((r) => r.from === undefined).length;
+  return `new_${pointer.part}_${n}`;
+}
+
 
 export function tokensPage(
   tokens: Token[],
@@ -324,7 +387,7 @@ export function notFoundPage(): Html {
 
 export const NOTICE_ENTRIES = 20;
 
-function notice(n: Notice | undefined, typeKey?: string): Html {
+function notice(n: Notice | undefined, typeKey?: string, links: BoxLink[] = []): Html {
   if (n === undefined) return html``;
   const named = n.entries ?? [];
   const more = n.moreEntries ?? 0;
@@ -336,7 +399,8 @@ function notice(n: Notice | undefined, typeKey?: string): Html {
       ? ''
       : html`<p><a href="/admin/types/${typeKey}" target="_blank" rel="noopener">Open the type as it is now (opens in a new tab)</a>, then make the change again there.</p>`;
   return html`<div role="alert">
-<p>${n.message}</p>
+<p${links.length > 0 ? html` id="refusal"` : html``}>${n.message}</p>
+${links.length === 0 ? '' : html`<p>Go to:</p><ul>${links.map((link) => html`<li><a href="#${link.box}">${link.text}</a></li>`)}</ul>`}
 ${reload}
 ${
   named.length === 0

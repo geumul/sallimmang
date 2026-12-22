@@ -429,3 +429,77 @@ test('a form the server could not save says so, keeps what was typed, and sends 
   store.createEntry = real;
   assert.equal((await send('POST', '/admin/types/recipe/entries', { form: typed })).statusCode, 303);
 });
+
+// The boxes a refused type form points at. The page links to each one by id, and the box says it is invalid and
+// is described by the message, which has the id `refusal`.
+function boxTag(body: string, id: string): string {
+  const tag = body.match(new RegExp(`<(?:input|select)[^>]*\\bid="${id}"[^>]*>`))?.[0];
+  assert.ok(tag, `no box with the id ${id} on the page`);
+  return tag;
+}
+
+const recipeFields = {
+  version: '1',
+  type_label: 'Recipe',
+  keep_title: 'on',
+  label_title: 'Title',
+  kind_title: 'text',
+  required_title: 'on',
+  keep_steps: 'on',
+  label_steps: 'Steps',
+  kind_steps: 'long_text',
+  keep_cook_time: 'on',
+  label_cook_time: 'Cook time',
+  kind_cook_time: 'number',
+};
+
+test('a refused new field points at its own box, numbered the way the page draws it', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  // A blank row in the middle is dropped; the page then draws the row that was typed as its first new one.
+  const res = await send('POST', '/admin/types/recipe', {
+    form: { ...recipeFields, new_label_0: '', new_key_0: '', new_label_1: '2 eggs', new_kind_1: 'text', new_label_2: 'Serves', new_kind_2: 'number' },
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /id="refusal"/);
+  assert.match(res.body, /href="#new_key_0"/);
+  assert.match(boxTag(res.body, 'new_key_0'), /aria-invalid="true" aria-describedby="refusal"/);
+  assert.doesNotMatch(boxTag(res.body, 'new_label_1'), /aria-invalid/);
+  assert.equal(store.getType('recipe')?.fields.length, 3);
+});
+
+test('a refused type name points at the name box', async (t) => {
+  const { send, logIn } = await setUp(t);
+  await logIn();
+  const res = await send('POST', '/admin/types/recipe', { form: { ...recipeFields, type_label: '   ' } });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /href="#type_label"/);
+  assert.match(boxTag(res.body, 'type_label'), /aria-invalid="true"/);
+});
+
+test('a frozen kind is refused with its message only: the page draws no box for it, so no link', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  store.transaction(() => createEntry(store, 'recipe', { title: 'Soup' }));
+  const res = await send('POST', '/admin/types/recipe', { form: { ...recipeFields, kind_steps: 'text' } });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /its kind is frozen/);
+  assert.equal(res.body.includes('href="#kind_steps"'), false);
+  assert.doesNotMatch(res.body, /aria-invalid/);
+});
+
+test('two fields that can no longer be required are both linked and marked', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  store.transaction(() => createEntry(store, 'recipe', { title: 'Soup' }));
+  store.transaction(() => createEntry(store, 'recipe', { title: 'Stew' }));
+  const res = await send('POST', '/admin/types/recipe', {
+    form: { ...recipeFields, required_steps: 'on', required_cook_time: 'on' },
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /href="#required_steps"/);
+  assert.match(res.body, /href="#required_cook_time"/);
+  assert.match(boxTag(res.body, 'required_steps'), /aria-invalid="true"/);
+  assert.match(boxTag(res.body, 'required_cook_time'), /aria-invalid="true"/);
+  assert.doesNotMatch(boxTag(res.body, 'required_title'), /aria-invalid/);
+});
