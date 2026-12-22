@@ -16,8 +16,8 @@ export function entryName(store: Store, type: TypeRecord, entry: Entry): string 
 // For each entry, what it could be called, the best name first. All of one type, so that what they point at is read in
 // one go: a dropdown can have thousands.
 //
-// An entry that points at something is called, in this order: its text, what it points at, its numbers and dates, its
-// choices. "Ana – Blue" says more about a booking than its date does. Without that the fields go in their own order,
+// An entry with a reference filled in is called, in this order: its text, what it points at, its numbers and dates, its
+// choices. "Ana – Blue" says more about a booking than its date does. Without one the fields go in their own order,
 // choices last.
 export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[]): string[][] {
   const references = type.fields.filter((f) => !f.hidden && f.kind === 'reference');
@@ -33,14 +33,15 @@ export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[
   };
   return entries.map((entry) => {
     const own = ownNames(type, entry);
+    const filled = references.filter((field) => textIn(entry.data, field.key) !== '');
+    if (filled.length === 0) return own.map((name) => name.text);
     // The first two that have a name. Not a comma between: a refusal puts commas between entries.
-    const pointed = references.flatMap((field) => nameOfTarget(textIn(entry.data, field.key)) ?? []).slice(0, 2);
-    if (pointed.length === 0) return own.map((name) => name.text);
+    const pointed = filled.flatMap((field) => nameOfTarget(textIn(entry.data, field.key)) ?? []).slice(0, 2);
     const ofKind = (test: (kind: string) => boolean): string[] => own.filter((name) => test(name.kind)).map((name) => name.text);
     const measured = (kind: string): boolean => kind === 'number' || kind === 'date';
     return [
       ...ofKind((kind) => !measured(kind) && kind !== 'choice'),
-      pointed.join(' – '),
+      ...(pointed.length === 0 ? [] : [pointed.join(' – ')]),
       ...ofKind(measured),
       ...ofKind((kind) => kind === 'choice'),
     ];

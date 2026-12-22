@@ -73,6 +73,9 @@ test('text comes before what an entry points at, which comes before its numbers,
   assert.deepEqual(names[0], ['Late', 'Ana', '2026-12-22', '2', 'Confirmed']);
   // With nothing picked the fields go in their own order, as they always have.
   assert.deepEqual(names[1], ['2026-12-22', '2', 'Late', 'Confirmed']);
+  // Picked but nameless counts as picked: the order doesn't change the day somebody gives that guest a name.
+  const nameless = add('booking', { ...data, guest: add('guest', {}).id });
+  assert.deepEqual(namesOf(store, booking, [nameless])[0], ['Late', '2026-12-22', '2', 'Confirmed']);
 });
 
 test('in a dropdown, two with the same text are told apart by what they point at, and so are two pointing alike by date', (t) => {
