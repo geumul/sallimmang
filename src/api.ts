@@ -90,7 +90,14 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     types: store.listTypes().map((type) => ({
       key: type.key,
       label: type.label,
-      fields: visibleFields(type).map(({ key, label, kind, required }) => ({ key, label, kind, required })),
+      fields: visibleFields(type).map(({ key, label, kind, required, choices }) => ({
+        key,
+        label,
+        kind,
+        required,
+        // Only a choice field has choices; a script picks one of these keys.
+        ...(kind === 'choice' ? { choices: (choices ?? []).filter((choice) => !choice.hidden).map(({ key, label }) => ({ key, label })) } : {}),
+      })),
     })),
   }));
 

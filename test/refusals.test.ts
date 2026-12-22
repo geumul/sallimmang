@@ -293,6 +293,12 @@ async function collect(t: TestContext): Promise<string> {
     say('Asks for something the type rules refuse', await load(field({ kind: 'colour' })));
     say('A yes or no in a file that says version 1 (changed by hand)', await load(field({ kind: 'yes_no' })));
     say('A date in a file that says version 2 (changed by hand)', await load('{ "sallimmang": 2, "types": [{ "key": "recipe", "label": "Recipe", "fields": [{ "key": "title", "label": "Title", "kind": "date", "required": false }] }] }'));
+    // Choice fields need the version a choice came in with, so these files say FILE_VERSION at the top.
+    const choiceFile = (choices: object[]) =>
+      JSON.stringify({ sallimmang: FILE_VERSION, types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'title', label: 'Title', kind: 'choice', required: false, choices }] }] });
+    say('A choice field with no choices in the file', await load(choiceFile([])));
+    say('A choice with no name in the file', await load(choiceFile([{ key: 'soup', label: '' }])));
+    say('A choice key that is not a key, in the file', await load(choiceFile([{ key: 'Soup Bowl', label: 'Soup' }])));
 
     withRecipe(store);
     addRecipe(store);
@@ -362,6 +368,8 @@ async function collect(t: TestContext): Promise<string> {
     say('A whole number too big to keep exactly', await api('POST', entries, { raw: '{"data":{"title":"Soup","minutes":9007199254740993}}' }));
     assert.ok(createType(store, { label: 'Chore', fields: [{ label: 'Done', kind: 'yes_no', required: false }] }).ok);
     say('A yes or no sent as a word', await api('POST', '/types/chore/entries', { body: { data: { done: 'maybe' } } }));
+    assert.ok(createType(store, { label: 'Meal', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }] }] }).ok);
+    say('A choice that is not on the list (the answer names the keys)', await api('POST', '/types/meal/entries', { body: { data: { course: 'Soup' } } }));
     say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
     say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
     say('A delete without the version', await api('DELETE', one));
