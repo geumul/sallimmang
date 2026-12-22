@@ -83,6 +83,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Key of "2 eggs"
 
+**A new field with a kind picked and no Label**
+
+> A new field is filled in but has no Label. Give it one, or set it back to an empty Text field.
+>
+> Go to:
+>
+> - Label of "New field"
+
 **Two fields with one key**
 
 > The key "title" is used by two fields. Give one of them another key.

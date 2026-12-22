@@ -236,8 +236,8 @@ function typeKeyBox(draft: TypeDraft, frozen: boolean, flagged: ReadonlySet<stri
 }
 
 // A key is for programs, so it's a closed line until somebody wants it, and open when a refusal is about it.
-function keyBox(box: string, value: string, from: 'name' | 'label', what: 'type' | 'field', flagged: ReadonlySet<string>): Html {
-  return html`<details${flagged.has(box) ? html` open` : ''}>
+function keyBox(box: string, value: string, from: 'name' | 'label', what: 'type' | 'field', flagged: ReadonlySet<string>, open = false): Html {
+  return html`<details${open || flagged.has(box) ? html` open` : ''}>
 <summary>Key: ${value === '' ? `made from the ${from}` : html`<code>${value}</code>`}</summary>
 <p><label for="${box}">Key</label><br><input id="${box}" name="${box}" type="text" value="${value}"${flag(flagged, box)}>
 <br><span>Programs use the key to ask for this ${what}. Leave it empty to make it from the ${from}. It can't change once the type has its first entry.</span></p>
@@ -285,7 +285,9 @@ ${fieldInputs(row, targets, frozen, (part) => `new_${part}_${n}`, flagged, `new-
 // `slot` names the field's choices in the form: its key, or new-<n> for a new one.
 function fieldInputs(row: FieldRow, targets: readonly Target[], frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>, slot: string): Html {
   const isNew = row.from === undefined;
-  const key = frozen && !isNew ? fixedKey(row.key) : keyBox(name('key'), row.key, 'label', 'field', flagged);
+  // A new field with only a key typed looks like an empty Text field while its key box is folded away.
+  const onlyKey = isNew && row.key.trim() !== '' && row.label.trim() === '';
+  const key = frozen && !isNew ? fixedKey(row.key) : keyBox(name('key'), row.key, 'label', 'field', flagged, onlyKey);
   const kindBox =
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`

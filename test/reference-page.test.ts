@@ -71,6 +71,20 @@ test('a reference is made by picking its type, and is asked for one when nothing
   assert.equal(target(store), 'person');
 });
 
+test('a new reference with no Label is asked for one first, and keeps the type that was picked', async (t) => {
+  const { store, post } = await setUp(t);
+  addPerson(store);
+  for (const picked of ['person', '']) {
+    const refused = await post('/admin/types', { ...cook, new_label_0: '', new_target_0: picked });
+    assert.equal(refused.statusCode, 422);
+    assert.match(refused.body, /A new field is filled in but has no Label\./);
+    assert.doesNotMatch(refused.body, /needs a type to point at/);
+    assert.match(refused.body, /<a href="#new_label_0">/);
+    assert.equal(refused.body.includes('<option value="person" selected>'), picked === 'person');
+  }
+  assert.equal(store.getType('recipe'), undefined);
+});
+
 test('a type picked for a kind that was then changed is not sent', async (t) => {
   const { store, post } = await setUp(t);
   addPerson(store);
