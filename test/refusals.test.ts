@@ -417,6 +417,17 @@ async function collect(t: TestContext): Promise<string> {
     say('A yes or no sent as a word', await api('POST', '/types/chore/entries', { body: { data: { done: 'maybe' } } }));
     assert.ok(createType(store, { label: 'Meal', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }] }] }).ok);
     say('A choice that is not on the list (the answer names the keys)', await api('POST', '/types/meal/entries', { body: { data: { course: 'Soup' } } }));
+    // The list editor's refusals come from the rules, not from a request, so they're written from the rules' answer.
+    const keyless = createType(store, { label: 'Rice', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: '밥' }, { label: 'Soup', key: 'soup' }, { label: '국' }, { label: '반찬' }] }] });
+    assert.equal(keyless.ok, false);
+    say('Choices that can\'t make a key, named all at once', keyless.ok ? '' : keyless.message);
+    assert.ok(createType(store, { label: 'Lunch', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Bread', key: 'bread' }] }] }).ok);
+    const lunch = store.getType('lunch')!;
+    const taken = changeType(store, 'lunch', { version: lunch.version, label: 'Lunch', fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }] }] });
+    assert.ok(taken.ok, taken.ok ? '' : taken.message);
+    const back = changeType(store, 'lunch', { version: store.getType('lunch')!.version, label: 'Lunch', fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: 'Bread' }] }] });
+    assert.equal(back.ok, false);
+    say('A choice typed with the name of one taken off the list', back.ok ? '' : back.message);
     say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
     say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
     say('A delete without the version', await api('DELETE', one));

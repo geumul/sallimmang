@@ -87,7 +87,7 @@ test('a choice needs a name, a key, and at least one visible choice', async (t) 
   const store = await box(t);
   const noName = createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: ' ' }] }] });
   assert.equal(noName.ok, false);
-  assert.deepEqual(noName.ok ? [] : noName.pointers, [{ part: 'choices', change: 0 }]);
+  assert.deepEqual(noName.ok ? [] : noName.pointers, [{ part: 'choices', change: 0, choice: 0 }]);
 
   const noKey = createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: '밥' }] }] });
   assert.equal(noKey.ok, false);
@@ -251,3 +251,39 @@ function readFile(store: Store) {
   assert.ok(read.ok, read.ok ? '' : read.message);
   return read.types;
 }
+
+test('several choices with no key are all named in one refusal, each on its own line', async (t) => {
+  const store = await box(t);
+  const result = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: '밥' }, { label: 'Soup', key: 'soup' }, { label: '국' }, { label: '반찬' }] }],
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.ok ? '' : result.message, /^3 choices need a key, because one can't be made from these names: "밥", "국", "반찬"\. /);
+  assert.deepEqual(result.ok ? [] : result.pointers, [
+    { part: 'choices', change: 0, choice: 0 },
+    { part: 'choices', change: 0, choice: 2 },
+    { part: 'choices', change: 0, choice: 3 },
+  ]);
+});
+
+test('a line typed with the name of a choice taken off the list points at its Bring back box', async (t) => {
+  const store = await box(t);
+  make(store);
+  const current = store.getType('meal')!;
+  const off = changeType(store, 'meal', {
+    version: current.version,
+    label: 'Meal',
+    fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }] }],
+  });
+  assert.ok(off.ok, off.ok ? '' : off.message);
+  const back = change(store, [
+    { from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: 'Bread' }] },
+  ]);
+  assert.equal(back.ok, false);
+  assert.equal(
+    back.ok ? '' : back.message,
+    '"Bread" was removed from "Course" earlier. Tick Bring back Bread, and clear the line.',
+  );
+  assert.deepEqual(back.ok ? [] : back.pointers, [{ part: 'choices', change: 0, choiceKey: 'bread' }]);
+});

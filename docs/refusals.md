@@ -514,6 +514,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Course has to be one of the choices: "soup" (Soup). "Soup" isn't one of them.
 
+**Choices that can't make a key, named all at once**
+
+> 3 choices need a key, because one can't be made from these names: "밥", "국", "반찬". Type one for each: lowercase letters, numbers and underscores, starting with a letter, like rice.
+
+**A choice typed with the name of one taken off the list**
+
+> "Bread" was removed from "Course" earlier. Tick Bring back Bread, and clear the line.
+
 **A change without the version**
 
 > Not saved: send "version", the whole number from the entry you read, like { "version": 3, "data": { … } }.
