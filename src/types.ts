@@ -563,23 +563,52 @@ function entriesBlocking(
   existing: readonly FieldDef[],
   changes: readonly FieldChange[],
 ): RuleResult | undefined {
+  // A choice this save takes off the list, by field key and choice key. An entry that still holds one is named
+  // by the removal, not by the rule that stops it.
+  const taken = new Map<string, Map<string, { label: string; ids: string[] }>>();
+  for (const field of wouldBe) {
+    const was = existing.find((f) => f.key === field.key);
+    const gone = (field.choices ?? []).filter((choice) => choice.hidden && was?.choices?.some((c) => c.key === choice.key && !c.hidden));
+    if (gone.length > 0) taken.set(field.key, new Map(gone.map((choice) => [choice.key, { label: choice.label, ids: [] }])));
+  }
+
   const entries = store.allEntries(type);
   const failing = new Map<string, { messages: string[]; ids: string[] }>();
   for (const entry of entries) {
+    for (const [fieldKey, choices] of taken) {
+      const value = entry.data[fieldKey];
+      const hit = typeof value === 'string' ? choices.get(value) : undefined;
+      if (hit) hit.ids.push(entry.id);
+    }
     const result = validateEntry(wouldBe, {}, entry.data, lookupIn(store));
     if (result.ok) continue;
     for (const error of result.fields) {
+      const value = entry.data[error.key];
+      if (typeof value === 'string' && taken.get(error.key)?.has(value)) continue;
       const found = failing.get(error.key) ?? { messages: [], ids: [] };
       found.messages.push(error.message);
       found.ids.push(entry.id);
       failing.set(error.key, found);
     }
   }
-  if (failing.size === 0) return undefined;
+  if (failing.size === 0 && [...taken.values()].every((choices) => [...choices.values()].every((c) => c.ids.length === 0))) {
+    return undefined;
+  }
 
   const sentences: string[] = [];
   const ids = new Set<string>();
   const pointers: Pointer[] = [];
+  for (const [fieldKey, choices] of taken) {
+    const changeIndex = changes.findIndex((c) => (givenKey(c.key) ?? c.from ?? keyFromLabel(c.label)) === fieldKey);
+    for (const [choiceKey, { label, ids: holders }] of choices) {
+      if (holders.length === 0) continue;
+      const count = new Set(holders).size;
+      for (const id of holders) ids.add(id);
+      if (changeIndex !== -1) pointers.push({ part: 'choices', change: changeIndex, choiceKey });
+      const phrase = count === 1 ? '1 entry has it' : `${count} entries have it`;
+      sentences.push(`"${label}" can't be removed yet: ${phrase}. Pick something else on those entries, then remove it.`);
+    }
+  }
   for (const [fieldKey, found] of failing) {
     const changeIndex = changes.findIndex((c) => (givenKey(c.key) ?? c.from ?? keyFromLabel(c.label)) === fieldKey);
     const change = changeIndex === -1 ? undefined : changes[changeIndex];

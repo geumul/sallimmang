@@ -155,7 +155,7 @@ test('taking a choice off the list while an entry holds it is refused, with the 
   assert.equal(result.ok, false);
   assert.match(result.ok ? '' : result.message, /1 entry/);
   assert.equal(result.ok ? 0 : result.entries.length, 1);
-  assert.deepEqual(result.ok ? [] : result.pointers, [{ part: 'choices', change: 0 }]);
+  assert.deepEqual(result.ok ? [] : result.pointers, [{ part: 'choices', change: 0, choiceKey: 'bread' }]);
   // Nothing was written: the choice is still there.
   assert.equal(store.getType('meal')!.fields[0]!.choices!.find((c) => c.key === 'bread')!.hidden, false);
 });

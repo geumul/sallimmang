@@ -101,7 +101,7 @@ test('a saved choice field shows its choices, and taking one off that an entry h
   assert.match(page.body, /name="choice-keep-course-soup"/);
   assert.match(page.body, /value="Soup"/);
 
-  // Soup is in use: taking it off is refused, and the message points at the choices of Course.
+  // Soup is in use: taking it off is refused, and the message links to its Keep box.
   const refused = await send('POST', '/admin/types/meal', {
     version: String(store.getType('meal')!.version),
     type_label: 'Meal',
@@ -113,8 +113,9 @@ test('a saved choice field shows its choices, and taking one off that an entry h
     'choice-label-course-bread': 'Bread',
   });
   assert.equal(refused.statusCode, 422);
-  assert.match(refused.body, /href="#choices-course"/);
-  assert.match(refused.body, /id="choices-course"/);
+  assert.match(refused.body, /1 entry has it\. Pick something else on those entries, then remove it\./);
+  assert.match(refused.body, /href="#choice-keep-course-soup"/);
+  assert.match(refused.body, /id="choice-keep-course-soup"/);
   assert.equal(store.getType('meal')?.fields[0]?.choices?.filter((c) => !c.hidden).length, 2);
 });
 

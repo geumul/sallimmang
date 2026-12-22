@@ -428,6 +428,14 @@ async function collect(t: TestContext): Promise<string> {
     const back = changeType(store, 'lunch', { version: store.getType('lunch')!.version, label: 'Lunch', fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: 'Bread' }] }] });
     assert.equal(back.ok, false);
     say('A choice typed with the name of one taken off the list', back.ok ? '' : back.message);
+    // Two choices taken off that entries still hold: each is named, with its own count and its own link.
+    assert.ok(createType(store, { label: 'Dinner', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Bread', key: 'bread' }, { label: 'Rice', key: 'rice' }] }] }).ok);
+    assert.ok(createEntry(store, 'dinner', { course: 'soup' }).ok);
+    assert.ok(createEntry(store, 'dinner', { course: 'soup' }).ok);
+    assert.ok(createEntry(store, 'dinner', { course: 'bread' }).ok);
+    const twoInUse = changeType(store, 'dinner', { version: store.getType('dinner')!.version, label: 'Dinner', fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'rice', label: 'Rice' }] }] });
+    assert.equal(twoInUse.ok, false);
+    say('Two choices taken off that entries still hold', twoInUse.ok ? '' : twoInUse.message);
     const twice = createType(store, { label: 'Lunch 2', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Soup' }] }] });
     assert.equal(twice.ok, false);
     say('A name on the list twice', twice.ok ? '' : twice.message);

@@ -451,7 +451,12 @@ function linksOf(draft: TypeDraft, failure: Notice): BoxLink[] {
 // The link text for a refusal about one choice, by name, or undefined when it's about the whole list.
 function choiceText(row: FieldRow, pointer: BoxPointer): string | undefined {
   const who = row.label.trim() === '' ? row.key || 'New field' : row.label;
-  if (pointer.choiceKey !== undefined) return `A removed choice of "${who}"`;
+  if (pointer.choiceKey !== undefined) {
+    // A choice still on the list is named by its Keep box; one taken off is named by its Bring back line.
+    const choice = (row.choices ?? []).find((c) => c.from === pointer.choiceKey);
+    if (choice !== undefined && !choice.hidden) return `Choice "${choice.label}" of "${who}"`;
+    return `A removed choice of "${who}"`;
+  }
   const sent = (row.choices ?? []).filter((choice) => choice.from === undefined || choice.checked);
   const choice = pointer.choice === undefined ? undefined : sent[pointer.choice];
   if (choice === undefined) return undefined;
@@ -465,8 +470,13 @@ function choiceBox(draft: TypeDraft, row: FieldRow, pointer: BoxPointer, newInde
   const frozen = draft.current?.hasEntries === true;
   const field = row.from;
   const slot = field ?? `new-${newIndex}`;
-  if (pointer.choiceKey !== undefined) return field === undefined ? undefined : `choice-back-${field}-${pointer.choiceKey}`;
   const choices = row.choices ?? [];
+  if (pointer.choiceKey !== undefined) {
+    if (field === undefined) return undefined;
+    const choice = choices.find((c) => c.from === pointer.choiceKey);
+    // Still on the list: the Keep box is the one to untick. Taken off: the Bring back line.
+    return choice !== undefined && !choice.hidden ? `choice-keep-${field}-${pointer.choiceKey}` : `choice-back-${field}-${pointer.choiceKey}`;
+  }
   const sent = choices.filter((choice) => choice.from === undefined || choice.checked);
   const choice = pointer.choice === undefined ? undefined : sent[pointer.choice];
   if (choice === undefined) return `choices-${slot}`;
