@@ -39,6 +39,7 @@ Each one ends with a question. Write down the answer, and where it went wrong.
 2. Press **Make type**.
 3. **Listen:** is the refusal read out? Is it said which box is wrong, and is the box itself said to be invalid?
 4. Use the **Go to** link in the message. **Listen:** does the cursor land in the box it names?
+5. Name the second field `Minutes`, keep **Required** ticked, and press **Make type** again. The type is made now, so task 3 has a `Recipe` to add to.
 
 ### 3. Add entries, one after another
 
@@ -55,8 +56,6 @@ Known gap: a message that is already on the page when it loads (`role="status"`,
 2. **Listen:** is the confirmation read, and does it say what will be lost? Does the page name the entry?
 
 ### 5. Save and load a type file
-
-This task needs the type file feature (#46) merged first.
 
 1. From the types page, choose **Save all types to a file**, then go back.
 2. Add a field `Servings` to `Recipe`, and fill it in on one entry. Save the type.
