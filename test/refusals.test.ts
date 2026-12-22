@@ -20,6 +20,7 @@ import { listenErrorMessage } from '../src/listen-error.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
+import { FILE_VERSION } from '../src/type-file.ts';
 
 const file = fileURLToPath(new URL('../docs/refusals.md', import.meta.url));
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -266,7 +267,7 @@ async function collect(t: TestContext): Promise<string> {
     say('Not JSON', await load('{ "sallimmang": 1, '));
     say('Some other file', await load('{ "name": "sallimmang" }'));
     say('Not UTF-8', await admin('POST', '/admin/load-types', { form: { not_utf8: '1' } }));
-    say('From a newer sallimmang', await load('{ "sallimmang": 2, "types": [] }'));
+    say('From a newer sallimmang', await load(`{ "sallimmang": ${FILE_VERSION + 1}, "types": [] }`));
     say('Changed by hand: the number at the top', await load('{ "sallimmang": "1", "types": [] }'));
     say('Changed by hand: no list of types', await load('{ "sallimmang": 1 }'));
     say('Changed by hand: an empty list', await load('{ "sallimmang": 1, "types": [] }'));
@@ -278,6 +279,7 @@ async function collect(t: TestContext): Promise<string> {
     say('Changed by hand: "true" in quotes', await load(field({ required: 'true' })));
     say('Changed by hand: the same key twice', await load(recipe({ fields: [1, 2].map(() => ({ key: 'title', label: 'Title', kind: 'text' })) })));
     say('Asks for something the type rules refuse', await load(field({ kind: 'colour' })));
+    say('A yes or no in a file that says version 1 (changed by hand)', await load(field({ kind: 'yes_no' })));
 
     withRecipe(store);
     addRecipe(store);
@@ -343,6 +345,8 @@ async function collect(t: TestContext): Promise<string> {
       await api('POST', entries, { body: { data: { title: 5, minutes: 'ten', colour: 'red' } } }),
     );
     say('A whole number too big to keep exactly', await api('POST', entries, { raw: '{"data":{"title":"Soup","minutes":9007199254740993}}' }));
+    assert.ok(createType(store, { label: 'Chore', fields: [{ label: 'Done', kind: 'yes_no', required: false }] }).ok);
+    say('A yes or no sent as a word', await api('POST', '/types/chore/entries', { body: { data: { done: 'maybe' } } }));
     say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
     say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
     say('A delete without the version', await api('DELETE', one));

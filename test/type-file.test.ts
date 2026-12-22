@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { createEntry } from '../src/entries.ts';
 import { openStore, type FieldDef, type Store } from '../src/store.ts';
-import { readTypeFile, writeTypeFile } from '../src/type-file.ts';
+import { FILE_VERSION, readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 
 const HOST = 'localhost:3000';
@@ -341,4 +341,39 @@ test('the file looks like this', () => {
     ],
   });
   assert.ok(readTypeFile(text).ok);
+});
+
+// A kind that a file of version 1 can't hold: the version says so, and a plain file stays at 1 so older prods load it.
+test('a file that has a yes or no field is version 2, and a plain one is still version 1', () => {
+  const plain: FieldDef[] = [{ key: 'title', label: 'Title', kind: 'text', required: true, hidden: false }];
+  const withYesNo: FieldDef[] = [...plain, { key: 'vegetarian', label: 'Vegetarian', kind: 'yes_no', required: false, hidden: false }];
+  const type = (fields: FieldDef[]) => ({ key: 'recipe', label: 'Recipe', fields, version: 1, hasEntries: false, created: '2026-12-22' });
+  assert.equal(JSON.parse(writeTypeFile([type(plain)])).sallimmang, 1);
+  assert.equal(JSON.parse(writeTypeFile([type(withYesNo)])).sallimmang, 2);
+  assert.equal(JSON.parse(writeTypeFile([type(plain), { ...type(withYesNo), key: 'book' }])).sallimmang, 2);
+  assert.ok(readTypeFile(writeTypeFile([type(withYesNo)])).ok);
+});
+
+test('a version 1 file with a yes or no field is refused, and says which field and what to do', () => {
+  const file = JSON.stringify({
+    sallimmang: 1,
+    types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'vegetarian', label: 'Vegetarian', kind: 'yes_no', required: false }] }],
+  });
+  const result = readTypeFile(file);
+  assert.ok(!result.ok);
+  assert.match(result.message, /Field "vegetarian" of "recipe" is yes\/no, which a file saved as version 1 can't hold\. If you wrote it by hand, change "sallimmang" at the top to 2 and load it again/);
+});
+
+test('a kind nobody has is left to the type rules to refuse, not called a version problem', () => {
+  const file = JSON.stringify({
+    sallimmang: 1,
+    types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'day', label: 'Day', kind: 'date', required: false }] }],
+  });
+  assert.ok(readTypeFile(file).ok);
+});
+
+test('a file from a newer sallimmang is refused before anything else', () => {
+  const result = readTypeFile(JSON.stringify({ sallimmang: FILE_VERSION + 1, types: [] }));
+  assert.ok(!result.ok);
+  assert.match(result.message, /newer sallimmang/);
 });
