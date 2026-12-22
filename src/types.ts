@@ -33,11 +33,24 @@ export type TypeChange = {
   removed?: RemovedField[];
 };
 
-export type RuleResult =
-  | { ok: true; type: TypeRecord }
+// A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
+export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep';
+
+// Where a refusal points on the form: one part of the field at `change`, the index in the list of fields that
+// was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
+export type Pointer = { part: FieldPart; change?: number };
+
+export type Refusal = {
+  ok: false;
+  message: string;
   // `entries` holds the ids of the entries that stop the change, so a screen can link them. Empty
   // when the refusal is not about entries.
-  | { ok: false; message: string; entries: string[] };
+  entries: string[];
+  // The parts of the form the message is about. Empty when it is about the whole form, like a stale save.
+  pointers: Pointer[];
+};
+
+export type RuleResult = { ok: true; type: TypeRecord } | Refusal;
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
@@ -76,13 +89,13 @@ export function createType(
 ): RuleResult {
   return store.transaction((): RuleResult => {
     const label = input.label.trim();
-    if (label === '') return refuse('A type needs a name. Give it one, like Recipe.');
+    if (label === '') return refuse('A type needs a name. Give it one, like Recipe.', [{ part: 'label' }]);
     const key = givenKey(input.key) ?? keyFromLabel(label);
-    if (key === undefined) return refuse(needKey(label));
+    if (key === undefined) return refuse(needKey(label), [{ part: 'key' }]);
     const problem = keyProblem(key);
-    if (problem) return refuse(problem);
+    if (problem) return refuse(problem, [{ part: 'key' }]);
     if (store.getType(key)) {
-      return refuse(`There's already a type with the key "${key}". Pick another key for this one.`);
+      return refuse(`There's already a type with the key "${key}". Pick another key for this one.`, [{ part: 'key' }]);
     }
     const planned = planFields([], false, input.fields, input.removed);
     if (!planned.ok) return planned;
@@ -100,7 +113,9 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
     }
 
     const label = change.label.trim();
-    if (label === '') return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`);
+    if (label === '') {
+      return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`, [{ part: 'label' }]);
+    }
 
     let newKey = key;
     const wantedKey = givenKey(change.key);
@@ -109,12 +124,13 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
         return refuse(
           `The key of "${current.label}" is "${key}" and is frozen, because the type already has entries. ` +
             'Keys can be changed only until a type gets its first entry. Keep the key and change the label instead.',
+          [{ part: 'key' }],
         );
       }
       const problem = keyProblem(wantedKey);
-      if (problem) return refuse(problem);
+      if (problem) return refuse(problem, [{ part: 'key' }]);
       if (store.getType(wantedKey)) {
-        return refuse(`There's already a type with the key "${wantedKey}". Pick another key.`);
+        return refuse(`There's already a type with the key "${wantedKey}". Pick another key.`, [{ part: 'key' }]);
       }
       newKey = wantedKey;
     }
@@ -133,9 +149,7 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
   });
 }
 
-type Planned =
-  | { ok: true; fields: FieldDef[]; tightens: boolean }
-  | { ok: false; message: string; entries: string[] };
+type Planned = { ok: true; fields: FieldDef[]; tightens: boolean } | Refusal;
 
 // Turns the requested field list into the stored one, refusing what the rules forbid. Does not look at
 // entries; the caller decides whether a tightening needs that check.
@@ -152,27 +166,29 @@ function planFields(
   const kept: FieldDef[] = [];
   let tightens = false;
 
-  for (const change of changes) {
+  for (const [index, change] of changes.entries()) {
+    const at = (part: FieldPart): Pointer[] => [{ part, change: index }];
     const label = change.label.trim();
-    if (label === '') return refuse('A field needs a name. Give it one, like Title.');
+    if (label === '') return refuse('A field needs a name. Give it one, like Title.', at('label'));
 
     const before = change.from === undefined ? undefined : existing.find((field) => field.key === change.from);
     if (change.from !== undefined) {
       if (!before) return refuse(`There's no field "${change.from}" on this type to change.`);
-      if (fromSeen.has(change.from)) return refuse(`The field "${before.label}" is listed twice. List it once.`);
+      if (fromSeen.has(change.from)) return refuse(`The field "${before.label}" is listed twice. List it once.`, at('label'));
       fromSeen.add(change.from);
     }
 
     const key = givenKey(change.key) ?? change.from ?? keyFromLabel(label);
-    if (key === undefined) return refuse(needKey(label));
+    if (key === undefined) return refuse(needKey(label), at('key'));
     const problem = keyProblem(key);
-    if (problem) return refuse(problem);
+    if (problem) return refuse(problem, at('key'));
 
     const renamed = before !== undefined && key !== before.key;
     if (renamed && hasEntries) {
       return refuse(
         `The key of "${before.label}" is "${before.key}" and is frozen, because the type already has entries. ` +
           `Keys can be changed only until a type gets its first entry. Keep "${before.key}" and change the label instead.`,
+        at('key'),
       );
     }
     if (before === undefined || renamed) {
@@ -180,17 +196,19 @@ function planFields(
         return refuse(
           `The key "${key}" is already used on this type, or was used by a removed field. Keys are never reused, ` +
             'so pick another key for this field.',
+          at('key'),
         );
       }
     }
-    if (keysSeen.has(key)) return refuse(`The key "${key}" is used by two fields. Give one of them another key.`);
+    if (keysSeen.has(key)) return refuse(`The key "${key}" is used by two fields. Give one of them another key.`, at('key'));
     keysSeen.add(key);
 
-    if (!isKind(change.kind)) return refuse(notAKind(label, change.kind));
+    if (!isKind(change.kind)) return refuse(notAKind(label, change.kind), at('kind'));
     if (before !== undefined && change.kind !== before.kind && hasEntries) {
       return refuse(
         `"${before.label}" is a ${kindName(before.kind)} field, and its kind is frozen, because the type already has entries. ` +
           `Add a new ${kindName(change.kind)} field for this, and remove "${before.label}".`,
+        at('kind'),
       );
     }
 
@@ -250,8 +268,10 @@ function entriesBlocking(
 
   const sentences: string[] = [];
   const ids = new Set<string>();
+  const pointers: Pointer[] = [];
   for (const [fieldKey, found] of failing) {
-    const change = changes.find((c) => (givenKey(c.key) ?? c.from ?? keyFromLabel(c.label)) === fieldKey);
+    const changeIndex = changes.findIndex((c) => (givenKey(c.key) ?? c.from ?? keyFromLabel(c.label)) === fieldKey);
+    const change = changeIndex === -1 ? undefined : changes[changeIndex];
     const before = change?.from === undefined ? undefined : existing.find((f) => f.key === change.from);
     const label = change?.label.trim() ?? fieldKey;
     const count = new Set(found.ids).size;
@@ -259,6 +279,8 @@ function entriesBlocking(
     const entriesPhrase = count === 1 ? '1 entry' : `${count} entries`;
 
     const newlyRequired = change?.required === true && (before === undefined || before.hidden || !before.required);
+    const part: FieldPart = before?.hidden && !newlyRequired ? 'keep' : 'required';
+    if (changeIndex !== -1) pointers.push({ part, change: changeIndex });
     if (newlyRequired && found.messages.every((message) => message === `${label} is required. Fill it in.`)) {
       const verb = count === 1 ? 'has' : 'have';
       // Only a field that is new or hidden can be added as optional first. An existing optional one is already there.
@@ -281,11 +303,11 @@ function entriesBlocking(
       );
     }
   }
-  return { ok: false, message: sentences.join(' '), entries: [...ids] };
+  return { ok: false, message: sentences.join(' '), entries: [...ids], pointers };
 }
 
-function refuse(message: string): { ok: false; message: string; entries: string[] } {
-  return { ok: false, message, entries: [] };
+function refuse(message: string, pointers: Pointer[] = []): Refusal {
+  return { ok: false, message, entries: [], pointers };
 }
 
 function needKey(label: string): string {

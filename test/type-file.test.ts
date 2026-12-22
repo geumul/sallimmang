@@ -59,7 +59,7 @@ function hiddenIn(page: string): Record<string, string> {
 }
 
 function linesIn(page: string): string[] {
-  return [...page.match(/<main>[\s\S]*<\/main>/)![0].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => unescape(m[1]!));
+  return [...page.match(/<main>[\s\S]*<\/main>/)![0].matchAll(/<li>((?!<a )[\s\S]*?)(?:<p>|<\/li>)/g)].map((m) => unescape(m[1]!));
 }
 
 const title: FieldChange = { label: 'Title', kind: 'text', required: true };
@@ -133,6 +133,7 @@ test('a later file changes the type, says how, and leaves the entries alone', as
     '"Title" is called "Name" now.',
     `"Cook time" is removed. 1 entry has something in it. That's kept, but nobody sees it until the field is brought back.`,
   ]);
+  assert.match(preview.body, new RegExp(`<a href="/admin/types/recipe/entries/${soup.id}" target="_blank" rel="noopener">Soup</a>`));
   assert.equal(prod.store.getType('recipe')?.version, 1);
   await prod.load(preview.body);
   assert.deepEqual(prod.store.getType('recipe')?.fields, staging.store.getType('recipe')?.fields);
@@ -212,6 +213,7 @@ test('logged out while picking a file: Send again carries on with it', async (t)
   assert.equal(page.statusCode, 401);
   assert.match(page.body, /Send again/);
   const preview = await post('/admin/load-types', hiddenIn(page.body));
+  assert.equal(preview.statusCode, 200);
   assert.deepEqual(linesIn(preview.body), ['"Cook time" is called "Minutes" now.']);
 });
 
@@ -223,6 +225,19 @@ test('a file with a byte order mark loads, and one in another encoding is refuse
   const latin1 = await pick(Buffer.from(file.replace('Cook time', 'Durée'), 'latin1'));
   assert.equal(latin1.statusCode, 422);
   assert.match(latin1.body, /Save it as UTF-8/);
+});
+
+test('a removed field with values in many entries names 20 of them and counts the rest', async (t) => {
+  const { store, pick } = await box(t);
+  make(store, [title]);
+  const file = writeTypeFile(store.listTypes());
+  change(store, [from('title', title), cookTime]);
+  for (let i = 0; i < 25; i++) add(store, { title: `Soup ${i}`, cook_time: i });
+  add(store, { title: 'Bread' });
+  const { body } = await pick(file);
+  assert.match(body, /25 entries have something in it/);
+  assert.equal(body.match(/>Soup \d+<\/a>/g)?.length, 20);
+  assert.match(body, /and 5 more/);
 });
 
 test('an upload that is cut off or not an upload at all asks for a file', async (t) => {

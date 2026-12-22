@@ -23,8 +23,11 @@ export type LoadedType = {
   // Whether the type is made, changed, or already the same here. The same is not written, so its version stays.
   what: 'new' | 'changed' | 'same';
   // What happens to it, a sentence each, for a person to read before saying yes.
-  changes: string[];
+  changes: TypeLoadChange[];
 };
+
+// `entries` holds the ids of the entries that have something in a field that goes away. Empty for any other change.
+export type TypeLoadChange = { message: string; entries: string[] };
 
 export type RefusedType = { key: string; label: string; message: string; entries: string[] };
 
@@ -226,13 +229,17 @@ function isSame(here: TypeRecord, there: FileType): boolean {
   );
 }
 
-function newField(field: FieldDef): string {
-  return `New field "${field.label}": ${kindName(field.kind)}${field.required ? ', has to be filled in' : ''}.`;
+function plain(message: string): TypeLoadChange {
+  return { message, entries: [] };
 }
 
-function changesTo(store: Store, before: TypeRecord, after: TypeRecord): string[] {
-  const changes: string[] = [];
-  if (before.label !== after.label) changes.push(`"${before.label}" is called "${after.label}" now.`);
+function newField(field: FieldDef): TypeLoadChange {
+  return plain(`New field "${field.label}": ${kindName(field.kind)}${field.required ? ', has to be filled in' : ''}.`);
+}
+
+function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoadChange[] {
+  const changes: TypeLoadChange[] = [];
+  if (before.label !== after.label) changes.push(plain(`"${before.label}" is called "${after.label}" now.`));
 
   const gone: FieldDef[] = [];
   for (const field of after.fields) {
@@ -245,38 +252,39 @@ function changesTo(store: Store, before: TypeRecord, after: TypeRecord): string[
       changes.push(newField(field));
       continue;
     }
-    if (old.hidden) changes.push(`"${field.label}" comes back, with the values it had.`);
-    if (old.label !== field.label) changes.push(`"${old.label}" is called "${field.label}" now.`);
-    if (old.kind !== field.kind) changes.push(`"${field.label}" was ${kindName(old.kind)} and is ${kindName(field.kind)} now.`);
+    if (old.hidden) changes.push(plain(`"${field.label}" comes back, with the values it had.`));
+    if (old.label !== field.label) changes.push(plain(`"${old.label}" is called "${field.label}" now.`));
+    if (old.kind !== field.kind) changes.push(plain(`"${field.label}" was ${kindName(old.kind)} and is ${kindName(field.kind)} now.`));
     if (old.required !== field.required) {
-      changes.push(`"${field.label}" ${field.required ? 'has to be filled in' : 'can be left empty'} now.`);
+      changes.push(plain(`"${field.label}" ${field.required ? 'has to be filled in' : 'can be left empty'} now.`));
     }
   }
 
-  // Counted, because a field that was given another key on the other machine shows up as one removed and one new, and
-  // that's the moment to notice.
-  const filled = new Map<string, number>();
+  // Counted and named, because a field that was given another key on the other machine shows up as one removed and one
+  // new, and that's the moment to notice.
+  const filled = new Map<string, string[]>(gone.map((field) => [field.key, []]));
   if (gone.length > 0) {
     for (const entry of store.allEntries(after.key)) {
       for (const { key } of gone) {
-        if ((entry.data[key] ?? null) !== null) filled.set(key, (filled.get(key) ?? 0) + 1);
+        if ((entry.data[key] ?? null) !== null) filled.get(key)!.push(entry.id);
       }
     }
   }
   for (const field of gone) {
-    const count = filled.get(field.key) ?? 0;
+    const entries = filled.get(field.key)!;
+    const count = entries.length;
     const kept =
       count === 0
         ? 'No entry has anything in it.'
         : `${count === 1 ? '1 entry has' : `${count} entries have`} something in it. That's kept, but nobody sees it until the field is brought back.`;
-    changes.push(`"${field.label}" is removed. ${kept}`);
+    changes.push({ message: `"${field.label}" is removed. ${kept}`, entries });
   }
 
   const stayed = (fields: FieldDef[], other: FieldDef[]) =>
     fields.map((f) => f.key).filter((key) => other.some((f) => f.key === key)).join();
   const [was, is] = [visible(before.fields), visible(after.fields)];
-  if (stayed(was, is) !== stayed(is, was)) changes.push('The fields are in another order.');
+  if (stayed(was, is) !== stayed(is, was)) changes.push(plain('The fields are in another order.'));
   // What's left is a key that is taken from now on, by a field that was removed on the other machine.
-  if (changes.length === 0) changes.push('Nothing you can see. Keys of fields removed on the other sallimmang are taken here too.');
+  if (changes.length === 0) changes.push(plain('Nothing you can see. Keys of fields removed on the other sallimmang are taken here too.'));
   return changes;
 }

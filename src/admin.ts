@@ -43,12 +43,27 @@ import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
 import { loadTypes, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
-import { changeType, createType, type FieldChange, type RuleResult } from './types.ts';
+import { changeType, createType, type FieldChange, type Pointer, type RuleResult } from './types.ts';
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
 const LOGOUT_PATH = '/admin/logout';
 const LOAD_PATH = '/admin/load-types';
+
+// The most form text the admin reads, in bytes. A page that hands a form back holds it as one base64url box named
+// `again`, which is a third longer on the way in, so the web server's limit is that much higher.
+const MAX_FORM_BYTES = 1024 * 1024;
+const AGAIN = 'again=';
+const MAX_BODY_BYTES = AGAIN.length + Math.ceil((MAX_FORM_BYTES * 4) / 3);
+
+// The text of a form as sent. A class of its own, so a JSON or plain text body is never taken for one.
+class FormBody {
+  readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
 
 export type AdminOptions = {
   store: Store;
@@ -66,16 +81,22 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   let wrongInARow = 0;
   let lockedUntil = 0;
 
-  // Forms are plain URL-encoded text, read into URLSearchParams.
-  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
-    done(null, new URLSearchParams(String(body)));
+  // Forms are plain URL-encoded text. It's kept as text here and only read into boxes where one is needed, so a
+  // logged-out form is never parsed. One that was handed back and sent again is unwrapped first.
+  const formType = 'application/x-www-form-urlencoded';
+  app.addContentTypeParser(formType, { parseAs: 'string', bodyLimit: MAX_BODY_BYTES }, (_request, body, done) => {
+    const sent = String(body);
+    const text = sent.startsWith(AGAIN) ? Buffer.from(sent.slice(AGAIN.length), 'base64url').toString() : sent;
+    if (Buffer.byteLength(text) > MAX_FORM_BYTES) return done(Object.assign(new Error('too big'), { statusCode: 413 }));
+    done(null, new FormBody(text));
   });
 
   // The one form with a file in it. It becomes an ordinary form with the file's text in the box, so everything that
   // handles forms handles this one, being logged out halfway included.
   app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, async (request: FastifyRequest, body: Buffer) => {
-    if (pathOf(request) !== LOAD_PATH) return new URLSearchParams();
-    return fileForm(request.headers['content-type'] ?? '', body);
+    const text = pathOf(request) === LOAD_PATH ? await fileForm(request.headers['content-type'] ?? '', body) : '';
+    if (text.length > MAX_FORM_BYTES) throw Object.assign(new Error('too big'), { statusCode: 413 });
+    return new FormBody(text);
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -99,7 +120,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const path = pathOf(request);
     if (path === LOGIN_PATH || sessionOf(request)) return;
     if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
-    return sendHtml(reply, 401, loggedOutPage(path, formOf(request)));
+    return sendHtml(reply, 401, loggedOutPage(path, textOf(request)));
   });
 
   // A person is reading, so these are pages too, not the web server's JSON.
@@ -113,7 +134,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     request.log.error(error);
     // What was typed is handed back, except a password.
     const path = pathOf(request);
-    const again = request.method === 'POST' && path !== LOGIN_PATH ? { action: path, sent: formOf(request) } : undefined;
+    const again = request.method === 'POST' && path !== LOGIN_PATH ? { action: path, sent: textOf(request) } : undefined;
     return sendHtml(reply, 500, brokenPage(signedIn, again));
   });
 
@@ -126,6 +147,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.post('/login', async (request, reply) => {
     // While the wait after a wrong password runs, nothing is checked. A guesser gets one try per wait.
+    // Keep formOf below this: it's a stranger's form, and the worst megabyte takes most of a second to parse.
     if (Date.now() < lockedUntil) {
       return sendHtml(reply, 429, loginPage('Too many wrong passwords. Wait a few seconds and try again.'));
     }
@@ -205,7 +227,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function showOutcome(reply: FastifyReply, result: RuleResult, draft: TypeDraft) {
     if (result.ok) return reply.redirect(`/admin/types/${result.type.key}?saved=1`, 303);
     const stale = draft.current !== undefined && draft.version !== draft.current.version;
-    const failure: Notice = { message: result.message, stale, ...namedEntries(store, draft.current, result.entries) };
+    const failure: Notice = {
+      message: result.message,
+      stale,
+      fields: boxesOf(draft, result.pointers),
+      ...namedEntries(store, draft.current, result.entries),
+    };
     return sendHtml(reply, 422, typeFormPage(draft, failure));
   }
 
@@ -246,7 +273,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // What a file would do, or why it can't.
   function showLoad(reply: FastifyReply, status: number, text: string, result: LoadResult, stale = false) {
-    if (result.ok) return sendHtml(reply, status, loadTypesPreviewPage(text, JSON.stringify(result.seen), result.types, stale));
+    if (result.ok) {
+      const types = result.types.map((type) => ({
+        ...type,
+        changes: type.changes.map((change) => ({ message: change.message, ...namedEntries(store, store.getType(type.key), change.entries) })),
+      }));
+      return sendHtml(reply, status, loadTypesPreviewPage(text, JSON.stringify(result.seen), types, stale));
+    }
     const refused = result.reason === 'refused' ? result.refused : [];
     return sendHtml(
       reply,
@@ -401,19 +434,26 @@ function fromThisSite(request: FastifyRequest): boolean {
   return site === 'same-origin' || site === 'none';
 }
 
+function textOf(request: FastifyRequest): string {
+  return request.body instanceof FormBody ? request.body.text : '';
+}
+
+// URLSearchParams takes seconds over a megabyte of boxes that have no `=`. No browser sends one, and `a` reads the
+// same as `a=`, so the `=` is put back first.
 function formOf(request: FastifyRequest): URLSearchParams {
-  return request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+  const boxes = textOf(request).split('&');
+  return new URLSearchParams(boxes.map((box) => (box && !box.includes('=') ? `${box}=` : box)).join('&'));
 }
 
 // The text of the file in an upload, as a form with one box. Anything we can't read comes out as an empty box, and the
 // page asks for a file again. Response is Node's own multipart reader, so there's no package for it.
-async function fileForm(contentType: string, body: Buffer): Promise<URLSearchParams> {
+async function fileForm(contentType: string, body: Buffer): Promise<string> {
   try {
     const form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData();
     const file = form.get('file');
-    return new URLSearchParams({ file: typeof file === 'string' ? file : ((await file?.text()) ?? '') });
+    return new URLSearchParams({ file: typeof file === 'string' ? file : ((await file?.text()) ?? '') }).toString();
   } catch {
-    return new URLSearchParams();
+    return '';
   }
 }
 
@@ -512,12 +552,28 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
 // A removed field is simply not listed.
 export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
   return rows
-    .filter((row) => row.from === undefined || row.checked)
+    .filter(isSent)
     .map((row) => {
       const change: FieldChange = { label: row.label, key: row.key, kind: row.kind, required: row.required };
       if (row.from !== undefined) change.from = row.from;
       return change;
     });
+}
+
+// Whether a row is part of the field list the rules read: a removed field is only sent when it is brought back.
+function isSent(row: FieldRow): boolean {
+  return row.from === undefined || row.checked;
+}
+
+// Turns the rules' pointers, which count the fields that were sent, into rows of the draft. Only the rows sent
+// are counted, the same way changesOf counts them, so a pointer lands on the box the person filled in.
+function boxesOf(draft: TypeDraft, pointers: readonly Pointer[]): { part: Pointer['part']; row?: number }[] {
+  const sent = draft.rows.flatMap((row, index) => (isSent(row) ? [index] : []));
+  return pointers.flatMap((pointer) => {
+    if (pointer.change === undefined) return [{ part: pointer.part }];
+    const index = sent[pointer.change];
+    return index === undefined ? [] : [{ part: pointer.part, row: index }];
+  });
 }
 
 // A refusal for text typed into a field the type no longer has. The save is refused as a whole; pressing Save again

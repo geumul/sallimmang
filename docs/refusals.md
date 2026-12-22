@@ -54,30 +54,58 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **No name**
 
 > A type needs a name. Give it one, like Recipe.
+>
+> Go to:
+>
+> - Type name
 
 **A name no key can be made from**
 
 > "살림" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, starting with a letter, like cook\_time. You can change it until the type has its first entry.
+>
+> Go to:
+>
+> - Type key
 
 **A key with characters it cannot have**
 
 > "My Recipes" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, and are 64 characters at most, like cook\_time.
+>
+> Go to:
+>
+> - Type key
 
 **A field label no key can be made from**
 
 > "2 eggs" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, starting with a letter, like cook\_time. You can change it until the type has its first entry.
+>
+> Go to:
+>
+> - Key of "2 eggs"
 
 **Two fields with one key**
 
 > The key "title" is used by two fields. Give one of them another key.
+>
+> Go to:
+>
+> - Key of "title"
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
 > "Day" has the kind "date", which isn't one of text, long text or number.
+>
+> Go to:
+>
+> - Kind of "Day"
 
 **A key another type has**
 
 > There's already a type with the key "recipe". Pick another key for this one.
+>
+> Go to:
+>
+> - Type key
 
 ## Admin: changing a type
 
@@ -90,18 +118,34 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **No name**
 
 > "Recipe" needs a name. Give it one, like Recipe.
+>
+> Go to:
+>
+> - Type name
 
 **No name on a field**
 
 > A field needs a name. Give it one, like Title.
+>
+> Go to:
+>
+> - Label of "minutes"
 
 **A key another type has**
 
 > There's already a type with the key "book". Pick another key.
+>
+> Go to:
+>
+> - Type key
 
 **A new field with the key of a removed one**
 
 > The key "minutes" is already used on this type, or was used by a removed field. Keys are never reused, so pick another key for this field.
+>
+> Go to:
+>
+> - Key of "Minutes"
 
 **A new key for the type, after its first entry**
 
@@ -119,6 +163,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Minutes" can't be required yet: 2 entries have no value for it. Fill those entries in, then make it required.
 >
+> Go to:
+>
+> - Required of "Minutes"
+>
 > These entries are in the way:
 >
 > \[the entries, by name, as links\]
@@ -127,6 +175,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Source" can't be required yet: 2 entries have no value for it. Add it as optional, fill those entries in, then make it required.
 >
+> Go to:
+>
+> - Required of "Source"
+>
 > These entries are in the way:
 >
 > \[the entries, by name, as links\]
@@ -134,6 +186,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **The same with more than twenty entries in the way**
 
 > "Minutes" can't be required yet: 21 entries have no value for it. Fill those entries in, then make it required.
+>
+> Go to:
+>
+> - Required of "Minutes"
 >
 > These entries are in the way:
 >
@@ -144,6 +200,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **Bringing a removed field back as required**
 
 > "Minutes" can't be required yet: 1 entry has no value for it. Bring it back as optional, fill those entries in, then make it required.
+>
+> Go to:
+>
+> - Required of "Minutes"
 >
 > These entries are in the way:
 >

@@ -148,8 +148,8 @@ ${
     ? html`<p>No entries yet.</p>`
     : html`<p>${total} in all, newest saved first.</p>
 <ol>${page.entries.map(
-        (entry) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}">${entryName(type, entry)}</a>,
-saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></li>`,
+        (entry) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}">${entryName(type, entry)},
+saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></a></li>`,
       )}</ol>
 ${page.next === null ? '' : html`<p><a href="/admin/types/${type.key}/entries?before=${page.next}">Older entries</a></p>`}`
 }
