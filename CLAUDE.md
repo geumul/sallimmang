@@ -41,6 +41,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 - HTML goes through the one escaping template helper. No string concatenation into markup.
 - A refusal says what's wrong, where, and what to do next, in words a person who doesn't code can use. Its text is
   asserted in a test, because it's the only part of the rules most people will ever see.
+- Every refusal is also listed in `docs/refusals.md`. A new one gets a case in `test/refusals.test.ts`; after any change,
+  run `REFUSALS=write npm test`.
 
 ## Working here
 
