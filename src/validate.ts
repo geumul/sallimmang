@@ -91,8 +91,9 @@ function problemWith(field: FieldDef, value: unknown): string | undefined {
       // An entry stores the key of a choice, never its label. Only a choice that is on the type now is an answer.
       const offered = (field.choices ?? []).filter((choice) => !choice.hidden);
       if (typeof value === 'string' && offered.some((choice) => choice.key === value)) return undefined;
-      const list = offered.map((choice) => `"${choice.label}"`).join(', ');
-      return `${field.label} has to be one of the choices: ${list || 'none yet'}. ${JSON.stringify(value)} isn't one of them.`;
+      // A script sends the key, so the message names the keys. A label is shown next to its key only where it differs.
+      const list = offered.map((choice) => (choice.label === choice.key ? `"${choice.key}"` : `"${choice.key}" (${choice.label})`));
+      return `${field.label} has to be one of the choices: ${list.join(', ') || 'none yet'}. ${JSON.stringify(value)} isn't one of them.`;
     }
     case 'date':
       // Stored as the text the person or script wrote, so it is checked as a whole day, not as a point in time.

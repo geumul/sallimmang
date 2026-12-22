@@ -79,7 +79,7 @@ test('the validator takes only a visible choice key, and an empty answer when it
   assert.equal(hidden.ok, false);
   assert.match(hidden.ok ? '' : hidden.message, /Not saved/);
   const errors = hidden.ok ? [] : hidden.fields;
-  assert.match(errors[0]!.message, /has to be one of the choices: "Soup"/);
+  assert.match(errors[0]!.message, /has to be one of the choices: "soup" \(Soup\)\. "gone"/);
   assert.equal(validateEntry(fields, { course: 3 }).ok, false);
 });
 
@@ -213,3 +213,42 @@ test('a file that says version 3 can not hold a choice field', () => {
   assert.equal(file.ok, false);
   assert.match(file.ok ? '' : file.message, /can't hold/);
 });
+
+test('the refusal names the keys a script sends, with the label next to a key only where it differs', async (t) => {
+  const store = await box(t);
+  make(store);
+  const hidden = validateEntry(store.getType('meal')!.fields, { course: 'Soup' });
+  assert.equal(hidden.ok, false);
+  assert.match(hidden.ok ? '' : hidden.fields[0]!.message, /has to be one of the choices: "soup" \(Soup\), "bread" \(Bread\)\. "Soup" isn't one of them\./);
+  const same = validateEntry([{ key: 'tag', label: 'Tag', kind: 'choice', required: false, hidden: false, choices: [{ key: 'red', label: 'red', hidden: false }] }], { tag: 'blue' });
+  assert.match(same.ok ? '' : same.fields[0]!.message, /one of the choices: "red"\./);
+});
+
+test('a choice field removed on staging loads removed on an empty store, and comes back with the choices it had', async (t) => {
+  const staging = await box(t);
+  make(staging);
+  assert.ok(change(staging, []).ok);
+  const prod = await box(t);
+  const first = loadTypes(prod, readFile(staging), { meal: 0 });
+  assert.ok(first.ok);
+  const course = prod.getType('meal')!.fields[0]!;
+  assert.equal(course.hidden, true);
+  assert.deepEqual(course.choices!.map((c) => [c.key, c.hidden]), [
+    ['soup', false],
+    ['bread', false],
+  ]);
+
+  // Bring it back on staging, then load that file here: the choices are still there, so the field can come back.
+  const back = change(staging, [{ from: 'course', label: 'Course', kind: 'choice', required: false }]);
+  assert.ok(back.ok, back.ok ? '' : back.message);
+  const again = loadTypes(prod, readFile(staging), { meal: prod.getType('meal')!.version });
+  assert.ok(again.ok, again.ok ? '' : again.reason);
+  assert.equal(prod.getType('meal')!.fields[0]!.hidden, false);
+});
+
+// The file as staging wrote it, read back the way the load page reads it.
+function readFile(store: Store) {
+  const read = readTypeFile(writeTypeFile([store.getType('meal')!]));
+  assert.ok(read.ok, read.ok ? '' : read.message);
+  return read.types;
+}

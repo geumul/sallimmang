@@ -36,7 +36,8 @@ export type RemovedField = {
   label: string;
   kind: string;
   required: boolean;
-  choices?: RemovedChoice[];
+  // Each choice keeps whether it was taken off on its own, so a choice that was still on the list comes back on it.
+  choices?: { key: string; label: string; hidden: boolean }[];
 };
 
 export type TypeChange = {
@@ -280,7 +281,7 @@ function planFields(
     if (keysSeen.has(field.key)) return refuse(`The key "${field.key}" is used by two fields. Give one of them another key.`);
     keysSeen.add(field.key);
     if (!isKind(field.kind)) return refuse(notAKind(field.label, field.kind));
-    const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: true }));
+    const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: choice.hidden }));
     kept.push({
       key: field.key,
       label: field.label,

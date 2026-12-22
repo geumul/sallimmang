@@ -293,6 +293,18 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is date, which a file saved as version 2 can't hold. If you wrote it by hand, change "sallimmang" at the top to 3 and load it again. Otherwise, save the file again from a sallimmang that has this kind, or change the field.
 
+**A choice field with no choices in the file**
+
+> "Title" is a choice field with no choices. Add at least one, or remove the field.
+
+**A choice with no name in the file**
+
+> Nothing was loaded, because this file can't be read as types. Choice 1 of field 1 of "recipe" needs a "label", as text in quotes.
+
+**A choice key that is not a key, in the file**
+
+> "Soup Bowl" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, and are 64 characters at most, like cook\_time.
+
 **Asks for something the entries here don't meet**
 
 > "Minutes" can't be required yet: 1 entry has no value for it. Fill those entries in, then make it required.
@@ -449,6 +461,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not saved: 1 field needs fixing.
 >
 > - Done has to be true or false, not "maybe".
+
+**A choice that is not on the list (the answer names the keys)**
+
+> Not saved: 1 field needs fixing.
+>
+> - Course has to be one of the choices: "soup" (Soup). "Soup" isn't one of them.
 
 **A change without the version**
 

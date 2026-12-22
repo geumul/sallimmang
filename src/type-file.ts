@@ -8,7 +8,7 @@
 // changed together with FILE_VERSION, below.
 
 import type { FieldDef, Store, TypeRecord } from './store.ts';
-import { changeType, createType, kindName, type FieldChange, type RemovedChoice, type RuleResult } from './types.ts';
+import { changeType, createType, kindName, type FieldChange, type RuleResult } from './types.ts';
 
 // Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
 // is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
@@ -299,7 +299,7 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
       label,
       kind,
       required,
-      ...(choices === undefined ? {} : { choices: choices.map(({ key, label }): RemovedChoice => ({ key, label })) }),
+      ...(choices === undefined ? {} : { choices: choices.map(({ key, label, removed }) => ({ key, label, hidden: removed })) }),
     }));
   return before
     ? changeType(store, type.key, { version: before.version, label: type.label, fields, removed })
