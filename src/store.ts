@@ -366,6 +366,14 @@ export class Store {
       .map((row) => ({ ...(row as Referrer) }));
   }
 
+  // Every entry that any of these points at, by id, in one query however many there are.
+  targetsOf(sources: readonly string[]): Map<string, Entry> {
+    const rows = this.#db
+      .prepare('SELECT * FROM entry WHERE id IN (SELECT target FROM ref WHERE source IN (SELECT value FROM json_each(?)))')
+      .all(JSON.stringify(sources)) as EntryRow[];
+    return new Map(rows.map((row) => [row.id, toEntry(row)]));
+  }
+
   // Every entry of a type, oldest created first, one at a time, so a check over a big type does not hold
   // them all in memory. Used by the type rules; nothing may write while it runs.
   *allEntries(type: string): Generator<Entry> {

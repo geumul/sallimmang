@@ -10,7 +10,7 @@
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import type { PointingGroup } from './entries.ts';
-import { entryName, namesIn, textIn } from './entry-name.ts';
+import { namesOf, textIn } from './entry-name.ts';
 import { personTime } from './person-time.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
@@ -53,7 +53,7 @@ export type EntryForm = {
   failure?: EntryFailure;
   saved?: boolean;
   // The entry just added, named above the blank form for the next one.
-  added?: Entry;
+  added?: { id: string; name: string };
   // How many entries the type has, said next to that name: somebody typing in a stack of them counts.
   count?: number;
   // The lists were updated: the page says so, and that nothing is saved.
@@ -71,7 +71,7 @@ export function pickersOf(store: Store, type: TypeRecord): Map<string, Picker> {
     let picker = made.get(field.target!);
     if (!picker) {
       const target = store.getType(field.target!)!;
-      picker = { target, options: pickerOptions(target, store.allEntries(target.key)) };
+      picker = { target, options: pickerOptions(store, target, store.allEntries(target.key)) };
       made.set(target.key, picker);
     }
     pickers.set(field.key, picker);
@@ -84,9 +84,11 @@ const byName = new Intl.Collator('en', { numeric: true });
 // Every entry by name, A to Z. Only entries with the same name get more: the next filled field, or if that doesn't
 // tell them apart, when they were added. Those added in the same minute with nothing else to go by are numbered,
 // oldest first. No ids: they tell the person choosing nothing.
-export function pickerOptions(type: TypeRecord, entries: Iterable<Entry>): { id: string; name: string }[] {
-  const rows = Array.from(entries, (entry) => {
-    const [first = 'Untitled entry', second] = namesIn(type, entry);
+export function pickerOptions(store: Store, type: TypeRecord, entries: Iterable<Entry>): { id: string; name: string }[] {
+  const all = Array.from(entries);
+  const names = namesOf(store, type, all);
+  const rows = all.map((entry, i) => {
+    const [first = 'Untitled entry', second] = names[i]!;
     return { id: entry.id, first, second, added: `${first}, added ${personTime(entry.createdAt)}`, name: first };
   });
   const firsts = countOf(rows.map((row) => row.first));
@@ -211,6 +213,8 @@ export function versionSent(sent: URLSearchParams): number {
 export function entryListPage(
   type: TypeRecord,
   page: { entries: Entry[]; next: number | null },
+  // What each of the page's entries is called, in the same order.
+  names: readonly string[],
   total: number,
   notes: { deleted?: boolean },
 ): Html {
@@ -224,7 +228,7 @@ ${
     ? html`<p>No entries yet.</p>`
     : html`<p>${total} in all, newest saved first.</p>
 <ol>${page.entries.map(
-        (entry) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}">${entryName(type, entry)},
+        (entry, i) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}">${names[i]!},
 saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></a></li>`,
       )}</ol>
 ${page.next === null ? '' : html`<p><a href="/admin/types/${type.key}/entries?before=${page.next}">Older entries</a></p>`}`
@@ -284,9 +288,9 @@ ${
   );
 }
 
-function addedLine(type: TypeRecord, entry: Entry, count: number): Html {
+function addedLine(type: TypeRecord, entry: { id: string; name: string }, count: number): Html {
   const total = `${type.label} has ${count} ${count === 1 ? 'entry' : 'entries'} now.`;
-  return html`<div role="status" id="added"><p>Added ${entryName(type, entry)}. ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
+  return html`<div role="status" id="added"><p>Added ${entry.name}. ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
 
 // Says the button did something. The keyboard goes to a dropdown, which carries the first sentence only: a pick
@@ -400,8 +404,14 @@ ${groups.map((group) => {
 </div>`;
 }
 
-export function entryDeletePage(type: TypeRecord, entry: Entry, version: number, stale: boolean, pointed?: readonly PointingGroup[]): Html {
-  const name = entryName(type, entry);
+export function entryDeletePage(
+  type: TypeRecord,
+  entry: Entry,
+  name: string,
+  version: number,
+  stale: boolean,
+  pointed?: readonly PointingGroup[],
+): Html {
   return layout(
     'Delete this entry?',
     html`<h1>Delete this entry?</h1>

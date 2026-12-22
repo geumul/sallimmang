@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pickerOptions } from '../src/admin-entries.ts';
 import { buildApp } from '../src/app.ts';
 import { createEntry } from '../src/entries.ts';
-import { openStore, type Entry, type TypeRecord } from '../src/store.ts';
+import { openStore, type Entry, type Store, type TypeRecord } from '../src/store.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 
 const HOST = 'localhost:3000';
@@ -93,7 +93,7 @@ test('only people with the same name get more: the next filled field, or else wh
   } as unknown as TypeRecord;
   const person = (id: string, data: Record<string, string>, minute = '43') =>
     ({ id, data, createdAt: `2026-12-22T15:${minute}:00.000Z` }) as unknown as Entry;
-  const names = (entries: Entry[]) => Object.fromEntries(pickerOptions(type, entries).map((o) => [o.id, o.name]));
+  const names = (entries: Entry[]) => Object.fromEntries(pickerOptions({} as Store, type, entries).map((o) => [o.id, o.name]));
   assert.deepEqual(
     names([
       person('a', { name: 'Paul', town: 'Busan' }),
@@ -228,4 +228,21 @@ test('the saved values on a stale form, and a pick for a removed field, are name
   const lost = await send('POST', url, { version: '2', f_title: 'Stew', f_cook: ben.id });
   assert.equal(lost.statusCode, 422);
   assert.match(lost.body, /<textarea readonly [^>]*>\nBen<\/textarea>/);
+});
+
+test('entries made of references are named after what they point at, on every page that names them', async (t) => {
+  const { store, send, add, blank } = await kitchen(t);
+  assert.ok(createType(store, { label: 'Shift', fields: [{ label: 'Who', kind: 'reference', required: false, target: 'person' }] }).ok);
+  assert.ok(createType(store, { label: 'Swap', fields: [{ label: 'Shift', kind: 'reference', required: false, target: 'shift' }] }).ok);
+  const ana = add('person', { name: 'Ana' });
+  const shift = add('shift', { who: ana.id });
+
+  assert.match((await send('GET', '/admin/types/shift/entries')).body, />Ana,\nsaved /);
+  assert.match((await blank(`/admin/types/shift/entries/new`)).body, /<option value="[^"]+">Ana<\/option>/);
+  assert.match((await send('GET', `/admin/types/shift/entries/${shift.id}/delete`)).body, /<p>Ana will be gone for good\./);
+  const added = await send('POST', '/admin/types/shift/entries', { f_who: ana.id });
+  assert.match((await send('GET', String(added.headers.location))).body, /<p>Added Ana\. Shift has 2 entries now\./);
+  // One level: a swap points at a shift, which has no name of its own.
+  const swap = add('swap', { shift: shift.id });
+  assert.match((await send('GET', `/admin/types/swap/entries/${swap.id}/delete`)).body, /<p>Untitled entry will be gone/);
 });
