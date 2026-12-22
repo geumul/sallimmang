@@ -33,6 +33,8 @@ export type Notice = {
   message: string;
   // Entries that stop the change, linked from the message.
   entries?: string[];
+  // The type changed since the form was opened, so this form can't be saved as it is.
+  stale?: boolean;
 };
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
@@ -122,8 +124,8 @@ export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false):
       return stored ? { ...row, key: stored.key, kind: stored.kind } : row;
     });
   const added = draft.rows.filter((row) => row.from === undefined);
-  // Five blank new fields after whatever was typed in. A new type has four fields in it, so this is enough to make one in one go.
-  const blanks: FieldRow[] = Array.from({ length: 5 }, () => ({
+  // Blank new fields after whatever was typed in: five when making a type, so a usual one takes one go, two when changing one.
+  const blanks: FieldRow[] = Array.from({ length: current ? 2 : 5 }, () => ({
     key: '',
     label: '',
     kind: 'text',
@@ -268,10 +270,11 @@ export function notFoundPage(): Html {
 function notice(n: Notice | undefined, typeKey?: string): Html {
   if (n === undefined) return html``;
   const ids = n.entries ?? [];
-  // Reloading a refused POST sends the same refused form again, so the way out is a link to the type as it is now,
-  // in a new tab: what was typed stays in this one, and the new tab says so for people using a screen reader.
+  // A stale form stays stale: reloading a refused POST sends it again. So the way out is a link to the type as it is
+  // now, in a new tab: what was typed stays in this one, and the new tab says so for people using a screen reader.
+  // Any other refusal can be put right in the form it came back in.
   const reload =
-    typeKey === undefined
+    !n.stale || typeKey === undefined
       ? ''
       : html`<p><a href="/admin/types/${typeKey}" target="_blank" rel="noopener">Open the type as it is now (opens in a new tab)</a>, then make the change again there.</p>`;
   return html`<div role="alert">

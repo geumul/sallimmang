@@ -216,6 +216,8 @@ test('a change that would break an entry is refused, names the entries, and keep
   assert.match(res.body, /Fill those entries in, then make it required/);
   assert.match(res.body, /href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+"/);
   assert.equal(store.getType('recipe')?.version, 1);
+  // This form isn't stale, so it can be fixed where it is: no sending the person off to another tab.
+  assert.doesNotMatch(res.body, /Open the type as it is now/);
 });
 
 test('a type with entries shows its key as fixed, with no box to change it', async (t) => {
@@ -341,4 +343,12 @@ test('a key change sent from a form opened before the first entry is refused, no
   assert.equal(res.headers.location, undefined);
   assert.equal(store.getType('recipe')?.fields.find((f) => f.key === 'title')?.key, 'title');
   assert.match(res.body, /<code>title<\/code>/);
+});
+
+test('a new type has five blank fields to fill, a type being changed has two', async (t) => {
+  const { send, logIn } = await setUp(t);
+  await logIn();
+  const blanks = async (path: string) => [...(await send('GET', path)).body.matchAll(/name="new_label_\d+"/g)].length;
+  assert.equal(await blanks('/admin/new-type'), 5);
+  assert.equal(await blanks('/admin/types/recipe'), 2);
 });

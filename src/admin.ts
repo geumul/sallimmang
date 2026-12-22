@@ -147,7 +147,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Turns a rule result into a page: the saved type, or the same form again with what was typed and why.
   function showOutcome(reply: FastifyReply, result: RuleResult, draft: TypeDraft) {
     if (result.ok) return reply.redirect(`/admin/types/${result.type.key}?saved=1`, 303);
-    const failure: Notice = { message: result.message, entries: result.entries };
+    const stale = draft.current !== undefined && draft.version !== draft.current.version;
+    const failure: Notice = { message: result.message, entries: result.entries, stale };
     return sendHtml(reply, 422, typeFormPage(draft, failure));
   }
 
