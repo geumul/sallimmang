@@ -6,6 +6,8 @@
 
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
+import type { PointingGroup } from './entries.ts';
+import { entryName, textIn } from './entry-name.ts';
 import type { Data, Entry, FieldDef, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
 
@@ -57,13 +59,6 @@ export function blankValues(type: TypeRecord): Map<string, string> {
   return new Map(visibleFieldsOf(type).map((field) => [field.key, '']));
 }
 
-// What an entry has in a field, as text. hasOwn, because every object has a "constructor", and that's a fine key.
-function textIn(data: Data | undefined, key: string): string {
-  const value = data && Object.hasOwn(data, key) ? data[key] : null;
-  if (value === null || value === undefined) return '';
-  return typeof value === 'string' ? value : String(value);
-}
-
 // The form as it was sent: text per field, and the data for the validator. A number box is turned into a number
 // here if it reads as one; anything else is passed on as text and the validator says what's wrong with it.
 //
@@ -113,6 +108,8 @@ function valueOf(kind: string, text: string): unknown {
   if (kind === 'yes_no') return text === 'true' ? true : text === 'false' ? false : text;
   // A date box is plain text. Spaces around the day are not part of it; anything else is for the validator to refuse.
   if (kind === 'date') return text.trim();
+  // An id, so spaces picked up with a paste are not part of it.
+  if (kind === 'reference') return text.trim();
   // Typed text is stored with LF, like the values a script writes. A browser's CRLF would change every line.
   if (kind !== 'number') return lineEndings(text);
   const trimmed = text.trim();
@@ -135,15 +132,6 @@ export function personTime(iso: string): string {
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
-}
-
-export function entryName(type: TypeRecord, entry: Entry): string {
-  // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything.
-  for (const field of visibleFieldsOf(type).filter((f) => f.kind !== 'yes_no')) {
-    const text = textIn(entry.data, field.key).trim();
-    if (text !== '') return text.length > 80 ? `${text.slice(0, 80)}…` : text;
-  }
-  return 'Untitled entry';
 }
 
 // One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
@@ -270,7 +258,19 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   }</p>`;
 }
 
-export function entryDeletePage(type: TypeRecord, entry: Entry, version: number, stale: boolean): Html {
+// Why an entry can't be deleted: every entry in the way, by name and linked. For a removed field, a link to remove its values.
+function pointedBox(groups: readonly PointingGroup[]): Html {
+  return html`<div role="alert" tabindex="-1" autofocus>
+${groups.map(
+  (group) => html`<p>${group.before}${group.entries.map(
+    (entry, i) => html`${i > 0 ? ', ' : ''}<a href="/admin/types/${group.type}/entries/${entry.id}">${entry.name}</a>`,
+  )}${group.more > 0 ? `, and ${group.more} more` : ''}${group.after}</p>
+${group.removed ? html`<p><a href="/admin/types/${group.type}/fields/${group.field}/purge">Remove its values</a></p>` : ''}`,
+)}
+</div>`;
+}
+
+export function entryDeletePage(type: TypeRecord, entry: Entry, version: number, stale: boolean, pointed?: readonly PointingGroup[]): Html {
   const name = entryName(type, entry);
   return layout(
     'Delete this entry?',
@@ -283,17 +283,17 @@ ${
 </div>`
     : ''
 }
-<p>${name} will be gone for good. This can't be undone.</p>
+${pointed ? pointedBox(pointed) : html`<p>${name} will be gone for good. This can't be undone.</p>`}
 ${
-  // A stale page has no button: sending its version again could only be refused.
-  stale
+  // A stale page has no button, and nor has a refused one: sending it again could only be refused.
+  stale || pointed
     ? ''
     : html`<form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="version" value="${version}">
 <p><button>Delete entry</button></p>
 </form>`
 }
-<p><a href="/admin/types/${type.key}/entries/${entry.id}">${stale ? 'Back to the entry' : 'Cancel, keep it'}</a></p>`,
+<p><a href="/admin/types/${type.key}/entries/${entry.id}">${stale || pointed ? 'Back to the entry' : 'Cancel, keep it'}</a></p>`,
     true,
   );
 }

@@ -93,7 +93,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, or choice.
+> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, or reference.
 >
 > Go to:
 >
@@ -209,6 +209,18 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > \[the entries, by name, as links\]
 
+**Required on a reference back to its own type (from a type file)**
+
+> "Part of" can't be required on "Category": it points back at "Category", and the first one would have nothing to point at. Untick Required.
+
+**Required on both of two types that point at each other (from a type file)**
+
+> Required can't be on "Signature dish": "Person" needs a "Recipe" and "Recipe" needs a "Person", so neither could be added first. Untick Required on one of them.
+
+**A reference to a type that is nowhere (from a type file)**
+
+> "Owner" points at "household", and there's no type with that key. Make that type first, or load it from the same file.
+
 ## Admin: removing a removed field's values
 
 **A field that was never removed (only a hand-made request can do this)**
@@ -243,7 +255,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 4.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 5.
 
 **Changed by hand: no list of types**
 
@@ -267,7 +279,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: a misspelled name**
 
-> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, choices.
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, target, choices.
 
 **Changed by hand: something missing**
 
@@ -283,7 +295,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, or choice.
+> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, or reference.
 
 **A yes or no in a file that says version 1 (changed by hand)**
 
@@ -373,6 +385,32 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **A form with more than 1 MB of text**
 
 > That's too much text for one save, so nothing was saved. It can be 1 MB at most, all the boxes together. Go back in your browser, make it shorter, and save again.
+
+**An id that is not there, in a reference box**
+
+> Not saved: 1 field needs fixing.
+>
+> - Cook has to be a "Person" entry, and there's none with the id "nobody". Check the id.
+
+**A reference sent as a number**
+
+> Not saved: 1 field needs fixing.
+>
+> - Cook has to be the id of a "Person" entry, in quotes.
+
+**Deleting an entry something points at**
+
+> Not deleted: 1 entry points at "Ana" through "Cook": Soup. Change that first, then delete.
+
+**The same from a script**
+
+> Not deleted: 2 entries point at "Ana" through "Cook": Soup, Bread. Change those first, then delete.
+
+**Deleting an entry that a removed field points at**
+
+> Not deleted: 2 entries point at "Ana" through "Cook", a removed field: Soup, Bread. Remove the values of "Cook", then delete. That takes "Cook" out of every Recipe entry, not only these, and can't be undone.
+>
+> Remove its values
 
 ## API
 

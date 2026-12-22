@@ -3,7 +3,7 @@
 // The one exception is a URL so broken that Fastify can't route it.
 
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
-import { createEntry, deleteEntry, updateEntry, type Refusal } from './entries.ts';
+import { createEntry, deleteEntry, pointingSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import type { Entry, Store, TypeRecord } from './store.ts';
 import { findToken } from './tokens.ts';
 import type { FieldError } from './validate.ts';
@@ -90,11 +90,13 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     types: store.listTypes().map((type) => ({
       key: type.key,
       label: type.label,
-      fields: visibleFields(type).map(({ key, label, kind, required, choices }) => ({
+      fields: visibleFields(type).map(({ key, label, kind, required, target, choices }) => ({
         key,
         label,
         kind,
         required,
+        // Only a reference field has a target: its value is the id of an entry of that type.
+        ...(kind === 'reference' ? { target } : {}),
         // Only a choice field has choices; a script picks one of these keys.
         ...(kind === 'choice' ? { choices: (choices ?? []).filter((choice) => !choice.hidden).map(({ key, label }) => ({ key, label })) } : {}),
       })),
@@ -159,7 +161,7 @@ function refusal(message: string, fields: FieldError[] = []): { error: { message
   return { error: { message, fields } };
 }
 
-function refused(result: Refusal, params: { type: string; id?: string }, what: string): ApiError {
+function refused(result: Refusal | PointedAt, params: { type: string; id?: string }, what: string): ApiError {
   switch (result.reason) {
     case 'no-type':
       return new ApiError(404, noType(params.type));
@@ -173,6 +175,9 @@ function refused(result: Refusal, params: { type: string; id?: string }, what: s
       );
     case 'invalid':
       return new ApiError(422, result.message, result.fields);
+    // 409, like stale: the request is fine, what's stored is in the way. `fields` is about what was sent, so it's empty.
+    case 'pointed-at':
+      return new ApiError(409, result.groups.map(pointingSentence).join(' '));
   }
 }
 

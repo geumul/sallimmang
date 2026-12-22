@@ -33,13 +33,13 @@ import {
   entryFormPage,
   entryGonePage,
   entryListPage,
-  entryName,
   readEntryForm,
   valuesOf,
   versionSent,
   type EntryFailure,
 } from './admin-entries.ts';
 import { createEntry, deleteEntry, updateEntry } from './entries.ts';
+import { entryName } from './entry-name.ts';
 import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
@@ -431,6 +431,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, entryGonePage(type.key));
+    if (result.reason === 'pointed-at') return sendHtml(reply, 422, entryDeletePage(type, entry, version, false, result.groups));
     return sendHtml(reply, 422, entryDeletePage(type, entry, version, true));
   });
 
