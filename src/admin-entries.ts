@@ -21,8 +21,6 @@ export type EntryFailure = {
   // Text typed into a field that was removed from the type while the form was open. There is no box for it
   // any more, so the text is shown here, and it is not saved.
   lost?: { label: string; text: string }[];
-  // A way out that is not a form field, shown as a link under the message.
-  link?: { href: string; text: string };
 };
 
 // Browsers send a textarea's line breaks as CRLF, and a stored value may have either. Compared as LF.
@@ -206,7 +204,6 @@ ${
         return html`<li>${i >= 0 ? html`<a href="#field-${i}">${error.message}</a>` : error.message}</li>`;
       })}</ul>`
 }
-${failure.link ? html`<p><a href="${failure.link.href}" target="_blank" rel="noopener">${failure.link.text} (opens in a new tab)</a></p>` : ''}
 ${(failure.lost ?? []).map(
   (item) => html`<p><label>What you typed for ${item.label}, which is no longer a field of this type. Copy it if you want to keep it.
 <textarea readonly rows="4" cols="60">\n${item.text}</textarea></label></p>`,
