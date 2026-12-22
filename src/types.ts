@@ -62,7 +62,8 @@ export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choice
 // was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
 // For a choice, `choice` is the index in that field's list of choices as sent. A removed choice has no place in
 // that list, so it is named by `choiceKey`.
-export type Pointer = { part: FieldPart; change?: number; choice?: number; choiceKey?: string };
+// `keyBox` is for a choice that needs a key typed: the page links to its key box, not its name.
+export type Pointer = { part: FieldPart; change?: number; choice?: number; choiceKey?: string; keyBox?: boolean };
 
 export type Refusal = {
   ok: false;
@@ -510,13 +511,16 @@ function planChoices(
     kept.push({ key, label, hidden: false });
   }
 
-  if (keyless.length === 1) return refuse(needChoiceKey(keyless[0]!.label), at(keyless[0]!.choice));
+  if (keyless.length === 1) {
+    const only = keyless[0]!;
+    return refuse(needChoiceKey(only.label), [{ part: 'choices', change: where.index, choice: only.choice, keyBox: true }]);
+  }
   if (keyless.length > 1) {
     const names = keyless.map((c) => `"${c.label}"`).join(', ');
     return refuse(
       `${keyless.length} choices need a key, because one can't be made from these names: ${names}. ` +
         'Type one for each: lowercase letters, numbers and underscores, starting with a letter, like rice.',
-      keyless.map((c) => ({ part: 'choices', change: where.index, choice: c.choice })),
+      keyless.map((c) => ({ part: 'choices', change: where.index, choice: c.choice, keyBox: true })),
     );
   }
 

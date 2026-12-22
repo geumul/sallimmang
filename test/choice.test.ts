@@ -261,9 +261,9 @@ test('several choices with no key are all named in one refusal, each on its own 
   assert.equal(result.ok, false);
   assert.match(result.ok ? '' : result.message, /^3 choices need a key, because one can't be made from these names: "밥", "국", "반찬"\. /);
   assert.deepEqual(result.ok ? [] : result.pointers, [
-    { part: 'choices', change: 0, choice: 0 },
-    { part: 'choices', change: 0, choice: 2 },
-    { part: 'choices', change: 0, choice: 3 },
+    { part: 'choices', change: 0, choice: 0, keyBox: true },
+    { part: 'choices', change: 0, choice: 2, keyBox: true },
+    { part: 'choices', change: 0, choice: 3, keyBox: true },
   ]);
 });
 

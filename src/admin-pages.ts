@@ -22,6 +22,19 @@ export type FieldRow = {
   purged?: boolean;
   // Keep (a visible field) or bring back (a removed one). New fields are always listed.
   checked: boolean;
+  // Only for a choice field: its choices, saved ones first, then the typed ones.
+  choices?: ChoiceRow[];
+};
+
+// One choice of a choice field. A saved one has `from`, the key it has now; a typed one has none yet.
+export type ChoiceRow = {
+  from?: string;
+  key: string;
+  label: string;
+  // Taken off the list earlier: shown as a choice to bring back.
+  hidden: boolean;
+  // Keep (a visible choice) or bring back (a removed one). Typed choices are always listed.
+  checked: boolean;
 };
 
 export type TypeDraft = {
@@ -45,8 +58,12 @@ export type Notice = {
   // The type changed since the form was opened, so this form can't be saved as it is.
   stale?: boolean;
   // The boxes the refusal is about. `row` is an index into the draft's rows; absent, the part is the type's own.
-  fields?: { part: FieldPart; row?: number }[];
+  fields?: BoxPointer[];
 };
+
+// A box a refusal is about. For a choice: `choice` is its place in the field's list as sent, `choiceKey` a removed one,
+// and `keyBox` says the key box rather than the name.
+export type BoxPointer = { part: FieldPart; row?: number; choice?: number; choiceKey?: string; keyBox?: boolean };
 
 // A link from the refusal to a box on the page, and the words it has.
 type BoxLink = { box: string; text: string };
@@ -72,6 +89,7 @@ input[type=text], input:not([type]), input[type=password], input[type=file], sel
 button { min-height: 2.75rem; padding: 0 1rem; border: 2px solid #1c3f94; border-radius: 4px; background: #fff; color: #1c3f94; cursor: pointer; }
 button.main { background: #1c3f94; color: #fff; }
 button:focus-visible { outline: 3px solid #1c3f94; outline-offset: 2px; }
+fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 [tabindex]:focus { outline-offset: 2px; }
@@ -226,6 +244,7 @@ function fixedKey(key: string): Html {
 }
 
 function fieldRow(row: FieldRow, frozen: boolean, flagged: ReadonlySet<string>, draft: TypeDraft): Html {
+  const slot = row.from ?? '';
   const from = row.from ?? '';
   const name = (part: string) => `${part}_${from}`;
   const legend = row.label.trim() === '' ? row.key : row.label;
@@ -243,7 +262,7 @@ ${
 ${filled ? html`<p><a href="/admin/types/${draft.current?.key ?? ''}/fields/${from}/purge">Remove its values</a></p>` : ''}`
     : html`<p><input type="checkbox" id="${name('keep')}" name="${name('keep')}" ${check}${flag(flagged, name('keep'))}> <label for="${name('keep')}">Keep this field. Untick it to remove the field; its values are kept.</label></p>`
 }
-${fieldInputs(row, frozen, name, flagged)}
+${fieldInputs(row, frozen, name, flagged, slot)}
 </fieldset>`;
 }
 
@@ -251,25 +270,69 @@ function newFieldRow(n: number, row: FieldRow, frozen: boolean, flagged: Readonl
   const legend = row.label.trim() === '' ? 'New field' : row.label;
   return html`<fieldset>
 <legend>${legend}</legend>
-${fieldInputs(row, frozen, (part) => `new_${part}_${n}`, flagged)}
+${fieldInputs(row, frozen, (part) => `new_${part}_${n}`, flagged, `new-${n}`)}
 </fieldset>`;
 }
 
-function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>): Html {
+// `slot` names the field's choices in the form: its key, or new-<n> for a new one.
+function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>, slot: string): Html {
   const isNew = row.from === undefined;
   const key = frozen && !isNew ? fixedKey(row.key) : keyBox(name('key'), row.key, 'label', 'field', flagged);
   const kindBox =
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
       : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.filter(
-          // A new choice or reference field can't be made here yet: one needs its choices and the other the type it points
-          // at, and this page doesn't ask for either.
-          (kind) => (kind !== 'choice' && kind !== 'reference') || row.kind === kind,
+          // A new reference field can't be made here yet: it needs the type it points at, and this page doesn't ask for it.
+          (kind) => kind !== 'reference' || row.kind === kind,
         ).map((kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`)}</select></p>`;
   return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"${flag(flagged, name('label'))}></p>
 ${key}
 ${kindBox}
-<p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}${flag(flagged, name('required'))}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
+<p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}${flag(flagged, name('required'))}> <label for="${name('required')}">Required: every entry needs a value here</label></p>
+${row.hidden || (frozen && !isNew && row.kind !== 'choice') ? '' : choicesBlock(slot, row, frozen && !isNew, flagged)}`;
+}
+
+// The choices of a choice field, under its kind. The CSS rule above hides the block unless Kind says Choice, so a browser
+// without :has shows every block: cluttered, and it still works.
+function choicesBlock(slot: string, row: FieldRow, frozen: boolean, flagged: ReadonlySet<string>): Html {
+  const choices = row.choices ?? [];
+  const saved = choices.filter((choice) => choice.from !== undefined);
+  const typed = choices.filter((choice) => choice.from === undefined);
+  const isNew = row.from === undefined;
+  return html`<div class="choices" id="choices-${slot}">
+${isNew ? '' : html`<p>${frozen ? 'Keys are fixed, because the type already has entries.' : 'Unticking Keep removes a choice. Keys can be changed until the type gets its first entry.'}</p>`}
+${saved.map((choice) => savedChoice(row.from ?? '', choice, frozen, flagged))}
+${typed.map((choice, j) => typedChoice(slot, choice, j, flagged))}
+<p><label for="choice-lines-${slot}">${isNew ? 'Choices, one per line' : 'New choices, one per line'}</label><br><textarea id="choice-lines-${slot}" name="choice-lines-${slot}" rows="4"></textarea></p>
+</div>`;
+}
+
+// A choice the field already has. A removed one is a line to bring back; a visible one has a name, a key and Keep.
+function savedChoice(field: string, choice: ChoiceRow, frozen: boolean, flagged: ReadonlySet<string>): Html {
+  const id = choice.from ?? '';
+  const labelBox = `choice-label-${field}-${id}`;
+  const keyBox = `choice-key-${field}-${id}`;
+  if (choice.hidden) {
+    const back = `choice-back-${field}-${id}`;
+    return html`<p>Removed: ${choice.label}.</p>
+<p><input type="checkbox" id="${back}" name="${back}"${choice.checked ? html` checked` : ''}${flag(flagged, back)}> <label for="${back}">Bring back ${choice.label}</label></p>`;
+  }
+  const keep = `choice-keep-${field}-${id}`;
+  return html`<p><label for="${labelBox}">Choice</label><br><input id="${labelBox}" name="${labelBox}" type="text" value="${choice.label}"${flag(flagged, labelBox)}></p>
+${
+  frozen
+    ? html`<p>Key: <code>${id}</code>. Fixed, because the type already has entries.</p>`
+    : html`<p><label for="${keyBox}">Key of ${choice.label}</label><br><input id="${keyBox}" name="${keyBox}" type="text" value="${choice.key}"${flag(flagged, keyBox)}></p>`
+}
+<p><input type="checkbox" id="${keep}" name="${keep}"${choice.checked ? html` checked` : ''}${flag(flagged, keep)}> <label for="${keep}">Keep ${choice.label}</label></p>`;
+}
+
+// A choice typed in, from the lines box or a refusal that turned the line into a row. Its key may be left empty.
+function typedChoice(slot: string, choice: ChoiceRow, j: number, flagged: ReadonlySet<string>): Html {
+  const labelBox = `choice-addlabel-${slot}-${j}`;
+  const keyBox = `choice-addkey-${slot}-${j}`;
+  return html`<p><label for="${labelBox}">Choice</label><br><input id="${labelBox}" name="${labelBox}" type="text" value="${choice.label}"${flag(flagged, labelBox)}></p>
+<p><label for="${keyBox}">${choice.label.trim() === '' ? 'Key' : html`Key of ${choice.label}`}</label><br><input id="${keyBox}" name="${keyBox}" type="text" value="${choice.key}"${flag(flagged, keyBox)}></p>`;
 }
 
 // Asks before a removed field's values are removed. With a refusal there is no button: the page was out of date.
@@ -376,14 +439,44 @@ function linksOf(draft: TypeDraft, failure: Notice): BoxLink[] {
         ? pointer.part === 'label'
           ? 'Type name'
           : 'Type key'
-        : `${PART_NAMES[pointer.part]} of "${who}"`;
+        : choiceText(row!, pointer) ?? `${PART_NAMES[pointer.part]} of "${who}"`;
     if (!links.some((link) => link.box === box)) links.push({ box, text });
   }
   return links;
 }
 
+// The link text for a refusal about one choice, by name, or undefined when it's about the whole list.
+function choiceText(row: FieldRow, pointer: BoxPointer): string | undefined {
+  const who = row.label.trim() === '' ? row.key || 'New field' : row.label;
+  if (pointer.choiceKey !== undefined) return `A removed choice of "${who}"`;
+  const sent = (row.choices ?? []).filter((choice) => choice.from === undefined || choice.checked);
+  const choice = pointer.choice === undefined ? undefined : sent[pointer.choice];
+  if (choice === undefined) return undefined;
+  const name = choice.label.trim() === '' ? choice.key || 'New choice' : choice.label.trim();
+  return pointer.keyBox ? `Key of "${name}"` : `Choice "${name}" of "${who}"`;
+}
+
+// The box a refusal about a choice points at: its name, its key, or its Keep or Bring back line. A refusal about the
+// whole list, or about a choice that has no box of its own, points at the choices block.
+function choiceBox(draft: TypeDraft, row: FieldRow, pointer: BoxPointer, newIndex: number): string | undefined {
+  const frozen = draft.current?.hasEntries === true;
+  const field = row.from;
+  const slot = field ?? `new-${newIndex}`;
+  if (pointer.choiceKey !== undefined) return field === undefined ? undefined : `choice-back-${field}-${pointer.choiceKey}`;
+  const choices = row.choices ?? [];
+  const sent = choices.filter((choice) => choice.from === undefined || choice.checked);
+  const choice = pointer.choice === undefined ? undefined : sent[pointer.choice];
+  if (choice === undefined) return `choices-${slot}`;
+  if (choice.from !== undefined) {
+    if (pointer.keyBox) return frozen ? undefined : `choice-key-${field}-${choice.from}`;
+    return choice.hidden ? `choice-back-${field}-${choice.from}` : `choice-label-${field}-${choice.from}`;
+  }
+  const typed = choices.filter((c) => c.from === undefined).indexOf(choice);
+  return `choice-${pointer.keyBox ? 'addkey' : 'addlabel'}-${slot}-${typed}`;
+}
+
 // The id the page draws for one part of a row, or undefined when it draws no box for it.
-function boxOf(draft: TypeDraft, pointer: { part: FieldPart; row?: number }): string | undefined {
+function boxOf(draft: TypeDraft, pointer: BoxPointer): string | undefined {
   const frozen = draft.current?.hasEntries === true;
   if (pointer.row === undefined) {
     if (pointer.part === 'label') return 'type_label';
@@ -392,8 +485,8 @@ function boxOf(draft: TypeDraft, pointer: { part: FieldPart; row?: number }): st
   }
   const row = draft.rows[pointer.row];
   if (row === undefined) return undefined;
-  // The choices are not drawn on this page yet, so a refusal about them has no box to point at.
-  if (pointer.part === 'choices' || pointer.part === 'target') return undefined;
+  if (pointer.part === 'target') return undefined;
+  if (pointer.part === 'choices') return choiceBox(draft, row, pointer, draft.rows.slice(0, pointer.row).filter((r) => r.from === undefined).length);
   if (row.from !== undefined) {
     if (pointer.part === 'keep') return `${row.hidden ? 'back' : 'keep'}_${row.from}`;
     if (frozen && (pointer.part === 'key' || pointer.part === 'kind')) return undefined;
