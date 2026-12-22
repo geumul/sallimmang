@@ -364,7 +364,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const added = request.query.added ? store.getEntry(type.key, String(request.query.added)) : undefined;
-    return sendForm(reply, 200, { type, values: blankValues(type), version: 0, added });
+    return sendForm(reply, 200, { type, values: blankValues(type), version: 0, added, count: store.countEntries(type.key) });
   });
 
   app.post<{ Params: { key: string } }>('/types/:key/entries', async (request, reply) => {
