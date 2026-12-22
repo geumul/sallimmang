@@ -1,0 +1,300 @@
+// Types as a file: written on one sallimmang, loaded on another. Only the types, never entries or tokens.
+//
+// Loading goes through the type rules, the same as the type form, so a file can't do anything a person couldn't do by
+// hand. A type is matched by its key, and the file says all of it: a field that isn't in the file is removed here, which
+// hides it and keeps its values. All of the file is loaded or none of it.
+//
+// People have these files in git and in chats, so an old one has to stay readable. What a file may hold is only
+// changed together with FILE_VERSION, below.
+
+import type { FieldDef, Store, TypeRecord } from './store.ts';
+import { changeType, createType, kindName, type RuleResult } from './types.ts';
+
+// Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
+// is wrong instead of "update this one". Once there is a 2, `writeTypeFile` puts the lowest version that covers what is
+// in the file, so a plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads them all.
+export const FILE_VERSION = 1;
+
+export type FileField = { key: string; label: string; kind: string; required: boolean; removed: boolean };
+export type FileType = { key: string; label: string; fields: FileField[] };
+
+export type TypeFile = { ok: true; types: FileType[] } | { ok: false; message: string };
+
+export type LoadedType = {
+  key: string;
+  label: string;
+  // Whether the type is made, changed, or already the same here. The same is not written, so its version stays.
+  what: 'new' | 'changed' | 'same';
+  // What happens to it, a sentence each, for a person to read before saying yes.
+  changes: TypeLoadChange[];
+};
+
+// `entries` holds the ids of the entries that have something in a field that goes away. Empty for any other change.
+export type TypeLoadChange = { message: string; entries: string[] };
+
+export type RefusedType = { key: string; label: string; message: string; entries: string[] };
+
+// The version each type in the file had here when the person was shown what would happen, 0 for one that wasn't there.
+export type Seen = Record<string, number>;
+
+export type LoadResult =
+  | { ok: true; types: LoadedType[]; seen: Seen }
+  | { ok: false; reason: 'refused'; refused: RefusedType[] }
+  | { ok: false; reason: 'stale' };
+
+export function writeTypeFile(types: readonly TypeRecord[]): string {
+  // Removed fields are in it. Without them their keys look free on the next machine.
+  const file = {
+    sallimmang: FILE_VERSION,
+    types: types.map(({ key, label, fields }) => ({
+      key,
+      label,
+      fields: fields.map((field) => ({
+        key: field.key,
+        label: field.label,
+        kind: field.kind,
+        required: field.required,
+        ...(field.hidden ? { removed: true } : {}),
+      })),
+    })),
+  };
+  return `${JSON.stringify(file, null, 2)}\n`;
+}
+
+class NotReadable extends Error {}
+
+// Strict on purpose. People edit these by hand, and a misspelled "required" that was skipped would load as a field that
+// can be left empty.
+//
+// Whether the bytes are UTF-8 is for whoever has the bytes to check, before this (see notUtf8). The text can't tell: a
+// label may really have a U+FFFD in it.
+export function readTypeFile(text: string): TypeFile {
+  let file: unknown;
+  try {
+    file = JSON.parse(text.replace(/^﻿/, ''));
+  } catch {
+    return unreadable("It isn't JSON. If you changed it by hand, check the quotes and commas.");
+  }
+  if (!isObject(file) || !('sallimmang' in file)) {
+    return unreadable('There is no "sallimmang" at the top, so it\'s some other file. Pick one that was saved from a sallimmang.');
+  }
+  if (typeof file.sallimmang === 'number' && file.sallimmang > FILE_VERSION) {
+    return unreadable('It was saved by a newer sallimmang. Update this one, then load the file again.');
+  }
+  if (file.sallimmang !== FILE_VERSION) return unreadable(`"sallimmang" at the top has to be ${FILE_VERSION}.`);
+  try {
+    onlyNames(file, ['sallimmang', 'types'], 'The top of the file');
+    if (!Array.isArray(file.types)) throw new NotReadable('"types" has to be a list.');
+    if (file.types.length === 0) throw new NotReadable('There are no types in it.');
+    const types = file.types.map(readType);
+    refuseTwice(types.map((type) => type.key), 'The file');
+    return { ok: true, types };
+  } catch (error) {
+    if (error instanceof NotReadable) return unreadable(error.message);
+    throw error;
+  }
+}
+
+// The answer for a file in another encoding. Loaded anyway, its letters would be gone.
+export function notUtf8(): { ok: false; message: string } {
+  return unreadable("Some letters in it can't be read. Save it as UTF-8 and load it again.");
+}
+
+function unreadable(why: string): { ok: false; message: string } {
+  return { ok: false, message: `Nothing was loaded, because this file can't be read as types. ${why}` };
+}
+
+function readType(value: unknown, i: number): FileType {
+  const where = `Type ${i + 1}`;
+  if (!isObject(value)) throw new NotReadable(`${where} has to be an object, in { }.`);
+  onlyNames(value, ['key', 'label', 'fields'], where);
+  const key = textIn(value, 'key', where);
+  const label = textIn(value, 'label', where);
+  if (!Array.isArray(value.fields)) throw new NotReadable(`${where} ("${key}") needs "fields", a list.`);
+  const fields = value.fields.map((field: unknown, n): FileField => {
+    const spot = `Field ${n + 1} of "${key}"`;
+    if (!isObject(field)) throw new NotReadable(`${spot} has to be an object, in { }.`);
+    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed'], spot);
+    return {
+      key: textIn(field, 'key', spot),
+      label: textIn(field, 'label', spot),
+      kind: textIn(field, 'kind', spot),
+      required: yesNoIn(field, 'required', spot),
+      removed: yesNoIn(field, 'removed', spot),
+    };
+  });
+  refuseTwice(fields.map((field) => field.key), `"${key}"`);
+  return { key, label, fields };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function onlyNames(value: Record<string, unknown>, names: string[], where: string): void {
+  const extra = Object.keys(value).find((name) => !names.includes(name));
+  if (extra === undefined) return;
+  throw new NotReadable(`${where} has "${extra}", which doesn't belong there. It can have ${names.join(', ')}.`);
+}
+
+function textIn(value: Record<string, unknown>, name: string, where: string): string {
+  const text = value[name];
+  if (typeof text !== 'string' || text.trim() === '') throw new NotReadable(`${where} needs a "${name}", as text in quotes.`);
+  return text.trim();
+}
+
+function yesNoIn(value: Record<string, unknown>, name: string, where: string): boolean {
+  const given = value[name] ?? false;
+  if (typeof given !== 'boolean') throw new NotReadable(`"${name}" in ${where.toLowerCase()} has to be true or false, without quotes.`);
+  return given;
+}
+
+function refuseTwice(keys: string[], where: string): void {
+  const seen = new Set<string>();
+  const twice = keys.find((key) => seen.size === seen.add(key).size);
+  if (twice !== undefined) throw new NotReadable(`${where} has the key "${twice}" twice. Take one out.`);
+}
+
+// Thrown to undo a try. Never leaves this module.
+class Undo extends Error {}
+
+// What loading would do. It really loads the file and then takes it back, so this can't promise anything the load won't do.
+export function tryTypes(store: Store, types: readonly FileType[]): LoadResult {
+  let result: LoadResult | undefined;
+  try {
+    store.transaction(() => {
+      result = load(store, types);
+      throw new Undo();
+    });
+  } catch (error) {
+    if (!(error instanceof Undo)) throw error;
+  }
+  return result!;
+}
+
+// Loads all of it or nothing. `seen` is what the person said yes to: if a type here changed since, it's refused.
+export function loadTypes(store: Store, types: readonly FileType[], seen: Seen): LoadResult {
+  let result: LoadResult | undefined;
+  try {
+    store.transaction(() => {
+      const stale = types.some((type) => !Object.hasOwn(seen, type.key) || seen[type.key] !== (store.getType(type.key)?.version ?? 0));
+      result = stale ? { ok: false, reason: 'stale' } : load(store, types);
+      if (!result.ok) throw new Undo();
+    });
+  } catch (error) {
+    if (!(error instanceof Undo)) throw error;
+  }
+  return result!;
+}
+
+function load(store: Store, types: readonly FileType[]): LoadResult {
+  const loaded: LoadedType[] = [];
+  const refused: RefusedType[] = [];
+  const seen: [string, number][] = [];
+  for (const type of types) {
+    const before = store.getType(type.key);
+    seen.push([type.key, before?.version ?? 0]);
+    if (before && isSame(before, type)) {
+      loaded.push({ key: type.key, label: type.label, what: 'same', changes: [] });
+      continue;
+    }
+    const result = write(store, type, before);
+    if (!result.ok) refused.push({ key: type.key, label: before?.label ?? type.label, message: result.message, entries: result.entries });
+    else if (before) loaded.push({ key: type.key, label: type.label, what: 'changed', changes: changesTo(store, before, result.type) });
+    else loaded.push({ key: type.key, label: type.label, what: 'new', changes: visible(result.type.fields).map(newField) });
+  }
+  if (refused.length > 0) return { ok: false, reason: 'refused', refused };
+  return { ok: true, types: loaded, seen: Object.fromEntries(seen) };
+}
+
+function write(store: Store, type: FileType, before: TypeRecord | undefined): RuleResult {
+  const has = new Set(before?.fields.map((field) => field.key));
+  const fields = type.fields
+    .filter((field) => !field.removed)
+    .map(({ key, label, kind, required }) => ({ key, label, kind, required, ...(has.has(key) ? { from: key } : {}) }));
+  const removed = type.fields.filter((field) => field.removed);
+  return before
+    ? changeType(store, type.key, { version: before.version, label: type.label, fields, removed })
+    : createType(store, { key: type.key, label: type.label, fields, removed });
+}
+
+function visible(fields: readonly FieldDef[]): FieldDef[] {
+  return fields.filter((field) => !field.hidden);
+}
+
+// The same name, the same fields in the same order, and every field removed there is removed here. One that was removed
+// only here stays removed, and doesn't count as a difference.
+function isSame(here: TypeRecord, there: FileType): boolean {
+  const shape = (field: { key: string; label: string; kind: string; required: boolean }) =>
+    JSON.stringify([field.key, field.label, field.kind, field.required]);
+  const mine = visible(here.fields).map(shape);
+  const theirs = there.fields.filter((field) => !field.removed).map(shape);
+  const hidden = new Set(here.fields.filter((field) => field.hidden).map((field) => field.key));
+  return (
+    here.label === there.label &&
+    mine.length === theirs.length &&
+    mine.every((field, i) => field === theirs[i]) &&
+    there.fields.every((field) => !field.removed || hidden.has(field.key))
+  );
+}
+
+function plain(message: string): TypeLoadChange {
+  return { message, entries: [] };
+}
+
+function newField(field: FieldDef): TypeLoadChange {
+  return plain(`New field "${field.label}": ${kindName(field.kind)}${field.required ? ', has to be filled in' : ''}.`);
+}
+
+function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoadChange[] {
+  const changes: TypeLoadChange[] = [];
+  if (before.label !== after.label) changes.push(plain(`"${before.label}" is called "${after.label}" now.`));
+
+  const gone: FieldDef[] = [];
+  for (const field of after.fields) {
+    const old = before.fields.find((f) => f.key === field.key);
+    if (field.hidden) {
+      if (old && !old.hidden) gone.push(old);
+      continue;
+    }
+    if (!old) {
+      changes.push(newField(field));
+      continue;
+    }
+    if (old.hidden) changes.push(plain(`"${field.label}" comes back, with the values it had.`));
+    if (old.label !== field.label) changes.push(plain(`"${old.label}" is called "${field.label}" now.`));
+    if (old.kind !== field.kind) changes.push(plain(`"${field.label}" was ${kindName(old.kind)} and is ${kindName(field.kind)} now.`));
+    if (old.required !== field.required) {
+      changes.push(plain(`"${field.label}" ${field.required ? 'has to be filled in' : 'can be left empty'} now.`));
+    }
+  }
+
+  // Counted and named, because a field that was given another key on the other machine shows up as one removed and one
+  // new, and that's the moment to notice.
+  const filled = new Map<string, string[]>(gone.map((field) => [field.key, []]));
+  if (gone.length > 0) {
+    for (const entry of store.allEntries(after.key)) {
+      for (const { key } of gone) {
+        // hasOwn, because every object has a "constructor", and that's a fine key for a field.
+        if (Object.hasOwn(entry.data, key) && entry.data[key] !== null) filled.get(key)!.push(entry.id);
+      }
+    }
+  }
+  for (const field of gone) {
+    const entries = filled.get(field.key)!;
+    const count = entries.length;
+    const kept =
+      count === 0
+        ? 'No entry has anything in it.'
+        : `${count === 1 ? '1 entry has' : `${count} entries have`} something in it. That's kept, but nobody sees it until the field is brought back.`;
+    changes.push({ message: `"${field.label}" is removed. ${kept}`, entries });
+  }
+
+  const stayed = (fields: FieldDef[], other: FieldDef[]) =>
+    fields.map((f) => f.key).filter((key) => other.some((f) => f.key === key)).join();
+  const [was, is] = [visible(before.fields), visible(after.fields)];
+  if (stayed(was, is) !== stayed(is, was)) changes.push(plain('The fields are in another order.'));
+  // What's left is a key that is taken from now on, by a field that was removed on the other machine.
+  if (changes.length === 0) changes.push(plain('Nothing you can see. Keys of fields removed on the other sallimmang are taken here too.'));
+  return changes;
+}

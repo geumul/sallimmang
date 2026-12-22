@@ -10,6 +10,9 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import {
   brokenPage,
   homePage,
+  loadTypesPage,
+  loadTypesPreviewPage,
+  loadTypesRefusedPage,
   loggedOutPage,
   loginPage,
   notFoundPage,
@@ -39,11 +42,14 @@ import { createEntry, deleteEntry, updateEntry } from './entries.ts';
 import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
+import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { changeType, createType, type FieldChange, type Pointer, type RuleResult } from './types.ts';
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
 const LOGOUT_PATH = '/admin/logout';
+const LOAD_PATH = '/admin/load-types';
+const NOT_UTF8 = 'not_utf8';
 
 // The most form text the admin reads, in bytes. A page that hands a form back holds it as one base64url box named
 // `again`, which is a third longer on the way in, so the web server's limit is that much higher.
@@ -84,6 +90,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const text = sent.startsWith(AGAIN) ? Buffer.from(sent.slice(AGAIN.length), 'base64url').toString() : sent;
     if (Buffer.byteLength(text) > MAX_FORM_BYTES) return done(Object.assign(new Error('too big'), { statusCode: 413 }));
     done(null, new FormBody(text));
+  });
+
+  // The one form with a file in it. It becomes an ordinary form with the file's text in the box, so everything that
+  // handles forms handles this one, being logged out halfway included.
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, async (request: FastifyRequest, body: Buffer) => {
+    if (pathOf(request) !== LOAD_PATH) throw Object.assign(new Error('Unsupported Media Type'), { statusCode: 415 });
+    const text = await fileForm(request.headers['content-type'] ?? '', body);
+    if (text.length > MAX_FORM_BYTES) throw Object.assign(new Error('too big'), { statusCode: 413 });
+    return new FormBody(text);
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -175,7 +190,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Home and types
 
-  app.get('/', async (_request, reply) => sendHtml(reply, 200, homePage(store.listTypes())));
+  app.get<{ Querystring: { loaded?: string } }>('/', async (request, reply) =>
+    sendHtml(reply, 200, homePage(store.listTypes(), request.query.loaded === '1')),
+  );
 
   app.get('/new-type', async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew())));
 
@@ -219,6 +236,68 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       ...namedEntries(store, draft.current, result.entries),
     };
     return sendHtml(reply, 422, typeFormPage(draft, failure));
+  }
+
+  // Types as a file, to take to another sallimmang. See type-file.ts.
+
+  app.get<{ Querystring: { type?: string } }>('/type-file', async (request, reply) => {
+    const key = request.query.type;
+    const types = key === undefined ? store.listTypes() : [store.getType(String(key))].filter((type) => type !== undefined);
+    if (types.length === 0) return sendHtml(reply, 404, notFoundPage());
+    // A type's key is only letters, numbers and underscores, so it's safe in a file name.
+    const name = key === undefined ? 'types' : types[0]!.key;
+    return reply
+      .type('application/json; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${name}.sallimmang.json"`)
+      .send(writeTypeFile(types));
+  });
+
+  app.get('/load-types', async (_request, reply) => sendHtml(reply, 200, loadTypesPage()));
+
+  app.post('/load-types', async (request, reply) => {
+    const sent = formOf(request);
+    if (sent.has(NOT_UTF8)) return sendHtml(reply, 422, loadTypesPage(notUtf8().message));
+    const text = sent.get('file') ?? '';
+    if (text.trim() === '') return sendHtml(reply, 422, loadTypesPage('No file was picked, or it was empty. Pick one, then press the button again.'));
+    const file = readTypeFile(text);
+    if (!file.ok) return sendHtml(reply, 422, loadTypesPage(file.message));
+    return showLoad(reply, text, tryTypes(store, file.types));
+  });
+
+  app.post('/load-types/yes', async (request, reply) => {
+    const sent = formOf(request);
+    const text = sent.get('file') ?? '';
+    const file = readTypeFile(text);
+    if (!file.ok) return sendHtml(reply, 422, loadTypesPage(file.message));
+    const result = loadTypes(store, file.types, seenIn(sent.get('seen')));
+    if (result.ok) return reply.redirect('/admin?loaded=1', 303);
+    if (result.reason === 'stale') return showLoad(reply, text, tryTypes(store, file.types), true);
+    return showLoad(reply, text, result);
+  });
+
+  // What a file would do, or why it can't. `changedSince` is after pressing Load, when a type here isn't what the person
+  // saw. If the file has nothing left to do, that's no problem: it's also what pressing Load twice comes to.
+  function showLoad(reply: FastifyReply, text: string, result: LoadResult, changedSince = false) {
+    if (result.ok) {
+      const stale = changedSince && result.types.some((type) => type.what !== 'same');
+      const types = result.types.map((type) => ({
+        ...type,
+        changes: type.changes.map((change) => ({ message: change.message, ...namedEntries(store, store.getType(type.key), change.entries) })),
+      }));
+      return sendHtml(reply, stale ? 422 : 200, loadTypesPreviewPage(text, JSON.stringify(result.seen), types, stale));
+    }
+    const refused = result.reason === 'refused' ? result.refused : [];
+    return sendHtml(
+      reply,
+      422,
+      loadTypesRefusedPage(
+        refused.map((type) => ({
+          typeKey: type.key,
+          label: type.label,
+          notice: { message: type.message, ...namedEntries(store, store.getType(type.key), type.entries) },
+        })),
+      ),
+    );
   }
 
   // Entries. Each write goes through entries.ts, the same code the API uses.
@@ -382,6 +461,35 @@ function textOf(request: FastifyRequest): string {
 function formOf(request: FastifyRequest): URLSearchParams {
   const boxes = textOf(request).split('&');
   return new URLSearchParams(boxes.map((box) => (box && !box.includes('=') ? `${box}=` : box)).join('&'));
+}
+
+// The text of the file in an upload, as a form with one box. A file that isn't UTF-8 comes out as the box NOT_UTF8
+// instead, and anything else we can't read as an empty form, so the page asks for a file again. Response is Node's own
+// multipart reader, so there's no package for it.
+async function fileForm(contentType: string, body: Buffer): Promise<string> {
+  try {
+    const form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData();
+    const file = form.get('file');
+    if (!(file instanceof File)) return '';
+    const bytes = await file.arrayBuffer();
+    try {
+      return new URLSearchParams({ file: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }).toString();
+    } catch {
+      return `${NOT_UTF8}=1`;
+    }
+  } catch {
+    return '';
+  }
+}
+
+// What the preview page noted about the types here. Anything else is nothing seen, which is refused as stale.
+function seenIn(text: string | null): Seen {
+  try {
+    const seen: unknown = JSON.parse(text ?? '');
+    return typeof seen === 'object' && seen !== null ? (seen as Seen) : {};
+  } catch {
+    return {};
+  }
 }
 
 function sendHtml(reply: FastifyReply, status: number, page: Html) {
