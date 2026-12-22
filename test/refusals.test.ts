@@ -160,8 +160,14 @@ async function collect(t: TestContext): Promise<string> {
     const { admin } = await world(t);
     say('A form sent from another site', await admin('POST', '/admin/tokens', { origin: 'http://elsewhere.example', form: {} }));
     say('A form sent after being logged out', await admin('POST', '/admin/tokens', { signedIn: false, form: { name: 'n' } }));
-    say('A page that does not exist', await admin('GET', '/admin/types/nothing'));
+    say('A page that does not exist', await admin('GET', '/admin/nothing'));
     say('A wrong password', await admin('POST', '/admin/login', { signedIn: false, form: { password: 'guess' } }));
+  }
+  {
+    const { admin, close } = await world(t);
+    close();
+    say('Something broke on the server, opening a page', await admin('GET', '/admin'));
+    say('Something broke on the server, sending a form', await admin('POST', '/admin/types', { form: { type_label: 'Recipe' } }));
   }
   {
     // Its own app, with the wait switched on, so the second guess lands inside it.
@@ -274,10 +280,7 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(deleteEntry(store, 'recipe', entry.id, 2).ok);
     say('Saving an entry somebody deleted in the meantime', await admin('POST', url, { form: { version: '2', f_title: 'Stew' } }));
     say('Opening an entry that was deleted', await admin('GET', url));
-    say(
-      'A form with more than 1 MB of text (not our words: the web server\'s own, shown as raw text)',
-      await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'x'.repeat(1_100_000) } }),
-    );
+    say('A form with more than 1 MB of text', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'x'.repeat(1_100_000) } }));
   }
 
   section('API');

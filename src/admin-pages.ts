@@ -276,11 +276,42 @@ export function loggedOutPage(action: string, sent: URLSearchParams): Html {
 <p>You were logged out, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
 <p><a href="/admin/login" target="_blank" rel="noopener">Log in (opens in a new tab)</a>, then come back here and press Send again.</p>
 </div>
-<form method="post" action="${action}">
+${sendAgain(action, sent)}`,
+    false,
+  );
+}
+
+function sendAgain(action: string, sent: URLSearchParams): Html {
+  return html`<form method="post" action="${action}">
 ${[...sent].map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
 <p><button>Send again</button></p>
-</form>`,
-    false,
+</form>`;
+}
+
+// Something failed that isn't the person's doing, a full disk for one. `again` is the form they sent, if it was one.
+export function brokenPage(signedIn: boolean, again?: { action: string; sent: URLSearchParams }): Html {
+  return layout(
+    'Something went wrong',
+    html`<h1>Something went wrong</h1>
+<div role="alert">
+${
+  again
+    ? html`<p>Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
+<p>The last lines where sallimmang is running say what it was. Once that's put right, press Send again.</p>`
+    : html`<p>Something went wrong on the server, so this page can't be shown. The last lines where sallimmang is running say what it was. Once that's put right, load this page again.</p>`
+}
+</div>
+${again ? sendAgain(again.action, again.sent) : ''}`,
+    signedIn,
+  );
+}
+
+export function tooBigPage(signedIn: boolean): Html {
+  return layout(
+    'Not saved',
+    html`<h1>Not saved</h1>
+${notice({ message: "That's too much text for one save, so nothing was saved. It can be 1 MB at most, all the boxes together. Go back in your browser, make it shorter, and save again." })}`,
+    signedIn,
   );
 }
 

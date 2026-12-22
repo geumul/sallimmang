@@ -25,6 +25,16 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > That password isn't right. Check it and try again.
 
+**Something broke on the server, opening a page**
+
+> Something went wrong on the server, so this page can't be shown. The last lines where sallimmang is running say what it was. Once that's put right, load this page again.
+
+**Something broke on the server, sending a form**
+
+> Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.
+>
+> The last lines where sallimmang is running say what it was. Once that's put right, press Send again.
+
 **Another try straight after a wrong password**
 
 > Too many wrong passwords. Wait a few seconds and try again.
@@ -186,9 +196,9 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > It may have been deleted. Back to the entries.
 
-**A form with more than 1 MB of text (not our words: the web server's own, shown as raw text)**
+**A form with more than 1 MB of text**
 
-> Payload Too Large: Request body is too large
+> That's too much text for one save, so nothing was saved. It can be 1 MB at most, all the boxes together. Go back in your browser, make it shorter, and save again.
 
 ## API
 

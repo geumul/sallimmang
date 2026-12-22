@@ -392,3 +392,40 @@ test('no form does anything while logged out', async (t) => {
 function unescape(text: string): string {
   return text.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
 }
+
+test('the address in the log leads to the admin', async (t) => {
+  const { send } = await setUp(t);
+  const res = await send('GET', '/', { cookie: false });
+  assert.equal(res.statusCode, 303);
+  assert.equal(res.headers.location, '/admin');
+});
+
+test('an admin page that is not there is a page, and asks for the login first', async (t) => {
+  const { send, logIn } = await setUp(t);
+  assert.equal((await send('GET', '/admin/nothing', { cookie: false })).headers.location, '/admin/login');
+  await logIn();
+  const res = await send('GET', '/admin/nothing');
+  assert.equal(res.statusCode, 404);
+  assert.match(String(res.headers['content-type']), /^text\/html/);
+  assert.match(res.body, /There is no such page here/);
+});
+
+test('a form the server could not save says so, keeps what was typed, and sends it again', async (t) => {
+  const { store, send, logIn } = await setUp(t);
+  await logIn();
+  const real = store.createEntry;
+  store.createEntry = () => {
+    throw new Error('database or disk is full');
+  };
+  const typed = { f_title: 'Soup & "bread"', f_steps: 'one\ntwo' };
+  const res = await send('POST', '/admin/types/recipe/entries', { form: typed });
+  assert.equal(res.statusCode, 500);
+  assert.match(res.body, /Something went wrong on the server, so nothing was saved or changed/);
+  assert.doesNotMatch(res.body, /disk is full/, 'the reason is for the log');
+  assert.match(res.body, /<form method="post" action="\/admin\/types\/recipe\/entries">/);
+  assert.match(res.body, /name="f_title" value="Soup &amp; &quot;bread&quot;"/);
+  assert.match(res.body, /name="f_steps" value="one\ntwo"/);
+
+  store.createEntry = real;
+  assert.equal((await send('POST', '/admin/types/recipe/entries', { form: typed })).statusCode, 303);
+});
