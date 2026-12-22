@@ -49,7 +49,7 @@ export function visibleFieldsOf(type: TypeRecord): FieldDef[] {
 // The form as a person opens it: each visible field as it is stored.
 export function valuesOf(type: TypeRecord, entry: Entry): Map<string, string> {
   return new Map(
-    visibleFieldsOf(type).map((field) => [field.key, textOf(entry.data[field.key])]),
+    visibleFieldsOf(type).map((field) => [field.key, textIn(entry.data, field.key)]),
   );
 }
 
@@ -57,7 +57,9 @@ export function blankValues(type: TypeRecord): Map<string, string> {
   return new Map(visibleFieldsOf(type).map((field) => [field.key, '']));
 }
 
-function textOf(value: unknown): string {
+// What an entry has in a field, as text. hasOwn, because every object has a "constructor", and that's a fine key.
+function textIn(data: Data | undefined, key: string): string {
+  const value = data && Object.hasOwn(data, key) ? data[key] : null;
   if (value === null || value === undefined) return '';
   return typeof value === 'string' ? value : String(value);
 }
@@ -92,7 +94,7 @@ export function readEntryForm(
     const key = name.slice(2);
     if (visibleFieldsOf(type).some((field) => field.key === key)) continue;
     const text = lineEndings(raw);
-    const stored = lineEndings(textOf(entry?.data[key]));
+    const stored = lineEndings(textIn(entry?.data, key));
     if (text === stored) continue;
     const label = type.fields.find((field) => field.key === key)?.label ?? key;
     lost.push({ label, text: raw });
@@ -127,7 +129,7 @@ export function personTime(iso: string): string {
 
 export function entryName(type: TypeRecord, entry: Entry): string {
   for (const field of visibleFieldsOf(type)) {
-    const text = textOf(entry.data[field.key]).trim();
+    const text = textIn(entry.data, field.key).trim();
     if (text !== '') return text.length > 80 ? `${text.slice(0, 80)}…` : text;
   }
   return 'Untitled entry';
@@ -198,7 +200,7 @@ function failureBox(type: TypeRecord, entry: Entry | undefined, failure: EntryFa
 <p>Someone saved this entry after you opened it, so your change was not saved. What you typed is still in the form.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then make the change again there.</p>
 <p>The saved values now:</p>
-<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${textOf(failure.current?.data[field.key]) || 'empty'}</dd>`)}</dl>
+<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${textIn(failure.current?.data, field.key) || 'empty'}</dd>`)}</dl>
 </div>`;
   }
   return html`<div role="alert">
