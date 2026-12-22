@@ -26,6 +26,9 @@ export type TypeRecord = {
   key: string;
   label: string;
   fields: FieldDef[];
+  // Starts at 1 and goes up by one on every change to the label or fields. A change that was made against
+  // an older version is refused, as a stale save is for entries.
+  version: number;
   // True once the type has ever had an entry. Deleting the last entry does not clear it.
   hasEntries: boolean;
   created: string;
@@ -74,6 +77,7 @@ CREATE TABLE type (
   key TEXT PRIMARY KEY,
   label TEXT NOT NULL,
   fields TEXT NOT NULL,
+  version INTEGER NOT NULL,
   has_entries INTEGER NOT NULL DEFAULT 0,
   created TEXT NOT NULL
 );
@@ -103,7 +107,7 @@ CREATE TABLE counter (
 INSERT INTO counter (name, value) VALUES ('save', 0);
 `;
 
-type TypeRow = { key: string; label: string; fields: string; has_entries: number; created: string };
+type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
 type EntryRow = {
   id: string;
   type: string;
@@ -121,6 +125,7 @@ function toType(row: TypeRow): TypeRecord {
     key: row.key,
     label: row.label,
     fields: JSON.parse(row.fields) as FieldDef[],
+    version: row.version,
     hasEntries: row.has_entries === 1,
     created: row.created,
   };
@@ -184,9 +189,9 @@ export class Store {
     if (this.getType(type.key)) throw new StoreError(`a type with key "${type.key}" already exists`);
     const created = now();
     this.#db
-      .prepare('INSERT INTO type (key, label, fields, has_entries, created) VALUES (?, ?, ?, 0, ?)')
+      .prepare('INSERT INTO type (key, label, fields, version, has_entries, created) VALUES (?, ?, ?, 1, 0, ?)')
       .run(type.key, type.label, JSON.stringify(type.fields), created);
-    return { key: type.key, label: type.label, fields: type.fields, hasEntries: false, created };
+    return { key: type.key, label: type.label, fields: type.fields, version: 1, hasEntries: false, created };
   }
 
   getType(key: string): TypeRecord | undefined {
@@ -199,13 +204,21 @@ export class Store {
     return rows.map(toType);
   }
 
-  // Replaces the label and the field list. The key is not changed here.
+  // Replaces the label and the field list, and moves the type to its next version. The key is not changed
+  // here. The version check is the caller's job, and it happens in the same transaction.
   updateType(key: string, patch: { label: string; fields: FieldDef[] }): TypeRecord {
     const result = this.#db
-      .prepare('UPDATE type SET label = ?, fields = ? WHERE key = ?')
+      .prepare('UPDATE type SET label = ?, fields = ?, version = version + 1 WHERE key = ?')
       .run(patch.label, JSON.stringify(patch.fields), key);
     if (result.changes !== 1) throw new StoreError(`no type "${key}"`);
     return this.getType(key)!;
+  }
+
+  // Changes the type's key. The type rules only allow this before the type's first entry; with entries,
+  // the foreign key from entry would refuse it anyway.
+  renameType(oldKey: string, newKey: string): void {
+    const result = this.#db.prepare('UPDATE type SET key = ? WHERE key = ?').run(newKey, oldKey);
+    if (result.changes !== 1) throw new StoreError(`no type "${oldKey}"`);
   }
 
   // Entries
@@ -265,6 +278,15 @@ export class Store {
       this.#db.prepare('DELETE FROM entry WHERE type = ? AND id = ? AND version = ?').run(type, id, expectedVersion);
       return { ok: true };
     });
+  }
+
+  // Every entry of a type, oldest created first, one at a time, so a check over a big type does not hold
+  // them all in memory. Used by the type rules; nothing may write while it runs.
+  *allEntries(type: string): Generator<Entry> {
+    const rows = this.#db
+      .prepare('SELECT * FROM entry WHERE type = ? ORDER BY created_seq')
+      .iterate(type);
+    for (const row of rows) yield toEntry(row as EntryRow);
   }
 
   // Newest first, by the order given: 'saved' (the last save; the default) or 'created'. `before` is
