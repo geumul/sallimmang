@@ -236,6 +236,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const failure: EntryFailure = {
         message: 'This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. Copy it if you want to keep it, or add it as a new entry.',
         fields: [],
+        link: { href: `/admin/types/${type.key}/entries/new`, text: 'Add a new entry' },
       };
       return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure }));
     }
