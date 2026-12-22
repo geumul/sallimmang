@@ -154,6 +154,8 @@ test('a stale change is refused and nothing is written', async (t) => {
   });
   assert.equal(res.statusCode, 422);
   assert.match(res.body, /changed since you opened it, so this change was not saved/);
+  // The way out is a link to the type as it is now, in a new tab, so a reload doesn't resend this form.
+  assert.match(res.body, /<a href="\/admin\/types\/recipe" target="_blank" rel="noopener">Open the type as it is now \(opens in a new tab\)<\/a>/);
   assert.equal(store.getType('recipe')?.label, 'Recipe');
   assert.equal(store.getType('recipe')?.version, 1);
 });

@@ -268,8 +268,15 @@ export function notFoundPage(): Html {
 function notice(n: Notice | undefined, typeKey?: string): Html {
   if (n === undefined) return html``;
   const ids = n.entries ?? [];
+  // Reloading a refused POST sends the same refused form again, so the way out is a link to the type as it is now,
+  // in a new tab: what was typed stays in this one, and the new tab says so for people using a screen reader.
+  const reload =
+    typeKey === undefined
+      ? ''
+      : html`<p><a href="/admin/types/${typeKey}" target="_blank" rel="noopener">Open the type as it is now (opens in a new tab)</a>, then make the change again there.</p>`;
   return html`<div role="alert">
 <p>${n.message}</p>
+${reload}
 ${
   ids.length === 0
     ? ''
