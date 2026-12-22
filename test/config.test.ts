@@ -19,6 +19,7 @@ test('defaults: port 3000 and a database file in the working directory', () => {
   assert.deepEqual(loadConfig({ SALLIMMANG_PASSWORD: 'pw' }), {
     password: 'pw',
     port: 3000,
+    host: 'localhost',
     dbPath: 'sallimmang.sqlite',
   });
 });
@@ -27,6 +28,7 @@ test('port and database path come from the environment', () => {
   assert.deepEqual(loadConfig({ SALLIMMANG_PASSWORD: 'pw', PORT: '8080', SALLIMMANG_DB: '/data/x.sqlite' }), {
     password: 'pw',
     port: 8080,
+    host: 'localhost',
     dbPath: '/data/x.sqlite',
   });
 });
@@ -39,4 +41,9 @@ test('a port that is not a number from 0 to 65535 is refused, and the message sh
       `PORT=${JSON.stringify(bad)}`,
     );
   }
+});
+
+test('HOST is taken from the environment, and a blank one counts as not set', () => {
+  assert.equal(loadConfig({ SALLIMMANG_PASSWORD: 'pw', HOST: '0.0.0.0' }).host, '0.0.0.0');
+  assert.equal(loadConfig({ SALLIMMANG_PASSWORD: 'pw', HOST: '  ' }).host, 'localhost');
 });
