@@ -120,11 +120,13 @@ dd { margin: 0 0 0.75rem; }
 .rows li { position: relative; padding: 0.75rem 1rem; border-top: 1px solid var(--line); }
 .rows li:first-child { border-top: 0; }
 .rows li:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.rows a { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; text-decoration: none; }
+/* Not flex: NVDA reads each flex item as a line of its own, so a row took two presses to get past. */
+.rows a { display: block; text-decoration: none; }
 .rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
 .rows li > a:first-child:focus-visible { outline: none; }
 .rows li > a:first-child:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 7px; }
-.rows b { min-width: 0; font-size: 1.1rem; }
+.rows b { margin-right: 1rem; font-size: 1.1rem; }
+.rows .when { display: inline-block; }
 .rows .when, .rows p { color: var(--muted); font-size: 0.9rem; }
 .rows p { margin: 0.15rem 0 0; }
 .types li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
