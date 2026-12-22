@@ -187,7 +187,7 @@ ${
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
     : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), form.added !== undefined && i === 0))
 }
-<p><button>${entry ? 'Save entry' : 'Add entry'}</button></p>
+<p><button class="main">${entry ? 'Save entry' : 'Add entry'}</button></p>
 </form>
 <p>${entry ? html`<a href="/admin/types/${type.key}/entries/${entry.id}/delete">Delete this entry</a> · <a href="/admin/types/${type.key}/entries/new">Add another entry</a> · ` : ''}<a href="/admin/types/${type.key}/entries">Back to entries</a></p>`,
     true,
