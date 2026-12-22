@@ -252,7 +252,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   }
   if (field.kind === 'date') {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label> <span id="${formatId}">Write it year-month-day, like 2026-12-24.</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}" inputmode="numeric"${required}${describedBy}${invalid}>${
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">Write it year-month-day, like 2026-12-24.</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}>${
       error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
     }</p>`;
   }

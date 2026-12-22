@@ -452,12 +452,12 @@ test('a date is a plain text box with the format beside it; a wrong day is refus
   const blank = await send('GET', '/admin/types/recipe/entries/new');
   assert.doesNotMatch(blank.body, /type="date"/);
   assert.match(blank.body, /<span id="field-0-format">Write it year-month-day, like 2026-12-24\.<\/span>/);
-  assert.match(blank.body, /<input id="field-0" name="f_day" type="text" value="" inputmode="numeric" aria-describedby="field-0-format">/);
+  assert.match(blank.body, /<input id="field-0" name="f_day" type="text" value="" aria-describedby="field-0-format">/);
 
   const bad = await send('POST', '/admin/types/recipe/entries', { f_day: '2026-02-31', f_title: 'Soup' });
   assert.equal(bad.statusCode, 422);
   assert.match(bad.body, /Day has to be a real date, written year-month-day like 2026-12-24, not &quot;2026-02-31&quot;/);
-  assert.match(bad.body, /<input id="field-0" name="f_day" type="text" value="2026-02-31" inputmode="numeric" aria-describedby="field-0-format field-0-error" aria-invalid="true">/);
+  assert.match(bad.body, /<input id="field-0" name="f_day" type="text" value="2026-02-31" aria-describedby="field-0-format field-0-error" aria-invalid="true">/);
   assert.equal(store.listEntries('recipe').entries.length, 0);
 
   const res = await send('POST', '/admin/types/recipe/entries', { f_day: '2026-12-24', f_title: 'Soup' });
