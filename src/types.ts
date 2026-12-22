@@ -1,0 +1,262 @@
+// The type rules: what a change to a type may do. Pure decisions, made inside the same transaction as the
+// write, so a refused change writes nothing and an allowed one sees the entries it is about to affect.
+//
+// A type change is described as the whole visible field list, in order. A field that already exists says
+// where it came from (`from`); a field that is not listed any more is removed, which hides it. Hidden
+// fields keep their keys reserved and their values, and can be brought back by listing them with `from`.
+
+import { FIELD_KINDS, validateEntry } from './validate.ts';
+import type { FieldDef, Store, TypeRecord } from './store.ts';
+
+export type FieldChange = {
+  // The key this field has now. Absent for a new field.
+  from?: string;
+  label: string;
+  // The key it should have. Absent: keep `from`, or make one from the label for a new field.
+  key?: string;
+  kind: string;
+  required: boolean;
+};
+
+export type TypeChange = {
+  // The type's key, if it is being fixed. Refused once the type has an entry.
+  key?: string;
+  label: string;
+  fields: FieldChange[];
+};
+
+export type RuleResult =
+  | { ok: true; type: TypeRecord }
+  // `entries` holds the ids of the entries that stop the change, so a screen can link them. Empty
+  // when the refusal is not about entries.
+  | { ok: false; message: string; entries: string[] };
+
+const KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+
+// "Cook time" becomes cook_time. Returns undefined when that cannot be made, e.g. "살림" or "2 eggs",
+// and the person has to type a key.
+export function keyFromLabel(label: string): string | undefined {
+  const key = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return KEY_PATTERN.test(key) ? key : undefined;
+}
+
+function keyProblem(key: string): string | undefined {
+  if (KEY_PATTERN.test(key)) return undefined;
+  return (
+    `"${key}" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, ` +
+    'and are 64 characters at most, like cook_time.'
+  );
+}
+
+export function createType(
+  store: Store,
+  input: { key?: string; label: string; fields: FieldChange[] },
+): RuleResult {
+  return store.transaction((): RuleResult => {
+    const label = input.label.trim();
+    if (label === '') return refuse('A type needs a name. Give it one, like Recipe.');
+    const key = input.key ?? keyFromLabel(label);
+    if (key === undefined) return refuse(needKey(label));
+    const problem = keyProblem(key);
+    if (problem) return refuse(problem);
+    if (store.getType(key)) {
+      return refuse(`There's already a type with the key "${key}". Pick another key for this one.`);
+    }
+    const planned = planFields([], false, input.fields);
+    if (!planned.ok) return planned;
+    const type = store.createType({ key, label, fields: planned.fields });
+    return { ok: true, type };
+  });
+}
+
+export function changeType(store: Store, key: string, change: TypeChange): RuleResult {
+  return store.transaction((): RuleResult => {
+    const current = store.getType(key);
+    if (!current) return refuse(`There's no type with the key "${key}".`);
+
+    const label = change.label.trim();
+    if (label === '') return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`);
+
+    let newKey = key;
+    if (change.key !== undefined && change.key !== key) {
+      if (current.hasEntries) {
+        return refuse(
+          `The key of "${current.label}" is "${key}" and is frozen, because the type already has entries. ` +
+            'Keys can be changed only until a type gets its first entry. Keep the key and change the label instead.',
+        );
+      }
+      const problem = keyProblem(change.key);
+      if (problem) return refuse(problem);
+      if (store.getType(change.key)) {
+        return refuse(`There's already a type with the key "${change.key}". Pick another key.`);
+      }
+      newKey = change.key;
+    }
+
+    const planned = planFields(current.fields, current.hasEntries, change.fields);
+    if (!planned.ok) return planned;
+
+    if (planned.tightens && current.hasEntries) {
+      const blocked = entriesBlocking(store, key, planned.fields, current.fields, change.fields);
+      if (blocked) return blocked;
+    }
+
+    if (newKey !== key) store.renameType(key, newKey);
+    const type = store.updateType(newKey, { label, fields: planned.fields });
+    return { ok: true, type };
+  });
+}
+
+type Planned =
+  | { ok: true; fields: FieldDef[]; tightens: boolean }
+  | { ok: false; message: string; entries: string[] };
+
+// Turns the requested field list into the stored one, refusing what the rules forbid. Does not look at
+// entries; the caller decides whether a tightening needs that check.
+function planFields(existing: readonly FieldDef[], hasEntries: boolean, changes: readonly FieldChange[]): Planned {
+  // Every key this type has ever used, removed fields included.
+  const used = new Set(existing.map((field) => field.key));
+  const fromSeen = new Set<string>();
+  const keysSeen = new Set<string>();
+  const kept: FieldDef[] = [];
+  let tightens = false;
+
+  for (const change of changes) {
+    const label = change.label.trim();
+    if (label === '') return refuse('A field needs a name. Give it one, like Title.');
+
+    const before = change.from === undefined ? undefined : existing.find((field) => field.key === change.from);
+    if (change.from !== undefined) {
+      if (!before) return refuse(`There's no field "${change.from}" on this type to change.`);
+      if (fromSeen.has(change.from)) return refuse(`The field "${before.label}" is listed twice. List it once.`);
+      fromSeen.add(change.from);
+    }
+
+    const key = change.key ?? change.from ?? keyFromLabel(label);
+    if (key === undefined) return refuse(needKey(label));
+    const problem = keyProblem(key);
+    if (problem) return refuse(problem);
+
+    const renamed = before !== undefined && key !== before.key;
+    if (renamed && hasEntries) {
+      return refuse(
+        `The key of "${before.label}" is "${before.key}" and is frozen, because the type already has entries. ` +
+          `Keys can be changed only until a type gets its first entry. Keep "${before.key}" and change the label instead.`,
+      );
+    }
+    if (before === undefined || renamed) {
+      if (used.has(key)) {
+        return refuse(
+          `The key "${key}" is already used on this type, or was used by a removed field. Keys are never reused, ` +
+            'so pick another key for this field.',
+        );
+      }
+    }
+    if (keysSeen.has(key)) return refuse(`The key "${key}" is used by two fields. Give one of them another key.`);
+    keysSeen.add(key);
+
+    if (!(FIELD_KINDS as readonly string[]).includes(change.kind)) {
+      return refuse(`"${label}" has the kind "${change.kind}", which isn't one of text, long text or number.`);
+    }
+    if (before !== undefined && change.kind !== before.kind && hasEntries) {
+      return refuse(
+        `"${before.label}" is a ${kindName(before.kind)} field, and its kind is frozen, because the type already has entries. ` +
+          `Add a new ${kindName(change.kind)} field for this, and hide "${before.label}".`,
+      );
+    }
+
+    // What makes this stricter: a field that wasn't there, is back after being removed, or became required.
+    const appears = before === undefined || before.hidden;
+    const becomesRequired = change.required && (before === undefined || !before.required);
+    if (appears || becomesRequired) tightens = true;
+
+    kept.push({
+      key,
+      label,
+      kind: change.kind,
+      required: change.required,
+      hidden: false,
+    });
+  }
+
+  // Fields not listed any more are removed: hidden, values kept, key still reserved.
+  for (const field of existing) {
+    if (fromSeen.has(field.key)) continue;
+    kept.push({ ...field, hidden: true });
+  }
+  return { ok: true, fields: kept, tightens };
+}
+
+// The tightening check: would every entry still pass with the new fields? Returns a refusal naming the
+// entries, or undefined when all of them pass.
+function entriesBlocking(
+  store: Store,
+  type: string,
+  wouldBe: readonly FieldDef[],
+  existing: readonly FieldDef[],
+  changes: readonly FieldChange[],
+): RuleResult | undefined {
+  const entries = store.allEntries(type);
+  const failing = new Map<string, { messages: string[]; ids: string[] }>();
+  for (const entry of entries) {
+    const result = validateEntry(wouldBe, {}, entry.data);
+    if (result.ok) continue;
+    for (const error of result.fields) {
+      const found = failing.get(error.key) ?? { messages: [], ids: [] };
+      found.messages.push(error.message);
+      found.ids.push(entry.id);
+      failing.set(error.key, found);
+    }
+  }
+  if (failing.size === 0) return undefined;
+
+  const sentences: string[] = [];
+  const ids = new Set<string>();
+  for (const [fieldKey, found] of failing) {
+    const change = changes.find((c) => (c.key ?? c.from ?? keyFromLabel(c.label)) === fieldKey);
+    const before = change?.from === undefined ? undefined : existing.find((f) => f.key === change.from);
+    const label = change?.label.trim() ?? fieldKey;
+    const count = new Set(found.ids).size;
+    for (const id of found.ids) ids.add(id);
+    const entriesPhrase = count === 1 ? '1 entry' : `${count} entries`;
+
+    const newlyRequired = change?.required === true && (before === undefined || before.hidden || !before.required);
+    if (newlyRequired && found.messages.every((message) => message === `${label} is required. Fill it in.`)) {
+      const verb = count === 1 ? 'has' : 'have';
+      sentences.push(
+        `"${label}" can't be required yet: ${entriesPhrase} ${verb} no value for it. ` +
+          'Add it as optional, fill those entries in, then make it required.',
+      );
+    } else if (before?.hidden) {
+      const verb = count === 1 ? 'holds' : 'hold';
+      sentences.push(
+        `"${label}" can't come back yet: ${entriesPhrase} ${verb} a value in it that doesn't fit the new rules. ` +
+          `${found.messages[0]} Fix those entries first, then bring the field back.`,
+      );
+    } else {
+      sentences.push(
+        `${entriesPhrase} wouldn't pass the new rule for "${label}". ${found.messages[0]} Fix those entries first.`,
+      );
+    }
+  }
+  return { ok: false, message: sentences.join(' '), entries: [...ids] };
+}
+
+function refuse(message: string): { ok: false; message: string; entries: string[] } {
+  return { ok: false, message, entries: [] };
+}
+
+function needKey(label: string): string {
+  return (
+    `"${label}" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, ` +
+    'starting with a letter, like cook_time. You can change it until the type has its first entry.'
+  );
+}
+
+function kindName(kind: string): string {
+  return kind === 'long_text' ? 'long text' : kind;
+}

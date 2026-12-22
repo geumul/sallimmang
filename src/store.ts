@@ -208,6 +208,13 @@ export class Store {
     return this.getType(key)!;
   }
 
+  // Changes the type's key. The type rules only allow this before the type's first entry; with entries,
+  // the foreign key from entry would refuse it anyway.
+  renameType(oldKey: string, newKey: string): void {
+    const result = this.#db.prepare('UPDATE type SET key = ? WHERE key = ?').run(newKey, oldKey);
+    if (result.changes !== 1) throw new StoreError(`no type "${oldKey}"`);
+  }
+
   // Entries
 
   getEntry(type: string, id: string): Entry | undefined {
@@ -265,6 +272,14 @@ export class Store {
       this.#db.prepare('DELETE FROM entry WHERE type = ? AND id = ? AND version = ?').run(type, id, expectedVersion);
       return { ok: true };
     });
+  }
+
+  // Every entry of a type, oldest saved first. Used by the type rules to check a change against all of them.
+  allEntries(type: string): Entry[] {
+    const rows = this.#db
+      .prepare('SELECT * FROM entry WHERE type = ? ORDER BY created_seq')
+      .all(type) as EntryRow[];
+    return rows.map(toEntry);
   }
 
   // Newest first, by the order given: 'saved' (the last save; the default) or 'created'. `before` is
