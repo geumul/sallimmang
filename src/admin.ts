@@ -36,6 +36,7 @@ import {
   entryGonePage,
   entryListPage,
   ourId,
+  pickerOptions,
   pickersOf,
   readEntryForm,
   valuesOf,
@@ -463,7 +464,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
-    return sendHtml(reply, 200, entryDeletePage(type, entry, entryName(store, type, entry), entry.version, false));
+    // The name a dropdown would give it, which no other entry of the type has: there's no undoing the wrong one.
+    const { name } = pickerOptions(store, type, store.allEntries(type.key)).find((option) => option.id === entry.id)!;
+    return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, { name }));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
@@ -475,9 +478,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, entryGonePage(type.key));
-    const name = entryName(store, type, entry);
-    if (result.reason === 'pointed-at') return sendHtml(reply, 422, entryDeletePage(type, entry, name, version, false, result.groups));
-    return sendHtml(reply, 422, entryDeletePage(type, entry, name, version, true));
+    const why = result.reason === 'pointed-at' ? { pointed: result.groups } : { stale: true as const };
+    return sendHtml(reply, 422, entryDeletePage(type, entry, version, why));
   });
 
   // Tokens

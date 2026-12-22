@@ -407,11 +407,12 @@ ${groups.map((group) => {
 export function entryDeletePage(
   type: TypeRecord,
   entry: Entry,
-  name: string,
   version: number,
-  stale: boolean,
-  pointed?: readonly PointingGroup[],
+  // A name to ask about, or why nothing was deleted.
+  state: { name: string } | { stale: true } | { pointed: readonly PointingGroup[] },
 ): Html {
+  const stale = 'stale' in state;
+  const pointed = 'pointed' in state ? state.pointed : undefined;
   return layout(
     'Delete this entry?',
     html`<h1>Delete this entry?</h1>
@@ -423,15 +424,17 @@ ${
 </div>`
     : ''
 }
-${pointed ? pointedBox(pointed) : html`<p>${name} will be gone for good. This can't be undone.</p>`}
+${pointed ? pointedBox(pointed) : ''}
 ${
-  // A stale page has no button, and nor has a refused one: sending it again could only be refused.
-  stale || pointed
-    ? ''
-    : html`<form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
+  // A stale page has no button, and nor has a refused one: sending it again could only be refused. Neither says
+  // the entry will be gone, because it won't.
+  'name' in state
+    ? html`<p>"${state.name}" will be gone for good. This can't be undone.</p>
+<form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="version" value="${version}">
 <p><button>Delete entry</button></p>
 </form>`
+    : ''
 }
 <p><a href="/admin/types/${type.key}/entries/${entry.id}">${stale || pointed ? 'Back to the entry' : 'Cancel, keep it'}</a></p>`,
     true,

@@ -195,3 +195,23 @@ test('two entries with one name are told apart in the list and in a refused type
   assert.match(refused.body, />Ana, Seoul<\/a>/);
   assert.match(refused.body, />Bo<\/a>/);
 });
+
+test('the delete page says which of two entries with one name it means, and a stale one says nothing will go', async (t) => {
+  const { store, get, post } = await setUp(t);
+  const fields = [
+    { label: 'Name', kind: 'text' as const, required: true },
+    { label: 'Town', kind: 'text' as const, required: false },
+  ];
+  assert.ok(createType(store, { label: 'Person', fields }).ok);
+  const busan = createEntry(store, 'person', { name: 'Ana', town: 'Busan' });
+  assert.ok(busan.ok);
+  assert.ok(createEntry(store, 'person', { name: 'Ana', town: 'Seoul' }).ok);
+
+  const url = `/admin/types/person/entries/${busan.entry.id}/delete`;
+  assert.match((await get(url)).body, /<p>"Ana, Busan" will be gone for good\./);
+
+  const stale = await post(url, { version: '0' });
+  assert.equal(stale.statusCode, 422);
+  assert.match(stale.body, /so nothing was deleted/);
+  assert.doesNotMatch(stale.body, /will be gone for good|<button>Delete entry/);
+});

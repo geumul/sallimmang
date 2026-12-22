@@ -239,10 +239,10 @@ test('entries made of references are named after what they point at, on every pa
 
   assert.match((await send('GET', '/admin/types/shift/entries')).body, />Ana,\nsaved /);
   assert.match((await blank(`/admin/types/shift/entries/new`)).body, /<option value="[^"]+">Ana<\/option>/);
-  assert.match((await send('GET', `/admin/types/shift/entries/${shift.id}/delete`)).body, /<p>Ana will be gone for good\./);
+  assert.match((await send('GET', `/admin/types/shift/entries/${shift.id}/delete`)).body, /<p>"Ana" will be gone for good\./);
   const added = await send('POST', '/admin/types/shift/entries', { f_who: ana.id });
   assert.match((await send('GET', String(added.headers.location))).body, /<p>Added Ana\. Shift has 2 entries now\./);
   // One level: a swap points at a shift, which has no name of its own.
   const swap = add('swap', { shift: shift.id });
-  assert.match((await send('GET', `/admin/types/swap/entries/${swap.id}/delete`)).body, /<p>Untitled entry will be gone/);
+  assert.match((await send('GET', `/admin/types/swap/entries/${swap.id}/delete`)).body, /<p>"Untitled entry" will be gone/);
 });
