@@ -573,3 +573,30 @@ test('two fields that can no longer be required are both linked and marked', asy
   assert.match(boxTag(res.body, 'required_cook_time'), /aria-invalid="true"/);
   assert.doesNotMatch(boxTag(res.body, 'required_title'), /aria-invalid/);
 });
+
+// A message that's on the page when it loads is mostly not announced; one the keyboard starts on is read (#36).
+const FOCUSED = / tabindex="-1" autofocus>/;
+
+test('the keyboard starts on the message after a save and after a refused type', async (t) => {
+  const { send, logIn } = await setUp(t);
+  await logIn();
+  const saved = await send('GET', '/admin/types/recipe?saved=1');
+  assert.match(saved.body, /<div role="status" tabindex="-1" autofocus><p>Saved\.<\/p>/);
+  const loaded = await send('GET', '/admin?loaded=1');
+  assert.match(loaded.body, /<div role="status" tabindex="-1" autofocus><p>Loaded\.<\/p>/);
+  const token = await send('POST', '/admin/tokens', { form: { name: 'website', access: 'read' } });
+  assert.match(token.body, /<div role="status" tabindex="-1" autofocus>\n<p>Token "website" is made/);
+  const refused = await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: 'Title', new_kind_0: 'text' } });
+  assert.equal(refused.statusCode, 422);
+  assert.match(refused.body, /<div role="alert" tabindex="-1" autofocus>/);
+  // Nothing happened yet: nothing to start on.
+  assert.doesNotMatch((await send('GET', '/admin/types/recipe')).body, FOCUSED);
+});
+
+test('after a wrong password the keyboard starts in the password box, not on the message', async (t) => {
+  const { send } = await setUp(t);
+  const wrong = await send('POST', '/admin/login', { form: { password: 'nope' }, cookie: false });
+  assert.match(wrong.body, /<div role="alert">/);
+  assert.equal(wrong.body.match(/ autofocus/g)?.length, 1);
+  assert.match(wrong.body, /<input id="password"[^>]* autofocus>/);
+});

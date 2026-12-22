@@ -48,7 +48,7 @@ Each one ends with a question. Write down the answer, and where it went wrong.
 3. Fix it and submit again. Then add a second entry straight after, from the blank form.
 4. **Listen:** is "Added … Open it" read out? Is there a way to tell the form is blank for the next one, without looking?
 
-Known gap: a message that is already on the page when it loads (`role="status"`, `role="alert"`) is often not read. Write it down if you hear nothing, but mark it as the known gap, not as a new one.
+After a save or a refused type the keyboard starts on the message. After adding an entry it starts in the first box, which says the "Added" line along with its label. NVDA said all of these on a test machine (#36), so if you hear nothing, that's a fail. Write down too if you hear something twice and it gets in the way.
 
 ### 4. Delete an entry
 

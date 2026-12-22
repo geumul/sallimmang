@@ -464,3 +464,22 @@ test('a date is a plain text box with the format beside it; a wrong day is refus
   assert.equal(res.statusCode, 303);
   assert.deepEqual(store.listEntries('recipe').entries[0]!.data, { day: '2026-12-24', title: 'Soup' });
 });
+
+test('after adding an entry the keyboard starts in the first box, whatever its kind, and the box is tied to the "Added" line', async (t) => {
+  for (const kind of ['text', 'long_text', 'number', 'yes_no', 'date'] as const) {
+    const { store, send } = await setUp(t, [
+      { key: 'first', label: 'First', kind, required: false, hidden: false },
+      { key: 'second', label: 'Second', kind: 'text', required: false, hidden: false },
+    ]);
+    await send('POST', '/admin/types/recipe/entries', { f_second: 'Soup' });
+    const { id } = store.listEntries('recipe').entries[0]!;
+    const next = (await send('GET', `/admin/types/recipe/entries/new?added=${id}`)).body;
+    assert.match(next, /<div role="status" id="added"><p>Added Soup\./, kind);
+    const tied = kind === 'date' ? 'added field-0-format' : 'added';
+    assert.match(next, new RegExp(`<(input|select|textarea) id="field-0"[^>]* aria-describedby="${tied}" autofocus>`), kind);
+    assert.equal(next.match(/ autofocus/g)?.length, 1, kind);
+    // The form as it's first opened has no line to tie to, and starts where a page starts.
+    const blank = (await send('GET', '/admin/types/recipe/entries/new')).body;
+    assert.doesNotMatch(blank, / autofocus|describedby="added/, kind);
+  }
+});
