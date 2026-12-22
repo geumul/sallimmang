@@ -65,7 +65,7 @@ input[type=text], input:not([type]), input[type=password], select { min-width: 1
 code { overflow-wrap: anywhere; }
 `;
 
-const KIND_NAMES: Record<string, string> = { text: 'Text', long_text: 'Long text', number: 'Number' };
+const KIND_NAMES: Record<string, string> = { text: 'Text', long_text: 'Long text', number: 'Number', yes_no: 'Yes/no', date: 'Date' };
 
 export function layout(title: string, body: Html, signedIn: boolean): Html {
   return html`<!doctype html>

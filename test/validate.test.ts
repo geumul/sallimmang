@@ -152,3 +152,47 @@ test('hide a field, save the entry without touching it: the hidden value is stil
   assert.ok(saved.ok);
   assert.deepEqual(store.getEntry('recipe', entry.id)!.data, { title: 'Stew', notes: 'from gran' });
 });
+
+test('yes or no takes true or false, and blank is no answer yet', () => {
+  const fields = [field('vegetarian', 'Vegetarian', 'yes_no')];
+  assert.deepEqual(accepted({ vegetarian: false }, {}, fields), { vegetarian: false });
+  assert.deepEqual(accepted({ vegetarian: true }, { vegetarian: false }, fields), { vegetarian: true });
+  assert.deepEqual(accepted({ vegetarian: null }, { vegetarian: true }, fields), { vegetarian: null });
+  assert.deepEqual(accepted({ vegetarian: '' }, { vegetarian: true }, fields), { vegetarian: null });
+});
+
+test('yes or no refuses anything but true or false, with what was sent', () => {
+  const fields = [field('vegetarian', 'Vegetarian', 'yes_no')];
+  for (const bad of ['yes', 'false', 'Yes', 1, 0]) {
+    assert.deepEqual(
+      refusals({ vegetarian: bad }, {}, fields).fields,
+      [{ key: 'vegetarian', message: `Vegetarian has to be true or false, not ${JSON.stringify(bad)}.` }],
+      String(bad),
+    );
+  }
+});
+
+test('a required yes or no is answered by false, and refused while empty', () => {
+  const fields = [field('vegetarian', 'Vegetarian', 'yes_no', { required: true })];
+  assert.deepEqual(accepted({ vegetarian: false }, {}, fields), { vegetarian: false });
+  assert.deepEqual(refusals({}, {}, fields).fields, [{ key: 'vegetarian', message: 'Vegetarian is required. Fill it in.' }]);
+});
+
+test('a date is a real day written year-month-day, and is stored as that text', () => {
+  const fields = [field('day', 'Day', 'date')];
+  assert.deepEqual(accepted({ day: '2026-12-24' }, {}, fields), { day: '2026-12-24' });
+  assert.deepEqual(accepted({ day: '2028-02-29' }, {}, fields), { day: '2028-02-29' });
+  assert.deepEqual(accepted({ day: '2000-02-29' }, {}, fields), { day: '2000-02-29' });
+  assert.deepEqual(accepted({ day: '' }, { day: '2026-12-24' }, fields), { day: null });
+});
+
+test('a date refuses a day that does not exist, a wrong order, and anything that is not text', () => {
+  const fields = [field('day', 'Day', 'date')];
+  for (const bad of ['2026-02-31', '2027-02-29', '1900-02-29', '2026-13-01', '2026-00-10', '2026-12-00', '24/12/2026', '2026-12-4', '2026-12-24T00:00:00Z', ' 2026-12-24 ', 20261224, true]) {
+    assert.deepEqual(
+      refusals({ day: bad }, {}, fields).fields,
+      [{ key: 'day', message: `Day has to be a real date, written year-month-day like 2026-12-24, not ${JSON.stringify(bad)}.` }],
+      String(bad),
+    );
+  }
+});

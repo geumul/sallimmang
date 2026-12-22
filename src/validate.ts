@@ -3,7 +3,7 @@
 
 import type { Data, FieldDef } from './store.ts';
 
-export const FIELD_KINDS = ['text', 'long_text', 'number'] as const;
+export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date'] as const;
 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -84,9 +84,30 @@ function problemWith(field: FieldDef, value: unknown): string | undefined {
         );
       }
       return undefined;
+    case 'yes_no':
+      // A script sends true or false. "yes", "Yes" and 1 are not answers here, so they are refused, not guessed at.
+      return typeof value === 'boolean' ? undefined : `${field.label} has to be true or false, not ${JSON.stringify(value)}.`;
+    case 'date':
+      // Stored as the text the person or script wrote, so it is checked as a whole day, not as a point in time.
+      return typeof value === 'string' && isRealDay(value)
+        ? undefined
+        : `${field.label} has to be a real date, written year-month-day like 2026-12-24, not ${JSON.stringify(value)}.`;
     default:
       throw new Error(`field "${field.key}" has a kind this version doesn't know: "${field.kind}"`);
   }
+}
+
+// YYYY-MM-DD, a day that exists: 2026-02-31 and 24/12/2026 are not.
+function isRealDay(text: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const longest = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]!;
+  return day <= longest;
 }
 
 function unknownField(key: string, visible: readonly FieldDef[]): string {

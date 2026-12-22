@@ -411,3 +411,56 @@ test('the whole entry line is the link, so the date is in its name too', async (
     new RegExp(`<a href="/admin/types/recipe/entries/${made.id}">Soup,\\s+saved <time datetime="${made.updatedAt}">[^<]+</time></a></li>`),
   );
 });
+
+test('a yes or no is a dropdown that saves true, false, or nothing, and an entry is never named after it', async (t) => {
+  const yesNo: FieldDef = { key: 'vegetarian', label: 'Vegetarian', kind: 'yes_no', required: false, hidden: false };
+  const { store, send } = await setUp(t, [yesNo, ...fields]);
+  const blank = await send('GET', '/admin/types/recipe/entries/new');
+  assert.match(blank.body, /<select id="field-0" name="f_vegetarian">/);
+  assert.match(blank.body, /<option value="true">Yes<\/option>/);
+
+  const res = await send('POST', '/admin/types/recipe/entries', { f_vegetarian: 'false', f_title: 'Soup' });
+  assert.equal(res.statusCode, 303);
+  const entry = store.listEntries('recipe').entries[0]!;
+  assert.deepEqual(entry.data, { vegetarian: false, title: 'Soup' });
+  const page = await send('GET', `/admin/types/recipe/entries/${entry.id}`);
+  assert.match(page.body, /<option value="false" selected>No<\/option>/);
+  const list = await send('GET', '/admin/types/recipe/entries');
+  assert.match(list.body, /Soup,/);
+
+  const yes = await send('POST', `/admin/types/recipe/entries/${entry.id}`, { version: String(entry.version), f_vegetarian: 'true' });
+  assert.equal(yes.statusCode, 303);
+  assert.equal(store.listEntries('recipe').entries[0]!.data.vegetarian, true);
+
+  const bad = await send('POST', `/admin/types/recipe/entries/${entry.id}`, {
+    version: String(store.listEntries('recipe').entries[0]!.version),
+    f_vegetarian: 'maybe',
+  });
+  assert.equal(bad.statusCode, 422);
+  assert.match(bad.body, /Vegetarian has to be true or false, not &quot;maybe&quot;|Vegetarian has to be true or false, not "maybe"/);
+
+  // A person is shown Yes or No, never the form's true or false, in the saved values of a stale save.
+  const stale = await send('POST', `/admin/types/recipe/entries/${entry.id}`, { version: String(entry.version), f_vegetarian: 'false' });
+  assert.equal(stale.statusCode, 422);
+  assert.match(stale.body, /<dt>Vegetarian<\/dt><dd>Yes<\/dd>/);
+  assert.doesNotMatch(stale.body, /<dd>true<\/dd>/);
+});
+
+test('a date is a plain text box with the format beside it; a wrong day is refused with what was typed still in the box', async (t) => {
+  const day: FieldDef = { key: 'day', label: 'Day', kind: 'date', required: false, hidden: false };
+  const { store, send } = await setUp(t, [day, ...fields]);
+  const blank = await send('GET', '/admin/types/recipe/entries/new');
+  assert.doesNotMatch(blank.body, /type="date"/);
+  assert.match(blank.body, /<span id="field-0-format">Write it year-month-day, like 2026-12-24\.<\/span>/);
+  assert.match(blank.body, /<input id="field-0" name="f_day" type="text" value="" aria-describedby="field-0-format">/);
+
+  const bad = await send('POST', '/admin/types/recipe/entries', { f_day: '2026-02-31', f_title: 'Soup' });
+  assert.equal(bad.statusCode, 422);
+  assert.match(bad.body, /Day has to be a real date, written year-month-day like 2026-12-24, not &quot;2026-02-31&quot;/);
+  assert.match(bad.body, /<input id="field-0" name="f_day" type="text" value="2026-02-31" aria-describedby="field-0-format field-0-error" aria-invalid="true">/);
+  assert.equal(store.listEntries('recipe').entries.length, 0);
+
+  const res = await send('POST', '/admin/types/recipe/entries', { f_day: '2026-12-24', f_title: 'Soup' });
+  assert.equal(res.statusCode, 303);
+  assert.deepEqual(store.listEntries('recipe').entries[0]!.data, { day: '2026-12-24', title: 'Soup' });
+});

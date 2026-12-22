@@ -97,12 +97,22 @@ export function readEntryForm(
     const stored = lineEndings(textIn(entry?.data, key));
     if (text === stored) continue;
     const label = type.fields.find((field) => field.key === key)?.label ?? key;
-    lost.push({ label, text: raw });
+    lost.push({ label, text: shownAs(type.fields.find((field) => field.key === key)?.kind ?? '', raw) });
   }
   return { values, data: Object.fromEntries(pairs), lost };
 }
 
+// What a person reads for a stored or sent value. The form needs true and false; a person needs Yes and No.
+function shownAs(kind: string, text: string): string {
+  if (kind !== 'yes_no') return text;
+  return text === 'true' ? 'Yes' : text === 'false' ? 'No' : text;
+}
+
 function valueOf(kind: string, text: string): unknown {
+  // The dropdown sends "true" or "false", or blank for no answer. Anything else is passed on as text and refused.
+  if (kind === 'yes_no') return text === 'true' ? true : text === 'false' ? false : text;
+  // A date box is plain text. Spaces around the day are not part of it; anything else is for the validator to refuse.
+  if (kind === 'date') return text.trim();
   // Typed text is stored with LF, like the values a script writes. A browser's CRLF would change every line.
   if (kind !== 'number') return lineEndings(text);
   const trimmed = text.trim();
@@ -128,7 +138,8 @@ export function personTime(iso: string): string {
 }
 
 export function entryName(type: TypeRecord, entry: Entry): string {
-  for (const field of visibleFieldsOf(type)) {
+  // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything.
+  for (const field of visibleFieldsOf(type).filter((f) => f.kind !== 'yes_no')) {
     const text = textIn(entry.data, field.key).trim();
     if (text !== '') return text.length > 80 ? `${text.slice(0, 80)}…` : text;
   }
@@ -200,7 +211,7 @@ function failureBox(type: TypeRecord, entry: Entry | undefined, failure: EntryFa
 <p>Someone saved this entry after you opened it, so your change was not saved. What you typed is still in the form.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then make the change again there.</p>
 <p>The saved values now:</p>
-<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${textIn(failure.current?.data, field.key) || 'empty'}</dd>`)}</dl>
+<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${shownAs(field.kind, textIn(failure.current?.data, field.key)) || 'empty'}</dd>`)}</dl>
 </div>`;
   }
   return html`<div role="alert">
@@ -225,15 +236,32 @@ ${(failure.lost ?? []).map(
 function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
-  const describedBy = error === undefined ? html`` : html` aria-describedby="${errorId}" aria-invalid="true"`;
+  const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
+  // A date's format is said in words beside the box, and the box is tied to it, so a screen reader reads it too.
+  const formatId = `${id}-format`;
+  const described = [field.kind === 'date' ? formatId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+  const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
+  if (field.kind === 'yes_no') {
+    // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
+    const choices: [string, string][] = [['', 'No answer yet'], ['true', 'Yes'], ['false', 'No']];
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}>${choices.map(
+      ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
+    )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>`;
+  }
+  if (field.kind === 'date') {
+    // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">Write it year-month-day, like 2026-12-24.</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}>${
+      error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
+    }</p>`;
+  }
   // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
   // so one is added after the tag to keep a value that starts with one.
   const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}>\n${value}</textarea>`
-    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${field.kind === 'number' ? html` inputmode="decimal"` : ''}${required}${describedBy}>`;
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}${invalid}>\n${value}</textarea>`
+    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }</p>`;
