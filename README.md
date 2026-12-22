@@ -137,6 +137,9 @@ it. What was in a field you removed from a type stays until you choose **Remove 
 If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
 the copy can be broken.
 
+**Before you update sallimmang,** stop it and copy the file. A newer version may change how the file is laid out when it
+first starts, and after that the older one won't open it.
+
 To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
 left next to a copy scrambles it, and nothing warns you.
 
