@@ -97,6 +97,20 @@ one. If somebody saved in between, you're refused and nothing is lost.
 The API lists entries newest **created** first and the admin newest **saved** first, so that an edit can't make a script
 that is paging skip an entry.
 
+**Only some of them.** Put `data.` and the field's key in the address, and you get the entries that have exactly that:
+
+```
+GET /api/types/recipe/entries?data.course=soup&data.cook=5f0c…
+```
+
+- With several, an entry has to fit all of them.
+- Works on every kind of field but long text. A choice goes by its key, a reference by the other entry's id, a yes or no is
+  `true` or `false`.
+- Upper and lower case count: `soup` doesn't find `Soup`.
+- For the next page, send the same ones again along with the cursor.
+- A field that isn't there or a value that can't be right is refused, so a typo can't hand you everything. A choice that was
+  removed, or an entry that was deleted, is an empty list.
+
 A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
 
 A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
