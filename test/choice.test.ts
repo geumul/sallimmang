@@ -87,7 +87,7 @@ test('a choice needs a name, a key, and at least one visible choice', async (t) 
   const store = await box(t);
   const noName = createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: ' ' }] }] });
   assert.equal(noName.ok, false);
-  assert.deepEqual(noName.ok ? [] : noName.pointers, [{ part: 'choices', change: 0 }]);
+  assert.deepEqual(noName.ok ? [] : noName.pointers, [{ part: 'choices', change: 0, choice: 0 }]);
 
   const noKey = createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: '밥' }] }] });
   assert.equal(noKey.ok, false);
@@ -251,3 +251,90 @@ function readFile(store: Store) {
   assert.ok(read.ok, read.ok ? '' : read.message);
   return read.types;
 }
+
+test('several choices with no key are all named in one refusal, each on its own line', async (t) => {
+  const store = await box(t);
+  const result = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: '밥' }, { label: 'Soup', key: 'soup' }, { label: '국' }, { label: '반찬' }] }],
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.ok ? '' : result.message, /^3 choices need a key, because one can't be made from these names: "밥", "국", "반찬"\. /);
+  assert.deepEqual(result.ok ? [] : result.pointers, [
+    { part: 'choices', change: 0, choice: 0 },
+    { part: 'choices', change: 0, choice: 2 },
+    { part: 'choices', change: 0, choice: 3 },
+  ]);
+});
+
+test('a line typed with the name of a choice taken off the list points at its Bring back box', async (t) => {
+  const store = await box(t);
+  make(store);
+  const current = store.getType('meal')!;
+  const off = changeType(store, 'meal', {
+    version: current.version,
+    label: 'Meal',
+    fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }] }],
+  });
+  assert.ok(off.ok, off.ok ? '' : off.message);
+  const back = change(store, [
+    { from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: 'Bread' }] },
+  ]);
+  assert.equal(back.ok, false);
+  assert.equal(
+    back.ok ? '' : back.message,
+    '"Bread" was removed from "Course" earlier. Tick Bring back Bread, and clear the line.',
+  );
+  assert.deepEqual(back.ok ? [] : back.pointers, [{ part: 'choices', change: 0, choiceKey: 'bread' }]);
+});
+
+test('a removed choice typed again with no key is brought back, not sent to the keyless list', async (t) => {
+  const store = await box(t);
+  make(store, { ...kind, choices: [{ label: '밥', key: 'rice' }, { label: 'Soup', key: 'soup' }] });
+  const off = change(store, [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }] }]);
+  assert.ok(off.ok, off.ok ? '' : off.message);
+  const back = change(store, [
+    { from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: '밥' }] },
+  ]);
+  assert.equal(back.ok, false);
+  assert.equal(
+    back.ok ? '' : back.message,
+    '"밥" was removed from "Course" earlier. Tick Bring back 밥, and clear the line.',
+  );
+  assert.deepEqual(back.ok ? [] : back.pointers, [{ part: 'choices', change: 0, choiceKey: 'rice' }]);
+});
+
+test('a name on the list twice is refused at the second line, and a second line with its own key gets through', async (t) => {
+  const store = await box(t);
+  const twice = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Bread', key: 'bread' }, { label: 'soup' }] }],
+  });
+  assert.equal(twice.ok, false);
+  assert.equal(twice.ok ? '' : twice.message, '"soup" is on the list twice. Clear one of the two.');
+  assert.deepEqual(twice.ok ? [] : twice.pointers, [{ part: 'choices', change: 0, choice: 2 }]);
+
+  const own = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: 'Bread', key: 'bread' }, { label: 'Bread', key: 'bread_2' }] }],
+  });
+  assert.ok(own.ok, own.ok ? '' : own.message);
+});
+
+test('two choices with the same name, made on purpose, do not stop the type from being saved again', async (t) => {
+  const store = await box(t);
+  assert.ok(createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: 'Bread' }, { label: 'Bread', key: 'bread_2' }] }] }).ok);
+  const choices = [{ from: 'bread', label: 'Bread' }, { from: 'bread_2', label: 'Bread' }];
+  const again = changeType(store, 'meal', { version: 1, label: 'Dinner', fields: [{ ...kind, from: 'course', choices }] });
+  assert.ok(again.ok, again.ok ? '' : again.message);
+});
+
+test('an empty key box counts as no key, so a name typed twice is still refused', async (t) => {
+  const store = await box(t);
+  const twice = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: 'Rye', key: '' }, { label: 'Rye', key: '' }] }],
+  });
+  assert.equal(twice.ok, false);
+  assert.equal(twice.ok ? '' : twice.message, '"Rye" is on the list twice. Clear one of the two.');
+});
