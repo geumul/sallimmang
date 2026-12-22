@@ -436,6 +436,9 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(createType(store, { label: 'Note', fields: note }).ok);
     say('A list filtered by long text', await api('GET', '/types/note/entries?data.body=Boil'));
     say('A list filtered by a reference that is not an id', await api('GET', '/types/note/entries?data.about=Soup'));
+    say('A list from a value on, for a field that has no order', await api('GET', `${entries}?data.title.from=A`));
+    say('A list sorted by text', await api('GET', `${entries}?sort=data.title`));
+    say('A sort that is not one', await api('GET', `${entries}?sort=minutes`));
     say('A cursor from a list with other filters', await api('GET', `${entries}?cursor=5-0123456789ab`));
     removeMinutes(store);
     say('A list filtered by a removed field', await api('GET', `${entries}?data.minutes=3`));

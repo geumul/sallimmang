@@ -1,46 +1,75 @@
-// Asking the API for some of a type's entries: ?data.course=soup. Agreed in issue #72.
+// Asking the API for some of a type's entries, ?data.course=soup&data.day.from=2026-12-24, in an order, ?sort=data.day.
+// Agreed in issue #72.
 // A filter that was ignored would hand a script every entry there is without a word, so anything that can't be meant is
 // refused. What's refused today can be allowed later, not the other way round.
 
 import { createHash } from 'node:crypto';
-import type { FieldDef, TypeRecord } from './store.ts';
+import type { FieldDef, Filter, Sort, TypeRecord } from './store.ts';
 import { problemWith } from './validate.ts';
 
 const PREFIX = 'data.';
 
-export type Filter = { key: string; value: string | number | boolean };
-
-export type Filters = { ok: true; filters: Filter[] } | { ok: false; message: string };
+type Refused = { ok: false; message: string };
 
 export function isFilter(name: string): boolean {
   return name.startsWith(PREFIX);
 }
 
 // `query` is the whole query of the request; names that don't start with "data." are somebody else's.
-export function filtersOf(type: TypeRecord, query: Record<string, unknown>): Filters {
+export function filtersOf(type: TypeRecord, query: Record<string, unknown>): { ok: true; filters: Filter[] } | Refused {
   const filters: Filter[] = [];
   for (const [name, sent] of Object.entries(query)) {
     if (!isFilter(name)) continue;
-    const key = name.slice(PREFIX.length);
-    const field = type.fields.find((f) => f.key === key);
-    if (!field || field.hidden) return { ok: false, message: noField(type, key, field) };
+    // No key has a dot in it, so what's after one can only be ours.
+    const [, key, end] = /^(.*?)(?:\.(from|to))?$/s.exec(name.slice(PREFIX.length))!;
+    const found = fieldNamed(type, key!, `?${name}=`);
+    if (!found.ok) return found;
+    const { field } = found;
     // A name that's repeated comes in as a list. Taking one of the two would ignore the other.
     if (typeof sent !== 'string') return { ok: false, message: `?${name}= is there more than once. Send it once.` };
     if (sent.trim() === '') return { ok: false, message: `?${name}= is empty. Give it a value, or leave it out to get every entry.` };
+    if (end !== undefined && !ordered(field)) {
+      return { ok: false, message: `?${name}= can't be used: only a number or a date has a from and a to, and ${field.label} is neither.` };
+    }
     const read = valueOf(field, sent);
     if (!read.ok) return { ok: false, message: `?${name}= can't be used: ${read.message}` };
-    filters.push({ key, value: read.value });
+    filters.push({ key: field.key, is: end === 'from' || end === 'to' ? end : 'exactly', value: read.value });
   }
   return { ok: true, filters };
 }
 
-// Which filters a "next" belongs to. In any order and however a number was written, the same filters give the same mark.
-export function markOf(filters: readonly Filter[]): string {
-  const sorted = filters.map(({ key, value }) => [key, value] as const).sort(([a], [b]) => (a < b ? -1 : 1));
-  return createHash('sha256').update(JSON.stringify(sorted)).digest('hex').slice(0, 12);
+// ?sort=data.day, or -data.day for the other way round. Only numbers and dates: an order for text is one we could never
+// change once a script pages by it.
+export function sortOf(type: TypeRecord, sent: unknown): { ok: true; sort: Sort | undefined } | Refused {
+  if (sent === undefined) return { ok: true, sort: undefined };
+  const match = typeof sent === 'string' ? /^(-?)data\.(.+)$/s.exec(sent) : null;
+  if (!match) return { ok: false, message: '?sort= takes one field after "data.", like ?sort=data.day, or ?sort=-data.day for the other way round.' };
+  const found = fieldNamed(type, match[2]!, '?sort=');
+  if (!found.ok) return found;
+  if (!ordered(found.field)) {
+    return { ok: false, message: `?sort= can't be used: entries can be sorted by a number or a date, and ${found.field.label} is neither.` };
+  }
+  return { ok: true, sort: { key: found.field.key, descending: match[1] === '-' } };
 }
 
-type Read = { ok: true; value: Filter['value'] } | { ok: false; message: string };
+// The value a "next" carries, where the sorted page before ended. Empty is an entry with nothing in that field.
+export function sortValueOf(type: TypeRecord, sort: Sort, text: string): string | number | null | undefined {
+  if (text === '') return null;
+  const read = valueOf(type.fields.find((field) => field.key === sort.key)!, text);
+  return read.ok ? (read.value as string | number) : undefined;
+}
+
+// Which filters and sort a "next" belongs to. In any order and however a number was written, the same ones give the same mark.
+export function markOf(filters: readonly Filter[], sort: Sort | undefined): string {
+  const all = filters.map(({ key, is, value }) => JSON.stringify([key, is, value])).sort();
+  return createHash('sha256').update(JSON.stringify([all, sort?.key, sort?.descending])).digest('hex').slice(0, 12);
+}
+
+function ordered(field: FieldDef): boolean {
+  return field.kind === 'number' || field.kind === 'date';
+}
+
+type Read = { ok: true; value: Filter['value'] } | Refused;
 
 // The text in a URL as the kind of value the field stores.
 function valueOf(field: FieldDef, text: string): Read {
@@ -76,8 +105,13 @@ function checked(field: FieldDef, value: Filter['value']): Read {
   return message === undefined ? { ok: true, value } : { ok: false, message };
 }
 
-function noField(type: TypeRecord, key: string, removed: FieldDef | undefined): string {
-  if (removed) return `?data.${key}= can't be used: "${key}" was removed from this type. Leave it out, or bring the field back first.`;
-  const known = type.fields.filter((field) => !field.hidden).map((field) => field.key);
-  return `There is no field "${key}" for ?data.${key}=. Check the spelling. ${known.length > 0 ? `The fields are: ${known.join(', ')}.` : 'This type has no fields.'}`;
+function fieldNamed(type: TypeRecord, key: string, where: string): { ok: true; field: FieldDef } | Refused {
+  const field = type.fields.find((f) => f.key === key);
+  if (field && !field.hidden) return { ok: true, field };
+  if (field) {
+    return { ok: false, message: `${where} can't be used: "${key}" was removed from this type. Leave it out, or bring the field back first.` };
+  }
+  const known = type.fields.filter((f) => !f.hidden).map((f) => f.key);
+  const list = known.length > 0 ? `The fields are: ${known.join(', ')}.` : 'This type has no fields.';
+  return { ok: false, message: `There is no field "${key}" for ${where}. Check the spelling. ${list}` };
 }

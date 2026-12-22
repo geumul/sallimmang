@@ -1,4 +1,4 @@
-// Asking for some of a type's entries, ?data.course=soup. Issue #72.
+// Asking for some of a type's entries, ?data.course=soup, and in an order, ?sort=data.day. Issue #72.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -146,10 +146,76 @@ test('"next" goes on with the same filters, in any order, and is refused with ot
   const filtered = (await get('limit=2&data.course=soup')).body.next;
   const plain = (await get('limit=2')).body.next;
   assert.match(plain, /^\d+$/, 'with no filters it is the number it always was');
-  const other = /^This \?cursor= is from a list with other filters\. Send the same/;
+  const other = /^This \?cursor= is from a list with other filters or another sort\. Send the same/;
   assert.match(await refused(`cursor=${filtered}`), other);
   assert.match(await refused(`cursor=${filtered}&data.course=bread`), other);
   assert.match(await refused(`cursor=${filtered}&data.course=soup&data.minutes=5`), other);
   assert.match(await refused(`cursor=${plain}&data.course=soup`), other);
+  assert.match(await refused(`cursor=${filtered}&data.course=soup&sort=data.minutes`), other);
   assert.match(await refused(`cursor=${filtered}x&data.course=soup`), /has to be the "next" of the page before/);
+});
+
+test('from and to take a number or a date, both ends included, and leave out what is empty', async (t) => {
+  const { add, titles, refused } = await kitchen(t);
+  for (const n of [-1, 0, 2.5, 10, 9]) add({ title: `${n}`, minutes: n });
+  for (const d of ['2026-12-24', '2026-12-31', '2027-01-01']) add({ title: d, day: d });
+  assert.deepEqual(await titles({ 'data.minutes.from': '2.5' }), ['9', '10', '2.5'], 'as numbers, so 10 is more than 9 and 2.5');
+  assert.deepEqual(await titles({ 'data.minutes.to': '0' }), ['0', '-1']);
+  assert.deepEqual(await titles({ 'data.minutes.from': '0', 'data.minutes.to': '9' }), ['9', '2.5', '0']);
+  assert.deepEqual(await titles({ 'data.day.from': '2026-12-31' }), ['2027-01-01', '2026-12-31']);
+  assert.deepEqual(await titles({ 'data.day.from': '2026-12-25', 'data.day.to': '2026-12-31' }), ['2026-12-31']);
+  // The wrong way round is an empty list: "from today to the end of the season" gets there by itself once the season's over.
+  assert.deepEqual(await titles({ 'data.day.from': '2027-01-01', 'data.day.to': '2026-12-24' }), []);
+
+  assert.match(await refused({ 'data.day.from': 'today' }), /^\?data\.day\.from= can't be used: Day has to be a real date/);
+  assert.match(await refused({ 'data.day.from': '' }), /\?data\.day\.from= is empty/);
+  assert.match(await refused({ 'data.title.from': 'A' }), /only a number or a date has a from and a to, and Title is neither/);
+  assert.match(await refused({ 'data.day.form': '2026-12-24' }), /There is no field "day\.form"/);
+});
+
+// What's on from today, soonest first, out of a type with past events in it. The done line of #72.
+test('sorted by a field, page by page: soonest first, the same day newest created first, and nothing in it last', async (t) => {
+  const { add, get, titles, refused } = await kitchen(t);
+  const days = ['2027-03-01', '2020-01-01', '2026-12-24', undefined, '2026-12-24', '2026-12-31', undefined, '2026-12-24'];
+  days.forEach((day, i) => add({ title: `${i} ${day}`, ...(day === undefined ? {} : { day }) }));
+  assert.deepEqual(await titles('data.day.from=2026-12-22&sort=data.day&limit=3'), ['7 2026-12-24', '4 2026-12-24', '2 2026-12-24']);
+
+  const up = ['1 2020-01-01', '7 2026-12-24', '4 2026-12-24', '2 2026-12-24', '5 2026-12-31', '0 2027-03-01', '6 undefined', '3 undefined'];
+  const down = ['0 2027-03-01', '5 2026-12-31', '7 2026-12-24', '4 2026-12-24', '2 2026-12-24', '1 2020-01-01', '6 undefined', '3 undefined'];
+  for (const [sort, wanted] of [['data.day', up], ['-data.day', down]] as const) {
+    for (const limit of [1, 2, 3, 8]) {
+      const seen: string[] = [];
+      let next: string | null = null;
+      do {
+        const page: { body: { entries: { data: { title: string } }[]; next: string | null } } = await get(`sort=${sort}&limit=${limit}${next === null ? '' : `&cursor=${next}`}`);
+        seen.push(...page.body.entries.map((entry) => entry.data.title));
+        next = page.body.next;
+      } while (next !== null && seen.length < 20);
+      assert.deepEqual(seen, wanted, `${sort}, ${limit} at a time`);
+    }
+  }
+
+  const { next } = (await get('sort=data.day&limit=1')).body;
+  for (const query of ['', '&sort=-data.day', '&sort=data.minutes', '&sort=data.day&data.course=soup']) assert.match(await refused(`cursor=${next}${query}`), /or another sort/, query);
+  for (const cursor of [next.replace('2020-01-01', '2020-02-31'), next.replace('-2020-01-01', '')]) assert.match(await refused(`cursor=${cursor}&sort=data.day`), /has to be the "next"/, cursor);
+});
+
+test('the page after goes on from where the one before ended, even when that entry is gone or has moved', async (t) => {
+  const { store, add, get } = await kitchen(t);
+  const [, two, three] = [1, 2, 3, 4].map((n) => add({ title: `${n}`, minutes: n }));
+  const { next } = (await get('sort=data.minutes&limit=2')).body;
+  store.deleteEntry('recipe', two!.id, 1);
+  const rest = async () => (await get(`sort=data.minutes&cursor=${next}`)).body.entries.map((entry: { data: { title: string } }) => entry.data.title);
+  assert.deepEqual(await rest(), ['3', '4']);
+  // Moved to before the page that was already read: skipped. The README says not to sort when you want everything.
+  store.updateEntry('recipe', three!.id, 1, { title: '3', minutes: 0 });
+  assert.deepEqual(await rest(), ['4']);
+});
+
+test('a sort that cannot be meant is refused', async (t) => {
+  const { refused } = await kitchen(t);
+  for (const sort of ['', 'day', 'title', 'data.', 'data.day,data.title', '+data.day', 'desc']) assert.match(await refused({ sort }), /^(\?sort= takes one field after "data\."|There is no field)/, sort);
+  assert.match(await refused('sort=data.day&sort=data.minutes'), /takes one field/);
+  assert.match(await refused({ sort: 'data.title' }), /can be sorted by a number or a date, and Title is neither/);
+  assert.match(await refused({ sort: '-data.dya' }), /There is no field "dya" for \?sort=/);
 });
