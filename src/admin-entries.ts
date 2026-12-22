@@ -10,7 +10,7 @@
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import type { PointingGroup } from './entries.ts';
-import { entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
+import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { personTime } from './person-time.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
@@ -133,7 +133,7 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
     const label = field.hidden ? `${field.label} (removed field)` : field.label;
     if (field.kind !== 'reference') {
       const text = shownAs(field, stored);
-      return [[label, text.length > 80 ? `${text.slice(0, 80)}…` : text]];
+      return [[label, cut(text, 80)]];
     }
     const target = store.getEntry(field.target!, stored);
     return target ? [[label, entryName(store, store.getType(field.target!)!, target, 'every')]] : [];
@@ -161,15 +161,16 @@ export function rowDetails(store: Store, type: TypeRecord, entries: readonly Ent
     return name;
   };
   return entries.map((entry, i) => {
-    const said = [names[i]![0], more[i]];
+    // A name of two references, "Ana – Blue", says each of them too.
+    const said = [names[i]![0], more[i]].flatMap((name) => (name === undefined ? [] : [name, ...name.split(' – ')]));
     const details: [string, string][] = [];
     for (const field of fields) {
       if (details.length === ROW_FIELDS) break;
       const stored = textIn(entry.data, field.key).trim();
       const text = stored === '' ? '' : field.kind === 'reference' ? nameOf(stored) : shownAs(field, stored);
       // A name is cut at 80 characters, so the same is compared with it.
-      if (text === '' || said.includes(text.length > 80 ? `${text.slice(0, 80)}…` : text)) continue;
-      details.push([field.label, text.length > 60 ? `${text.slice(0, 60)}…` : text]);
+      if (text === '' || said.includes(cut(text, 80))) continue;
+      details.push([field.label, cut(text, 60)]);
     }
     return details;
   });

@@ -6,8 +6,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEntry, deleteEntry, pointingSentence, updateEntry } from '../src/entries.ts';
-import { pickerOptions } from '../src/admin-entries.ts';
-import { entryName, listNames, namesOf } from '../src/entry-name.ts';
+import { pickerOptions, rowDetails } from '../src/admin-entries.ts';
+import { cut, entryName, listNames, namesOf } from '../src/entry-name.ts';
 import { openStore, type Entry, type Store } from '../src/store.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 
@@ -43,6 +43,22 @@ test('a booking is called by who and which room, and follows a rename', (t) => {
   assert.equal(called(booking), 'Ana – Blue');
   assert.ok(updateEntry(store, 'guest', ana.id, 1, { name: 'Anna' }).ok);
   assert.equal(called(booking), 'Anna – Blue');
+});
+
+test('a booking called by two references has neither said again under it', (t) => {
+  const { store, type, add } = hotel(t);
+  type('Booking', [ref('Guest', 'guest'), ref('Room', 'room'), field('Paid', 'yes_no'), field('Nights', 'number')]);
+  const guest = add('guest', { name: 'Ana' }).id;
+  const booking = add('booking', { guest, room: add('room', { colour: 'Blue' }).id, paid: true, nights: 2 });
+  const said = rowDetails(store, store.getType('booking')!, [booking])[0];
+  assert.deepEqual(said, [['Paid', 'Yes'], ['Nights', '2']]);
+});
+
+test('cutting a long name or value never leaves half an emoji', () => {
+  assert.equal(cut('abc', 3), 'abc');
+  assert.equal(cut('abcd', 3), 'abc…');
+  assert.equal(cut('ab🐟d', 3), 'ab…');
+  assert.equal(cut('a🐟cd', 3), 'a🐟…');
 });
 
 test('the refusal to delete what a booking points at tells the bookings apart, dates and all', (t) => {
