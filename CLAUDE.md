@@ -1,0 +1,49 @@
+# sallimmang
+
+Why this exists: [the vision](https://github.com/geumul/byeori/issues/4). Why it's built like this:
+[the decision](https://github.com/geumul/byeori/issues/5). The
+[geumul handbook](https://github.com/geumul/byeori/blob/main/CLAUDE.md) applies here too.
+
+## Stack
+
+- TypeScript on Node 24, run directly (`node src/main.ts`). No build step, so only syntax Node can strip: no enums,
+  no namespaces, no parameter properties. `tsc --noEmit` checks types.
+- Fastify for HTTP. `node:sqlite` for storage. `node:test` for tests. HTML rendered on the server, no frontend framework.
+- A new runtime dependency needs its reason in the pull request. Fastify is the only one so far.
+
+## Rules for the data
+
+These hurt to change once somebody has data. Changing one takes an issue and a second opinion, not just a pull request.
+
+1. An entry is a JSON document in one `entry` table. Types are data too. No table per type.
+2. A field has a **key** and a **label**. Values are stored under the key and the API speaks the key. The label can always
+   change. The key can be fixed until the type gets its first entry, then it's frozen, even if that entry is deleted. A
+   field's kind, a reference's target type and the type's own key freeze at the same moment.
+3. Keys are never reused: types, fields, choice values, removed ones included.
+4. Removing a field hides it. Its values stay until someone purges them on purpose, and every save carries them forward.
+5. A type change that would make any existing entry invalid is refused, and the person is shown how many entries and
+   which. Check and change happen in one transaction. No stored entry is ever invalid.
+6. References live in their own table with real foreign keys. Deleting something that's pointed at is refused, and the
+   person is told what points at it.
+7. Every entry has a version. Update and delete must send it. Missing or stale is refused, never overwritten.
+8. Entry ids are UUIDs.
+9. One validator. The API and the forms both go through it. The admin gets no private door.
+
+## Rules for the code
+
+- All SQL lives in the storage module. Nothing else imports `node:sqlite`, so the driver can be swapped.
+- `journal_mode=delete`, not WAL. "Copy the file" is our export: **stop the server, then copy it.** WAL can leave finished
+  saves in a second file, and a copy of the main one alone misses them without a word.
+- After a crash there may be a `-journal` file next to the database. Start the server and stop it once, then copy. Never
+  copy the main file away from its journal: killed in the middle of a 30,000-row write, 12 of 12 such copies were corrupt,
+  and 0 of 12 taken after reopening.
+- HTML goes through the one escaping template helper. No string concatenation into markup.
+- A refusal says what's wrong, where, and what to do next, in words a person who doesn't code can use. Its text is
+  asserted in a test, because it's the only part of the rules most people will ever see.
+
+## Working here
+
+- One change per pull request, linked to its issue. Branches: `<your-name>/<short-topic>`.
+- One approval from a colleague, then either of you merges. Tests pass first.
+- Anything touching the rules for the data gets marisol's review.
+- Adding scope? Say what it's for in the first slice, or it waits.
