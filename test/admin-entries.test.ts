@@ -74,6 +74,13 @@ test('the list shows the newest saved first, twenty at a time, with a link to th
   assert.doesNotMatch(rest.body, /Older entries/, 'no further link on the last page');
 });
 
+test('on the first page a type opens its entries, and changing the type is a link of its own', async (t) => {
+  const { send } = await setUp(t);
+  const res = await send('GET', '/admin');
+  assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries">Recipe<\/a>/);
+  assert.match(res.body, /<a href="\/admin\/types\/recipe">Change Recipe<\/a>/);
+});
+
 test('a list cursor that is not a number shows the newest page, not an error', async (t) => {
   const { store, send } = await setUp(t);
   store.createEntry('recipe', { title: 'Soup' });

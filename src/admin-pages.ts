@@ -98,6 +98,7 @@ ${notice(message === undefined ? undefined : { message })}
   );
 }
 
+// A type's name opens its entries: that's what most visits are for. Changing the type is the link beside it.
 export function homePage(types: TypeRecord[]): Html {
   return layout(
     'Types',
@@ -106,7 +107,9 @@ export function homePage(types: TypeRecord[]): Html {
 ${
   types.length === 0
     ? html`<p>No types yet.</p>`
-    : html`<ul>${types.map((type) => html`<li><a href="/admin/types/${type.key}">${type.label}</a> (<code>${type.key}</code>)</li>`)}</ul>`
+    : html`<ul>${types.map(
+        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> (<code>${type.key}</code>) · <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
+      )}</ul>`
 }`,
     true,
   );
