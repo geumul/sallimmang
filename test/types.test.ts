@@ -180,7 +180,7 @@ test('a kind can change before the first entry, and is refused after', () => {
     changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, steps, { ...cook, kind: 'number' }] }),
   );
   assert.match(result.message, /"Cook time" is a text field, and its kind is frozen/);
-  assert.match(result.message, /Add a new number field for this, and hide "Cook time"/);
+  assert.match(result.message, /Add a new number field for this, and remove "Cook time"/);
 });
 
 test('making a field required is allowed when every entry already has a value', () => {

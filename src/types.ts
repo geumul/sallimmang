@@ -182,7 +182,7 @@ function planFields(existing: readonly FieldDef[], hasEntries: boolean, changes:
     if (before !== undefined && change.kind !== before.kind && hasEntries) {
       return refuse(
         `"${before.label}" is a ${kindName(before.kind)} field, and its kind is frozen, because the type already has entries. ` +
-          `Add a new ${kindName(change.kind)} field for this, and hide "${before.label}".`,
+          `Add a new ${kindName(change.kind)} field for this, and remove "${before.label}".`,
       );
     }
 

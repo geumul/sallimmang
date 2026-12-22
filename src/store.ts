@@ -389,7 +389,7 @@ export function openStore(path: string): Store {
     // Waits out a reader (a backup script, a SQLite viewer) instead of failing with "database is locked".
     db = new DatabaseSync(path, { timeout: 2000 });
   } catch (error) {
-    throw new StoreError(`could not open ${path}: ${messageOf(error)}`);
+    throw cannotOpen(path, error);
   }
   try {
     db.exec('PRAGMA foreign_keys = ON');
@@ -429,7 +429,31 @@ export function openStore(path: string): Store {
   } catch (error) {
     db.close();
     if (error instanceof StoreError) throw error;
-    throw new StoreError(`could not open ${path}: ${messageOf(error)}`);
+    throw cannotOpen(path, error);
+  }
+}
+
+// SQLite's own words, then what the person starting the server can do about it.
+function cannotOpen(path: string, error: unknown): StoreError {
+  return new StoreError(`could not open ${path}: ${messageOf(error)}. ${nextStep(error)}`);
+}
+
+function nextStep(error: unknown): string {
+  // The low byte is SQLite's primary result code; the rest only narrows it down.
+  const code = ((error as { errcode?: number }).errcode ?? 0) & 0xff;
+  switch (code) {
+    case 5: // busy
+      return 'Another program is using the file. Close it (another sallimmang, or a database viewer) and start again.';
+    case 11: // corrupt
+    case 26: // not a database
+      return (
+        'If your data is in this file, it is damaged: put a copy you saved earlier in its place. ' +
+        'If not, point SALLIMMANG_DB at a different file.'
+      );
+    case 14: // cannot open
+      return 'Check that the folder exists and that you can read and write in it, or point SALLIMMANG_DB at a different file.';
+    default:
+      return 'Check that SALLIMMANG_DB names the file you meant, then start again.';
   }
 }
 

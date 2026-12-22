@@ -359,6 +359,14 @@ async function collect(t: TestContext): Promise<string> {
     say('The database file is something else', start({ SALLIMMANG_DB: join(dir, 'notes.txt') }));
     say('The database belongs to another program', start({ SALLIMMANG_DB: database('other.sqlite', 'CREATE TABLE a (b)') }));
     say('The same, from a program that numbers its files', start({ SALLIMMANG_DB: database('numbered.sqlite', 'PRAGMA user_version = 3') }));
+    openStore(join(dir, 'whole.sqlite')).close();
+    writeFileSync(join(dir, 'cut.sqlite'), readFileSync(join(dir, 'whole.sqlite')).subarray(0, 4096));
+    say('The database file is cut short', start({ SALLIMMANG_DB: join(dir, 'cut.sqlite') }));
+    // Takes a couple of seconds: the server waits for the other program to let go before it gives up.
+    const holder = new DatabaseSync(join(dir, 'whole.sqlite'));
+    holder.exec('BEGIN EXCLUSIVE');
+    say('Another program is holding the database', start({ SALLIMMANG_DB: join(dir, 'whole.sqlite') }));
+    holder.close();
     say(
       'The database is from a newer sallimmang',
       start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 9') }),
