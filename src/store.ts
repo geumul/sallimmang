@@ -372,7 +372,13 @@ export class Store {
   // capped at 200. A limit or cursor that is not a whole number is refused, not guessed at.
   listEntries(
     type: string,
-    options: { limit?: number; before?: number; order?: 'saved' | 'created' } = {},
+    options: {
+      limit?: number;
+      before?: number;
+      order?: 'saved' | 'created';
+      // Only entries that have exactly these values, all of them.
+      where?: readonly { key: string; value: string | number | boolean }[];
+    } = {},
   ): EntryPage {
     const requested = options.limit ?? 50;
     if (!Number.isInteger(requested)) throw new StoreError('limit must be a whole number');
@@ -382,11 +388,20 @@ export class Store {
     const byCreated = options.order === 'created';
     const column = byCreated ? 'created_seq' : 'seq';
     const limit = Math.min(Math.max(1, requested), 200);
+    // Compared as JSON text (`->`, not `->>`), so a true isn't a 1 and every kind goes the same way. A key is a-z, 0-9
+    // and _, so it can't end the path early.
+    const where = options.where ?? [];
     const rows = this.#db
       .prepare(
-        `SELECT * FROM entry WHERE type = ? AND (? IS NULL OR ${column} < ?) ORDER BY ${column} DESC LIMIT ?`,
+        `SELECT * FROM entry WHERE type = ? AND (? IS NULL OR ${column} < ?)${' AND data -> ? = ?'.repeat(where.length)} ORDER BY ${column} DESC LIMIT ?`,
       )
-      .all(type, options.before ?? null, options.before ?? null, limit + 1) as EntryRow[];
+      .all(
+        type,
+        options.before ?? null,
+        options.before ?? null,
+        ...where.flatMap(({ key, value }) => [`$."${key}"`, JSON.stringify(value)]),
+        limit + 1,
+      ) as EntryRow[];
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {

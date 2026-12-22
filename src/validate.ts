@@ -68,7 +68,8 @@ function isBlank(value: unknown): boolean {
   return typeof value === 'string' && value.trim() === '';
 }
 
-function problemWith(field: FieldDef, value: unknown, lookup: Lookup | undefined): string | undefined {
+// What's wrong with one value, or undefined. Also what a filter in the API's address goes through (filter.ts).
+export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | undefined): string | undefined {
   if (value === null || isBlank(value)) {
     return field.required ? `${field.label} is required. Fill it in.` : undefined;
   }

@@ -532,7 +532,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A list with a parameter it does not take**
 
-> There is no "?page=". A list takes ?limit= and ?cursor=.
+> There is no "?page=". A list takes ?limit=, ?cursor= and a field after "data.", like ?data.title=Soup.
 
 **A limit out of range**
 
@@ -541,6 +541,42 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **A cursor that is not one**
 
 > ?cursor= has to be the "next" of the page before, as it came. Leave it out to start over.
+
+**A list filtered by a field that is not there**
+
+> There is no field "tittle" for ?data.tittle=. Check the spelling. The fields are: title, minutes.
+
+**A list filtered by a value that can't be right**
+
+> ?data.minutes= can't be used: Minutes has to be a number, like 12 or 2.5.
+
+**A list filtered by nothing**
+
+> ?data.title= is empty. Give it a value, or leave it out to get every entry.
+
+**A list filtered by the same field twice**
+
+> ?data.title= is there more than once. Send it once.
+
+**A list filtered by a choice that never was**
+
+> ?data.course= can't be used: Course has to be one of the choices: "soup" (Soup). "Soup" isn't one of them.
+
+**A list filtered by long text**
+
+> ?data.body= can't be used: Body is long text, and entries can't be looked up by that.
+
+**A list filtered by a reference that is not an id**
+
+> ?data.about= can't be used: About has to be the id of an entry, as the API gives it, not "Soup".
+
+**A cursor from a list with other filters**
+
+> This ?cursor= is from a list with other filters. Send the same ?data.…= as for the page before, or leave the cursor out to start over.
+
+**A list filtered by a removed field**
+
+> ?data.minutes= can't be used: "minutes" was removed from this type. Leave it out, or bring the field back first.
 
 **Sending a removed field**
 

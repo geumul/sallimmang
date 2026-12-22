@@ -5,6 +5,7 @@
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { createEntry, deleteEntry, pointingSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import type { Entry, Store, TypeRecord } from './store.ts';
+import { filtersOf, isFilter, markOf } from './filter.ts';
 import { findToken } from './tokens.ts';
 import type { FieldError } from './validate.ts';
 
@@ -106,10 +107,20 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   app.get<{ Params: TypeParams }>('/types/:type/entries', async (request) => {
     const { limit, cursor } = pageOf(request);
     const type = typeNamed(store, request.params.type);
-    const page = store.listEntries(type.key, { order: 'created', limit, before: cursor });
+    const asked = filtersOf(type, request.query as Record<string, unknown>);
+    if (!asked.ok) throw new ApiError(400, asked.message);
+    // A "next" remembers its filters. Dropping one on page 2 would hand back everything older, without a word.
+    const mark = asked.filters.length === 0 ? undefined : markOf(asked.filters);
+    if (cursor && cursor.mark !== mark) {
+      throw new ApiError(
+        400,
+        'This ?cursor= is from a list with other filters. Send the same ?data.…= as for the page before, or leave the cursor out to start over.',
+      );
+    }
+    const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: asked.filters });
     return {
       entries: page.entries.map((entry) => present(type, entry)),
-      next: page.next === null ? null : String(page.next),
+      next: page.next === null ? null : mark === undefined ? String(page.next) : `${page.next}-${mark}`,
     };
   });
 
@@ -229,12 +240,21 @@ function wholeNumber(value: unknown): number | undefined {
   return Number.isSafeInteger(number) ? number : undefined;
 }
 
+// Where the page before ended, and with filters the mark of the ones it had.
+type Cursor = { before: number; mark: string | undefined };
+
+function cursorOf(value: unknown): Cursor | undefined {
+  const match = typeof value === 'string' ? /^(\d+)(?:-([0-9a-f]{12}))?$/.exec(value) : null;
+  const before = wholeNumber(match?.[1]);
+  return before === undefined ? undefined : { before, mark: match![2] };
+}
+
 // A misspelled ?cursor= that was ignored would hand a script page 1 for ever, so unknown names are refused.
-function pageOf(request: FastifyRequest): { limit: number; cursor: number | undefined } {
+function pageOf(request: FastifyRequest): { limit: number; cursor: Cursor | undefined } {
   const query = request.query as Record<string, unknown>;
-  const unknown = Object.keys(query).find((key) => key !== 'limit' && key !== 'cursor');
+  const unknown = Object.keys(query).find((key) => key !== 'limit' && key !== 'cursor' && !isFilter(key));
   if (unknown !== undefined) {
-    throw new ApiError(400, `There is no "?${unknown}=". A list takes ?limit= and ?cursor=.`);
+    throw new ApiError(400, `There is no "?${unknown}=". A list takes ?limit=, ?cursor= and a field after "data.", like ?data.title=Soup.`);
   }
 
   const limit = query.limit === undefined ? PAGE_SIZE : wholeNumber(query.limit);
@@ -242,7 +262,7 @@ function pageOf(request: FastifyRequest): { limit: number; cursor: number | unde
     throw new ApiError(400, `?limit= has to be a whole number from 1 to ${PAGE_SIZE_MAX}.`);
   }
 
-  const cursor = query.cursor === undefined ? undefined : wholeNumber(query.cursor);
+  const cursor = query.cursor === undefined ? undefined : cursorOf(query.cursor);
   if (query.cursor !== undefined && cursor === undefined) {
     throw new ApiError(400, "?cursor= has to be the \"next\" of the page before, as it came. Leave it out to start over.");
   }

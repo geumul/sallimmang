@@ -424,7 +424,21 @@ async function collect(t: TestContext): Promise<string> {
     say('A list with a parameter it does not take', await api('GET', `${entries}?page=2`));
     say('A limit out of range', await api('GET', `${entries}?limit=500`));
     say('A cursor that is not one', await api('GET', `${entries}?cursor=abc`));
+    say('A list filtered by a field that is not there', await api('GET', `${entries}?data.tittle=Soup`));
+    say('A list filtered by a value that can\'t be right', await api('GET', `${entries}?data.minutes=soon`));
+    say('A list filtered by nothing', await api('GET', `${entries}?data.title=`));
+    say('A list filtered by the same field twice', await api('GET', `${entries}?data.title=Soup&data.title=Stew`));
+    say('A list filtered by a choice that never was', await api('GET', '/types/meal/entries?data.course=Soup'));
+    const note: FieldChange[] = [
+      { label: 'Body', kind: 'long_text', required: false },
+      { label: 'About', kind: 'reference', required: false, target: 'recipe' },
+    ];
+    assert.ok(createType(store, { label: 'Note', fields: note }).ok);
+    say('A list filtered by long text', await api('GET', '/types/note/entries?data.body=Boil'));
+    say('A list filtered by a reference that is not an id', await api('GET', '/types/note/entries?data.about=Soup'));
+    say('A cursor from a list with other filters', await api('GET', `${entries}?cursor=5-0123456789ab`));
     removeMinutes(store);
+    say('A list filtered by a removed field', await api('GET', `${entries}?data.minutes=3`));
     say('Sending a removed field', await api('PATCH', one, { body: { version: 1, data: { minutes: 3 } } }));
     close();
     say('Something broke on the server', await api('GET', '/types'));
