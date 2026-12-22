@@ -109,8 +109,8 @@ Set these the same way as the password, before you start it.
 | `SALLIMMANG_HOST` | `127.0.0.1` | Who can reach it. As it is, only this machine. `0.0.0.0` is every machine that can reach yours. |
 | `SALLIMMANG_DB` | `sallimmang.sqlite` in this folder | The file with everything in it. |
 
-**On a server,** put a proxy that does https in front, like Caddy or nginx, and have it send everything on to
-`http://127.0.0.1:3000`. There's nothing to set here for that. It needs a name of its own, like
+**On a server,** put a proxy that does https in front, like nginx (the one we've tried) or Caddy, and have it send
+everything on to `http://127.0.0.1:3000`. There's nothing to set here for that. It needs a name of its own, like
 `https://recipes.example.com`: under a path, like `https://example.com/recipes`, it doesn't work.
 
 ## The same type on another sallimmang
