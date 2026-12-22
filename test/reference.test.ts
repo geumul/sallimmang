@@ -168,7 +168,7 @@ test('a script gives a recipe a cook, reads it, and can not delete that person',
 
   const refused = await call('DELETE', `/types/person/entries/${ana.id}?version=1`);
   assert.equal(refused.status, 409);
-  assert.equal(refused.body.error.message, 'Not deleted: "Ana" is the Cook of 2 entries: Soup, Bread. Change those first, then delete.');
+  assert.equal(refused.body.error.message, 'Not deleted: 2 entries point at "Ana" through "Cook": Soup, Bread. Change those first, then delete.');
   assert.ok(store.getEntry('person', ana.id));
   // A stale delete says stale, whatever points at the entry.
   assert.match((await call('DELETE', `/types/person/entries/${ana.id}?version=9`)).body.error.message, /changed since you read it/);
@@ -194,7 +194,7 @@ test('a long list of what points at an entry names 50 and counts the rest', asyn
   assert.deepEqual([group!.count, group!.entries.length, group!.more], [53, 50, 3]);
 });
 
-test('the delete page names and links what is in the way, and offers the purge for a removed field', async (t) => {
+test('the delete page names and links what is in the way, and offers to remove the values of a removed field', async (t) => {
   const { store, app } = await box(t);
   kitchen(store);
   const ana = add(store, 'person', { name: 'Ana' });
@@ -220,8 +220,9 @@ test('the delete page names and links what is in the way, and offers the purge f
 
   assert.ok(change(store, 'recipe', [{ from: 'title', label: 'Title', kind: 'text', required: false }]).ok);
   const removed = await remove();
-  assert.match(removed.page, /1 entry points at this one through &quot;Cook&quot;, a removed field: /);
-  assert.ok(removed.page.includes('<a href="/admin/types/recipe/fields/cook/purge">Purge it</a>'), removed.page);
+  assert.match(removed.page, /1 entry points at &quot;Ana&quot; through &quot;Cook&quot;, a removed field: /);
+  assert.match(removed.page, /Remove the values of &quot;Cook&quot;, then delete\./);
+  assert.ok(removed.page.includes('<a href="/admin/types/recipe/fields/cook/purge">Remove its values</a>'), removed.page);
 
   assert.ok(purgeField(store, 'recipe', 'cook', store.getType('recipe')!.version).ok);
   assert.equal((await remove()).status, 303);

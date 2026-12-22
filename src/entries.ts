@@ -22,7 +22,7 @@ export type PointingGroup = {
   after: string;
   type: string;
   field: string;
-  // The field was removed from its type, so the way out is to purge it, not to change the entries.
+  // The field was removed from its type, so the way out is to remove its values.
   removed: boolean;
   count: number;
   // The first of them, by name.
@@ -102,13 +102,14 @@ function pointingAt(store: Store, target: Entry): PointingGroup[] {
     const count = ids.length;
     const more = count - entries.length;
     const many = count === 1 ? '1 entry' : `${count} entries`;
-    const [before, after] = field.hidden
-      ? [
-          `Not deleted: ${many} ${count === 1 ? 'points' : 'point'} at this one through "${field.label}", a removed field: `,
-          `. Purge "${field.label}" to clear ${count === 1 ? 'it' : 'them'}, then delete. ` +
-            `That takes "${field.label}" out of every ${type.label} entry, not only ${count === 1 ? 'this one' : 'these'}, and can't be undone.`,
-        ]
-      : [`Not deleted: "${name}" is the ${field.label} of ${many}: `, `. Change ${count === 1 ? 'that' : 'those'} first, then delete.`];
+    const before =
+      `Not deleted: ${many} ${count === 1 ? 'points' : 'point'} at "${name}" through "${field.label}"` +
+      `${field.hidden ? ', a removed field' : ''}: `;
+    // Nobody can change a removed field on the entry form, so its way out is to remove the values.
+    const after = field.hidden
+      ? `. Remove the values of "${field.label}", then delete. ` +
+        `That takes "${field.label}" out of every ${type.label} entry, not only ${count === 1 ? 'this one' : 'these'}, and can't be undone.`
+      : `. Change ${count === 1 ? 'that' : 'those'} first, then delete.`;
     return { before, more, after, type: typeKey, field: fieldKey, removed: field.hidden, count, entries };
   });
 }

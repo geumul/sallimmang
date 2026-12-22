@@ -258,14 +258,14 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   }</p>`;
 }
 
-// Why an entry can't be deleted: every entry in the way, by name and linked. For a removed field, the way to purge it.
+// Why an entry can't be deleted: every entry in the way, by name and linked. For a removed field, a link to remove its values.
 function pointedBox(groups: readonly PointingGroup[]): Html {
   return html`<div role="alert" tabindex="-1" autofocus>
 ${groups.map(
   (group) => html`<p>${group.before}${group.entries.map(
     (entry, i) => html`${i > 0 ? ', ' : ''}<a href="/admin/types/${group.type}/entries/${entry.id}">${entry.name}</a>`,
   )}${group.more > 0 ? `, and ${group.more} more` : ''}${group.after}</p>
-${group.removed ? html`<p><a href="/admin/types/${group.type}/fields/${group.field}/purge">Purge it</a></p>` : ''}`,
+${group.removed ? html`<p><a href="/admin/types/${group.type}/fields/${group.field}/purge">Remove its values</a></p>` : ''}`,
 )}
 </div>`;
 }
