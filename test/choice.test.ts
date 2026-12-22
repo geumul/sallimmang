@@ -321,6 +321,14 @@ test('a name on the list twice is refused at the second line, and a second line 
   assert.ok(own.ok, own.ok ? '' : own.message);
 });
 
+test('two choices with the same name, made on purpose, do not stop the type from being saved again', async (t) => {
+  const store = await box(t);
+  assert.ok(createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: 'Bread' }, { label: 'Bread', key: 'bread_2' }] }] }).ok);
+  const choices = [{ from: 'bread', label: 'Bread' }, { from: 'bread_2', label: 'Bread' }];
+  const again = changeType(store, 'meal', { version: 1, label: 'Dinner', fields: [{ ...kind, from: 'course', choices }] });
+  assert.ok(again.ok, again.ok ? '' : again.message);
+});
+
 test('an empty key box counts as no key, so a name typed twice is still refused', async (t) => {
   const store = await box(t);
   const twice = createType(store, {
