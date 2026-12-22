@@ -257,6 +257,18 @@ async function collect(t: TestContext): Promise<string> {
     say('Bringing a removed field back as required', await admin('POST', '/admin/types/recipe', { form }));
   }
 
+  section("Admin: removing a removed field's values");
+  {
+    const { admin, store } = await world(t);
+    withRecipe(store);
+    const press = (version: number) =>
+      admin('POST', '/admin/types/recipe/fields/minutes/purge', { form: { version: String(version) } });
+    say('A field that was never removed (only a hand-made request can do this)', await press(store.getType('recipe')!.version));
+    addRecipe(store, { title: 'Soup', minutes: 20 });
+    removeMinutes(store);
+    say('The type changed since the page asking was opened', await press(1));
+  }
+
   section('Admin: loading types from a file');
   {
     const { store, admin } = await world(t);

@@ -19,6 +19,7 @@ import {
   refusedOriginPage,
   tokensPage,
   tooBigPage,
+  purgePage,
   NOTICE_ENTRIES,
   typeFormPage,
   type FieldRow,
@@ -43,7 +44,7 @@ import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
-import { changeType, createType, type FieldChange, type Pointer, type RuleResult } from './types.ts';
+import { changeType, createType, purgeField, type FieldChange, type Pointer, type RuleResult } from './types.ts';
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
@@ -203,10 +204,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return showOutcome(reply, result, draft);
   });
 
-  app.get<{ Params: { key: string }; Querystring: { saved?: string } }>('/types/:key', async (request, reply) => {
+  app.get<{ Params: { key: string }; Querystring: { saved?: string; purged?: string } }>('/types/:key', async (request, reply) => {
     const current = store.getType(request.params.key);
     if (!current) return sendHtml(reply, 404, notFoundPage());
-    return sendHtml(reply, 200, typeFormPage(draftOf(current), undefined, request.query.saved === '1'));
+    const notes = { saved: request.query.saved === '1', purged: request.query.purged === '1' };
+    return sendHtml(reply, 200, typeFormPage(withFilled(draftOf(current)), undefined, notes));
   });
 
   app.post<{ Params: { key: string } }>('/types/:key', async (request, reply) => {
@@ -235,8 +237,40 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       fields: boxesOf(draft, result.pointers),
       ...namedEntries(store, draft.current, result.entries),
     };
-    return sendHtml(reply, 422, typeFormPage(draft, failure));
+    return sendHtml(reply, 422, typeFormPage(withFilled(draft), failure));
   }
+
+  // Which removed fields still have values, so the form can offer to remove them.
+  function withFilled(draft: TypeDraft): TypeDraft {
+    const type = draft.current;
+    if (!type) return draft;
+    const filled = type.fields.filter((field) => field.hidden && store.countValues(type.key, field.key) > 0);
+    return { ...draft, filled: new Set(filled.map((field) => field.key)) };
+  }
+
+  // Removing the values of a removed field. It asks first, like deleting an entry.
+
+  app.get<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/purge', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    const field = type?.fields.find((f) => f.key === request.params.field);
+    if (!type || !field) return sendHtml(reply, 404, notFoundPage());
+    const count = field.hidden ? store.countValues(type.key, field.key) : 0;
+    if (count === 0) return reply.redirect(`/admin/types/${type.key}`, 303);
+    return sendHtml(reply, 200, purgePage(type, field, count));
+  });
+
+  app.post<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/purge', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    const field = type?.fields.find((f) => f.key === request.params.field);
+    if (!type || !field) return sendHtml(reply, 404, notFoundPage());
+    // Nothing left to remove: the button was pressed twice, and the first press did it.
+    if (field.hidden && store.countValues(type.key, field.key) === 0) {
+      return reply.redirect(`/admin/types/${type.key}`, 303);
+    }
+    const result = purgeField(store, type.key, field.key, versionSent(formOf(request)));
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}?purged=1`, 303);
+    return sendHtml(reply, 422, purgePage(type, field, 0, result.message));
+  });
 
   // Types as a file, to take to another sallimmang. See type-file.ts.
 
@@ -521,6 +555,7 @@ export function draftOf(current: TypeRecord): TypeDraft {
       kind: field.kind,
       required: field.required,
       hidden: field.hidden,
+      purged: field.purged,
       checked: !field.hidden,
     })),
   };
@@ -541,6 +576,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
       kind: sent.get(`kind_${k}`) ?? field.kind,
       required: sent.has(`required_${k}`),
       hidden: field.hidden,
+      purged: field.purged,
       checked: sent.has(field.hidden ? `back_${k}` : `keep_${k}`),
     });
   }

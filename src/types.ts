@@ -149,6 +149,26 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
   });
 }
 
+// Takes a removed field's values out of every entry, for good. The field stays removed and its key stays taken. The type
+// moves to its next version, so a form that was open is refused as stale.
+export function purgeField(store: Store, typeKey: string, fieldKey: string, version: number): RuleResult {
+  return store.transaction((): RuleResult => {
+    const current = store.getType(typeKey);
+    if (!current) return refuse(`There's no type with the key "${typeKey}".`);
+    if (version !== current.version) {
+      return refuse(`"${current.label}" changed since you opened this page, so no values were removed.`);
+    }
+    const field = current.fields.find((f) => f.key === fieldKey);
+    if (!field) return refuse(`There's no field "${fieldKey}" on this type.`);
+    if (!field.hidden) {
+      return refuse(`"${field.label}" is still a field of this type, so its values stay. Remove the field first.`);
+    }
+    store.removeValues(typeKey, fieldKey);
+    const fields = current.fields.map((f) => (f.key === fieldKey ? { ...f, purged: true } : f));
+    return { ok: true, type: store.updateType(typeKey, { label: current.label, fields }) };
+  });
+}
+
 type Planned = { ok: true; fields: FieldDef[]; tightens: boolean } | Refusal;
 
 // Turns the requested field list into the stored one, refusing what the rules forbid. Does not look at
