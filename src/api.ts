@@ -124,7 +124,9 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
       );
     }
     const beforeValue = sort && cursor ? sortValueOf(type, sort, cursor.value ?? '') : undefined;
-    if (sort && cursor && (beforeValue === undefined || cursor.value === undefined)) throw badCursor();
+    // With a sort a "next" always carries a value, without one it never does.
+    if (cursor && (cursor.value !== undefined) !== (sort !== undefined)) throw badCursor();
+    if (sort && cursor && beforeValue === undefined) throw badCursor();
     const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
     const last = page.entries.at(-1);
     return {

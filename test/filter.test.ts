@@ -152,7 +152,7 @@ test('"next" goes on with the same filters, in any order, and is refused with ot
   assert.match(await refused(`cursor=${filtered}&data.course=soup&data.minutes=5`), other);
   assert.match(await refused(`cursor=${plain}&data.course=soup`), other);
   assert.match(await refused(`cursor=${filtered}&data.course=soup&sort=data.minutes`), other);
-  assert.match(await refused(`cursor=${filtered}x&data.course=soup`), /has to be the "next" of the page before/);
+  for (const end of ['x', '-', '-5']) assert.match(await refused(`cursor=${filtered}${end}&data.course=soup`), /has to be the "next" of the page before/, end);
 });
 
 test('from and to take a number or a date, both ends included, and leave out what is empty', async (t) => {
