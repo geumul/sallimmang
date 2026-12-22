@@ -6,7 +6,13 @@
 // fields keep their keys reserved and their values, and can be brought back by listing them with `from`.
 
 import { FIELD_KINDS, validateEntry } from './validate.ts';
-import type { FieldDef, Store, TypeRecord } from './store.ts';
+import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
+
+// A choice of a choice field, as listed. `from` is the key it has now, absent for a new choice.
+export type ChoiceChange = { from?: string; label: string; key?: string };
+
+// A choice that was removed on another sallimmang. Its key is taken here too, like a removed field's.
+export type RemovedChoice = { key: string; label: string };
 
 export type FieldChange = {
   // The key this field has now. Absent for a new field.
@@ -16,11 +22,22 @@ export type FieldChange = {
   key?: string;
   kind: string;
   required: boolean;
+  // Only for a choice field: the choices it offers, in order. Absent keeps what the field has now, so a form
+  // that doesn't list choices can't wipe them.
+  choices?: ChoiceChange[];
+  // Only for a choice field: choices removed on another sallimmang, whose keys are reserved here.
+  removedChoices?: RemovedChoice[];
 };
 
 // A field that was removed on another sallimmang, listed in a type file. Its key is taken here too, or a new field could
 // get it, and later pick up the removed field's old values where the two meet.
-export type RemovedField = { key: string; label: string; kind: string; required: boolean };
+export type RemovedField = {
+  key: string;
+  label: string;
+  kind: string;
+  required: boolean;
+  choices?: RemovedChoice[];
+};
 
 export type TypeChange = {
   // The version of the type the person was editing. Must be the type's current version, or the change is
@@ -34,7 +51,7 @@ export type TypeChange = {
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
-export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep';
+export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices';
 
 // Where a refusal points on the form: one part of the field at `change`, the index in the list of fields that
 // was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
@@ -237,12 +254,17 @@ function planFields(
     const becomesRequired = change.required && (before === undefined || !before.required);
     if (appears || becomesRequired) tightens = true;
 
+    const planned = planChoices(before, change, { label, index, hasEntries });
+    if (!planned.ok) return planned;
+    if (planned.tightens) tightens = true;
+
     kept.push({
       key,
       label,
       kind: change.kind,
       required: change.required,
       hidden: false,
+      ...(planned.choices === undefined ? {} : { choices: planned.choices }),
     });
   }
 
@@ -258,9 +280,110 @@ function planFields(
     if (keysSeen.has(field.key)) return refuse(`The key "${field.key}" is used by two fields. Give one of them another key.`);
     keysSeen.add(field.key);
     if (!isKind(field.kind)) return refuse(notAKind(field.label, field.kind));
-    kept.push({ key: field.key, label: field.label, kind: field.kind, required: field.required, hidden: true });
+    const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: true }));
+    kept.push({
+      key: field.key,
+      label: field.label,
+      kind: field.kind,
+      required: field.required,
+      hidden: true,
+      ...(choices === undefined ? {} : { choices }),
+    });
   }
   return { ok: true, fields: kept, tightens };
+}
+
+// The choices of one field, as the rules keep them. Only a choice field has any. The same key rules as fields:
+// unique on the field, never reused (removed ones too), frozen once the type has entries. A choice that is
+// taken off the list is hidden and keeps its key; that tightens, because an entry may hold it.
+function planChoices(
+  before: FieldDef | undefined,
+  change: FieldChange,
+  where: { label: string; index: number; hasEntries: boolean },
+): { ok: true; choices?: ChoiceDef[]; tightens: boolean } | Refusal {
+  const at = (): Pointer[] => [{ part: 'choices', change: where.index }];
+  if (change.kind !== 'choice') {
+    if ((change.choices ?? []).length > 0) {
+      return refuse(`"${where.label}" isn't a choice field, so it can't have choices. Remove them, or make it a choice field.`, [
+        { part: 'kind', change: where.index },
+      ]);
+    }
+    return { ok: true, tightens: false };
+  }
+
+  const existing = before?.choices ?? [];
+  const listed: ChoiceChange[] =
+    change.choices ?? existing.filter((choice) => !choice.hidden).map((choice) => ({ from: choice.key, label: choice.label }));
+  // Every key this field has ever used, removed choices included.
+  const used = new Set(existing.map((choice) => choice.key));
+  const fromSeen = new Set<string>();
+  const keysSeen = new Set<string>();
+  const kept: ChoiceDef[] = [];
+  let tightens = false;
+
+  for (const choice of listed) {
+    const label = choice.label.trim();
+    if (label === '') return refuse(`A choice of "${where.label}" needs a name. Give it one, like Soup, or take the row out.`, at());
+    const was = choice.from === undefined ? undefined : existing.find((c) => c.key === choice.from);
+    if (choice.from !== undefined) {
+      if (!was) return refuse(`There's no choice "${choice.from}" on "${where.label}" to change.`, at());
+      if (fromSeen.has(choice.from)) return refuse(`The choice "${was.label}" is listed twice. List it once.`, at());
+      fromSeen.add(choice.from);
+    }
+
+    const key = givenKey(choice.key) ?? choice.from ?? keyFromLabel(label);
+    if (key === undefined) return refuse(needChoiceKey(label), at());
+    const problem = keyProblem(key);
+    if (problem) return refuse(problem, at());
+
+    const renamed = was !== undefined && key !== was.key;
+    if (renamed && where.hasEntries) {
+      return refuse(
+        `The key of the choice "${was.label}" is "${was.key}" and is frozen, because the type already has entries. ` +
+          `Keys can be changed only until a type gets its first entry. Keep "${was.key}" and change the label instead.`,
+        at(),
+      );
+    }
+    if ((was === undefined || renamed) && used.has(key)) {
+      return refuse(
+        `The choice key "${key}" is already used on "${where.label}", or was used by a removed choice. Keys are never reused, ` +
+          'so pick another key for this choice.',
+        at(),
+      );
+    }
+    if (keysSeen.has(key)) return refuse(`The choice key "${key}" is used by two choices. Give one of them another key.`, at());
+    keysSeen.add(key);
+    kept.push({ key, label, hidden: false });
+  }
+
+  // Choices not listed are taken off the list, so they're hidden. One that was on the list before tightens.
+  for (const choice of existing) {
+    if (fromSeen.has(choice.key)) continue;
+    if (!choice.hidden) tightens = true;
+    kept.push({ ...choice, hidden: true });
+  }
+  for (const removedChoice of change.removedChoices ?? []) {
+    if (used.has(removedChoice.key)) continue;
+    const problem = keyProblem(removedChoice.key);
+    if (problem) return refuse(problem, at());
+    if (keysSeen.has(removedChoice.key)) {
+      return refuse(`The choice key "${removedChoice.key}" is used by two choices. Give one of them another key.`, at());
+    }
+    keysSeen.add(removedChoice.key);
+    kept.push({ key: removedChoice.key, label: removedChoice.label, hidden: true });
+  }
+
+  if (!kept.some((choice) => !choice.hidden)) {
+    return refuse(`"${where.label}" is a choice field with no choices. Add at least one, or remove the field.`, at());
+  }
+  return { ok: true, choices: kept, tightens };
+}
+
+function needChoiceKey(label: string): string {
+  return (
+    `The choice "${label}" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, ` +
+    'starting with a letter, like rice. You can change it until the type has its first entry.'
+  );
 }
 
 // The tightening check: would every entry still pass with the new fields? Returns a refusal naming the
@@ -299,7 +422,8 @@ function entriesBlocking(
     const entriesPhrase = count === 1 ? '1 entry' : `${count} entries`;
 
     const newlyRequired = change?.required === true && (before === undefined || before.hidden || !before.required);
-    const part: FieldPart = before?.hidden && !newlyRequired ? 'keep' : 'required';
+    const part: FieldPart =
+      before?.hidden && !newlyRequired ? 'keep' : change?.kind === 'choice' && !newlyRequired ? 'choices' : 'required';
     if (changeIndex !== -1) pointers.push({ part, change: changeIndex });
     if (newlyRequired && found.messages.every((message) => message === `${label} is required. Fill it in.`)) {
       const verb = count === 1 ? 'has' : 'have';

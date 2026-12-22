@@ -3,7 +3,7 @@
 
 import type { Data, FieldDef } from './store.ts';
 
-export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date'] as const;
+export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date', 'choice'] as const;
 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -87,6 +87,13 @@ function problemWith(field: FieldDef, value: unknown): string | undefined {
     case 'yes_no':
       // A script sends true or false. "yes", "Yes" and 1 are not answers here, so they are refused, not guessed at.
       return typeof value === 'boolean' ? undefined : `${field.label} has to be true or false, not ${JSON.stringify(value)}.`;
+    case 'choice': {
+      // An entry stores the key of a choice, never its label. Only a choice that is on the type now is an answer.
+      const offered = (field.choices ?? []).filter((choice) => !choice.hidden);
+      if (typeof value === 'string' && offered.some((choice) => choice.key === value)) return undefined;
+      const list = offered.map((choice) => `"${choice.label}"`).join(', ');
+      return `${field.label} has to be one of the choices: ${list || 'none yet'}. ${JSON.stringify(value)} isn't one of them.`;
+    }
     case 'date':
       // Stored as the text the person or script wrote, so it is checked as a whole day, not as a point in time.
       return typeof value === 'string' && isRealDay(value)

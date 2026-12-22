@@ -93,7 +93,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, or date.
+> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, or choice.
 >
 > Go to:
 >
@@ -243,7 +243,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 3.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 4.
 
 **Changed by hand: no list of types**
 
@@ -267,7 +267,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: a misspelled name**
 
-> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed.
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, choices.
 
 **Changed by hand: something missing**
 
@@ -283,7 +283,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, or date.
+> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, or choice.
 
 **A yes or no in a file that says version 1 (changed by hand)**
 

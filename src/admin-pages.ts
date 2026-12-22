@@ -56,6 +56,7 @@ const PART_NAMES: Record<FieldPart, string> = {
   kind: 'Kind',
   required: 'Required',
   keep: 'Keep or bring back',
+  choices: 'Choices',
 };
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
@@ -69,7 +70,14 @@ input[type=text], input:not([type]), input[type=password], select { min-width: 1
 code { overflow-wrap: anywhere; }
 `;
 
-const KIND_NAMES: Record<string, string> = { text: 'Text', long_text: 'Long text', number: 'Number', yes_no: 'Yes/no', date: 'Date' };
+const KIND_NAMES: Record<string, string> = {
+  text: 'Text',
+  long_text: 'Long text',
+  number: 'Number',
+  yes_no: 'Yes/no',
+  date: 'Date',
+  choice: 'Choice',
+};
 
 export function layout(title: string, body: Html, signedIn: boolean): Html {
   return html`<!doctype html>
@@ -243,9 +251,10 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
   const kindBox =
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
-      : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.map(
-          (kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`,
-        )}</select></p>`;
+      : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.filter(
+          // A new choice field can't be made here yet: it needs its choices, and this page doesn't list them.
+          (kind) => kind !== 'choice' || row.kind === 'choice',
+        ).map((kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`)}</select></p>`;
   return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"${flag(flagged, name('label'))}></p>
 ${keyBox}
 ${kindBox}
@@ -370,6 +379,8 @@ function boxOf(draft: TypeDraft, pointer: { part: FieldPart; row?: number }): st
   }
   const row = draft.rows[pointer.row];
   if (row === undefined) return undefined;
+  // The choices are not drawn on this page yet, so a refusal about them has no box to point at.
+  if (pointer.part === 'choices') return undefined;
   if (row.from !== undefined) {
     if (pointer.part === 'keep') return `${row.hidden ? 'back' : 'keep'}_${row.from}`;
     if (frozen && (pointer.part === 'key' || pointer.part === 'kind')) return undefined;

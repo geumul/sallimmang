@@ -8,15 +8,15 @@
 // changed together with FILE_VERSION, below.
 
 import type { FieldDef, Store, TypeRecord } from './store.ts';
-import { changeType, createType, kindName, type RuleResult } from './types.ts';
+import { changeType, createType, kindName, type FieldChange, type RemovedChoice, type RuleResult } from './types.ts';
 
 // Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
 // is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
 // plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
-export const FILE_VERSION = 3;
+export const FILE_VERSION = 4;
 
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
-const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3 };
+const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4 };
 
 function versionFor(types: readonly TypeRecord[]): number {
   let version = 1;
@@ -26,7 +26,16 @@ function versionFor(types: readonly TypeRecord[]): number {
   return version;
 }
 
-export type FileField = { key: string; label: string; kind: string; required: boolean; removed: boolean };
+export type FileChoice = { key: string; label: string; removed: boolean };
+export type FileField = {
+  key: string;
+  label: string;
+  kind: string;
+  required: boolean;
+  removed: boolean;
+  // Only a choice field has choices. Removed ones are in the file too, so their keys stay taken.
+  choices?: FileChoice[];
+};
 export type FileType = { key: string; label: string; fields: FileField[] };
 
 export type TypeFile = { ok: true; types: FileType[] } | { ok: false; message: string };
@@ -66,6 +75,15 @@ export function writeTypeFile(types: readonly TypeRecord[]): string {
         kind: field.kind,
         required: field.required,
         ...(field.hidden ? { removed: true } : {}),
+        ...(field.choices === undefined
+          ? {}
+          : {
+              choices: field.choices.map((choice) => ({
+                key: choice.key,
+                label: choice.label,
+                ...(choice.hidden ? { removed: true } : {}),
+              })),
+            }),
       })),
     })),
   };
@@ -141,17 +159,36 @@ function readType(value: unknown, i: number): FileType {
   const fields = value.fields.map((field: unknown, n): FileField => {
     const spot = `Field ${n + 1} of "${key}"`;
     if (!isObject(field)) throw new NotReadable(`${spot} has to be an object, in { }.`);
-    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed'], spot);
+    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed', 'choices'], spot);
+    const choices = 'choices' in field ? readChoices(field.choices, spot) : undefined;
     return {
       key: textIn(field, 'key', spot),
       label: textIn(field, 'label', spot),
       kind: textIn(field, 'kind', spot),
       required: yesNoIn(field, 'required', spot),
       removed: yesNoIn(field, 'removed', spot),
+      ...(choices === undefined ? {} : { choices }),
     };
   });
   refuseTwice(fields.map((field) => field.key), `"${key}"`);
   return { key, label, fields };
+}
+
+function readChoices(value: unknown, spot: string): FileChoice[] {
+  const where = `The choices of ${spot.charAt(0).toLowerCase()}${spot.slice(1)}`;
+  if (!Array.isArray(value)) throw new NotReadable(`${where} have to be a list.`);
+  const choices = value.map((choice: unknown, n): FileChoice => {
+    const one = `Choice ${n + 1} of ${spot.charAt(0).toLowerCase()}${spot.slice(1)}`;
+    if (!isObject(choice)) throw new NotReadable(`${one} has to be an object, in { }.`);
+    onlyNames(choice, ['key', 'label', 'removed'], one);
+    return {
+      key: textIn(choice, 'key', one),
+      label: textIn(choice, 'label', one),
+      removed: yesNoIn(choice, 'removed', one),
+    };
+  });
+  refuseTwice(choices.map((choice) => choice.key), where);
+  return choices;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -238,8 +275,32 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
   const has = new Set(before?.fields.map((field) => field.key));
   const fields = type.fields
     .filter((field) => !field.removed)
-    .map(({ key, label, kind, required }) => ({ key, label, kind, required, ...(has.has(key) ? { from: key } : {}) }));
-  const removed = type.fields.filter((field) => field.removed);
+    .map((field): FieldChange => {
+      const change: FieldChange = {
+        key: field.key,
+        label: field.label,
+        kind: field.kind,
+        required: field.required,
+        ...(has.has(field.key) ? { from: field.key } : {}),
+      };
+      if (field.choices !== undefined) {
+        const had = new Set(before?.fields.find((f) => f.key === field.key)?.choices?.map((choice) => choice.key));
+        change.choices = field.choices
+          .filter((choice) => !choice.removed)
+          .map((choice) => ({ label: choice.label, key: choice.key, ...(had.has(choice.key) ? { from: choice.key } : {}) }));
+        change.removedChoices = field.choices.filter((choice) => choice.removed).map(({ key, label }) => ({ key, label }));
+      }
+      return change;
+    });
+  const removed = type.fields
+    .filter((field) => field.removed)
+    .map(({ key, label, kind, required, choices }) => ({
+      key,
+      label,
+      kind,
+      required,
+      ...(choices === undefined ? {} : { choices: choices.map(({ key, label }): RemovedChoice => ({ key, label })) }),
+    }));
   return before
     ? changeType(store, type.key, { version: before.version, label: type.label, fields, removed })
     : createType(store, { key: type.key, label: type.label, fields, removed });
@@ -252,16 +313,26 @@ function visible(fields: readonly FieldDef[]): FieldDef[] {
 // The same name, the same fields in the same order, and every field removed there is removed here. One that was removed
 // only here stays removed, and doesn't count as a difference.
 function isSame(here: TypeRecord, there: FileType): boolean {
-  const shape = (field: { key: string; label: string; kind: string; required: boolean }) =>
-    JSON.stringify([field.key, field.label, field.kind, field.required]);
-  const mine = visible(here.fields).map(shape);
-  const theirs = there.fields.filter((field) => !field.removed).map(shape);
+  // Choices are part of a field's shape: the visible ones, in order.
+  const shape = (field: { key: string; label: string; kind: string; required: boolean; choices?: { key: string; label: string }[] }) =>
+    JSON.stringify([field.key, field.label, field.kind, field.required, (field.choices ?? []).map((c) => [c.key, c.label])]);
+  const mine = visible(here.fields).map((field) => shape({ ...field, choices: field.choices?.filter((c) => !c.hidden) }));
+  const theirs = there.fields
+    .filter((field) => !field.removed)
+    .map((field) => shape({ ...field, choices: field.choices?.filter((c) => !c.removed) }));
   const hidden = new Set(here.fields.filter((field) => field.hidden).map((field) => field.key));
+  const hiddenChoices = new Map(here.fields.map((field) => [field.key, new Set(field.choices?.filter((c) => c.hidden).map((c) => c.key))]));
+  const removedChoicesHidden = there.fields.every(
+    (field) =>
+      field.removed ||
+      (field.choices ?? []).every((choice) => !choice.removed || hiddenChoices.get(field.key)?.has(choice.key) === true),
+  );
   return (
     here.label === there.label &&
     mine.length === theirs.length &&
     mine.every((field, i) => field === theirs[i]) &&
-    there.fields.every((field) => !field.removed || hidden.has(field.key))
+    there.fields.every((field) => !field.removed || hidden.has(field.key)) &&
+    removedChoicesHidden
   );
 }
 
@@ -271,6 +342,22 @@ function plain(message: string): TypeLoadChange {
 
 function newField(field: FieldDef): TypeLoadChange {
   return plain(`New field "${field.label}": ${kindName(field.kind)}${field.required ? ', has to be filled in' : ''}.`);
+}
+
+// The visible choices of a choice field, compared by key. A choice that's new, back, or gone is said by its label.
+function choiceChanges(old: FieldDef, field: FieldDef): TypeLoadChange[] {
+  const was = (old.choices ?? []).filter((choice) => !choice.hidden);
+  const is = (field.choices ?? []).filter((choice) => !choice.hidden);
+  const changes: TypeLoadChange[] = [];
+  for (const choice of is) {
+    const before = was.find((c) => c.key === choice.key);
+    if (!before) changes.push(plain(`"${field.label}" has a new choice: "${choice.label}".`));
+    else if (before.label !== choice.label) changes.push(plain(`The choice "${before.label}" of "${field.label}" is called "${choice.label}" now.`));
+  }
+  for (const choice of was) {
+    if (!is.some((c) => c.key === choice.key)) changes.push(plain(`The choice "${choice.label}" of "${field.label}" is removed.`));
+  }
+  return changes;
 }
 
 function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoadChange[] {
@@ -297,6 +384,7 @@ function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoa
     if (old.required !== field.required) {
       changes.push(plain(`"${field.label}" ${field.required ? 'has to be filled in' : 'can be left empty'} now.`));
     }
+    if (field.kind === 'choice') changes.push(...choiceChanges(old, field));
   }
 
   // Counted and named, because a field that was given another key on the other machine shows up as one removed and one
