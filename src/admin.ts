@@ -163,14 +163,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     lockedUntil = 0;
     const session = randomBytes(32).toString('base64url');
     sessions.add(session);
-    reply.header('set-cookie', `${SESSION_COOKIE}=${session}; HttpOnly; SameSite=Lax; Path=/admin`);
+    reply.header('set-cookie', `${SESSION_COOKIE}=${session}; ${cookieRules(request)}`);
     return reply.redirect('/admin', 303);
   });
 
   app.post('/logout', async (request, reply) => {
     const session = sessionOf(request);
     if (session !== undefined) sessions.delete(session);
-    reply.header('set-cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0`);
+    reply.header('set-cookie', `${SESSION_COOKIE}=; ${cookieRules(request)}; Max-Age=0`);
     return reply.redirect(LOGIN_PATH, 303);
   });
 
@@ -433,13 +433,23 @@ function pathOf(request: FastifyRequest): string {
   return request.url.split('?')[0] ?? '';
 }
 
-// A browser sends Origin on every form post; Sec-Fetch-Site is the fallback. Neither present means the
-// request didn't come from a browser form, so it's refused too.
+// Sec-Fetch-Site is the browser's own word on where a form came from, and a page can't change it. It's also the only one
+// that holds behind an https proxy: Origin says https and we only see http, and some proxies put another Host on it.
+//
+// Not every browser sends it: old ones, and any over plain http to another machine. Then Origin has to be our address.
+// Neither present means the request didn't come from a browser form, so it's refused too.
 function fromThisSite(request: FastifyRequest): boolean {
+  if (request.headers['sec-fetch-site'] === 'same-origin') return true;
   const origin = request.headers.origin;
   if (origin !== undefined) return origin === `${request.protocol}://${request.headers.host}`;
-  const site = request.headers['sec-fetch-site'];
-  return site === 'same-origin' || site === 'none';
+  return request.headers['sec-fetch-site'] === 'none';
+}
+
+// Secure keeps the session off plain http. Only when the form came over https, because over http a browser may drop such a
+// cookie and nobody could log in. Origin is what knows: the proxy does the https, so the request itself looks like http.
+function cookieRules(request: FastifyRequest): string {
+  const https = request.headers.origin?.startsWith('https:') === true;
+  return `HttpOnly; SameSite=Lax; Path=/admin${https ? '; Secure' : ''}`;
 }
 
 function textOf(request: FastifyRequest): string {
