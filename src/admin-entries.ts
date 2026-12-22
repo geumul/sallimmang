@@ -98,7 +98,7 @@ export function readEntryForm(
 }
 
 // What a person reads for a stored or sent value. The form needs true and false, and a choice is stored as its key;
-// a person needs Yes and No, and the label of the choice. A key the field doesn't list (a removed choice) is shown as it is.
+// a person needs Yes and No, and the label of the choice, removed ones included. A key the field has no choice for is shown as it is.
 function shownAs(field: FieldDef | undefined, text: string): string {
   if (field?.kind === 'yes_no') return text === 'true' ? 'Yes' : text === 'false' ? 'No' : text;
   if (field?.kind === 'choice') return field.choices?.find((choice) => choice.key === text)?.label ?? text;
@@ -244,7 +244,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
         ? [['', 'No answer yet'], ['true', 'Yes'], ['false', 'No']]
         : [['', 'No answer yet'], ...(field.choices ?? []).filter((choice) => !choice.hidden).map((choice): [string, string] => [choice.key, choice.label])];
     // A value the list doesn't have (sent by hand) stays on the page, so the refusal names what was sent.
-    if (field.kind === 'choice' && value !== '' && !choices.some(([v]) => v === value)) choices.push([value, value]);
+    if (field.kind === 'choice' && value !== '' && !choices.some(([v]) => v === value)) choices.push([value, shownAs(field, value)]);
     return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}>${choices.map(
       ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>`;

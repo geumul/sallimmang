@@ -481,7 +481,8 @@ test('a choice is a dropdown of its labels that saves the key, and the list and 
   // A key sent by hand that the list doesn't have stays in the box and is refused, with the key shown.
   const bad = await send('POST', `/admin/types/recipe/entries/${entry.id}`, { version: String(entry.version), f_course: 'old' });
   assert.equal(bad.statusCode, 422);
-  assert.match(bad.body, /<option value="old" selected>old<\/option>/);
+  // A removed choice keeps its label on the page, so the box never shows a key the person didn't type.
+  assert.match(bad.body, /<option value="old" selected>Old<\/option>/);
   assert.match(bad.body, /&quot;old&quot; isn&#39;t one of them|"old" isn't one of them/);
 });
 
