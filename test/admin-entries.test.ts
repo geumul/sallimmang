@@ -108,10 +108,13 @@ test('adding an entry saves it and gives a blank form for the next one, naming w
   assert.deepEqual(entry.data, { title: 'Soup', steps: '1. Boil', cook_time: 12 });
   assert.equal(store.getType('recipe')?.hasEntries, true);
   const next = await send('GET', String(res.headers.location));
-  assert.match(next.body, new RegExp(`Added Soup\\. <a href="/admin/types/recipe/entries/${entry.id}">Open it</a>`));
+  assert.match(next.body, new RegExp(`Added Soup\\. Recipe has 1 entry now\\. <a href="/admin/types/recipe/entries/${entry.id}">Open it</a>`));
   // The next save adds a second entry. It can't change the first: the form posts to the list, with no version.
   assert.match(next.body, /<form method="post" action="\/admin\/types\/recipe\/entries" /);
   assert.doesNotMatch(next.body, /name="version"|value="Soup"|Boil/);
+  // Two or more are "entries".
+  const second = await send('POST', '/admin/types/recipe/entries', { f_title: 'Dal' });
+  assert.match((await send('GET', String(second.headers.location))).body, /Added Dal\. Recipe has 2 entries now\. <a /);
 });
 
 test('the line naming an added entry is left out when there is no such entry', async (t) => {

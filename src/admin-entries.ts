@@ -51,6 +51,8 @@ export type EntryForm = {
   saved?: boolean;
   // The entry just added, named above the blank form for the next one.
   added?: Entry;
+  // How many entries the type has, said next to that name: somebody typing in a stack of them counts.
+  count?: number;
   // The lists were updated: the page says so, and that nothing is saved.
   updated?: boolean;
   // By field key, one for each visible reference field.
@@ -263,7 +265,7 @@ export function entryFormPage(form: EntryForm): Html {
     heading,
     html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
-${form.added ? addedLine(type, form.added) : ''}
+${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(type, entry, refused, form.pickers) : ''}
 <form method="post" action="${action}" novalidate>
@@ -283,8 +285,9 @@ ${
   );
 }
 
-function addedLine(type: TypeRecord, entry: Entry): Html {
-  return html`<div role="status" id="added"><p>Added ${entryName(type, entry)}. <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
+function addedLine(type: TypeRecord, entry: Entry, count: number): Html {
+  const total = `${type.label} has ${count} ${count === 1 ? 'entry' : 'entries'} now.`;
+  return html`<div role="status" id="added"><p>Added ${entryName(type, entry)}. ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
 
 // Says the button did something. The keyboard goes to a dropdown, which carries the first sentence only: a pick
