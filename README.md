@@ -132,7 +132,7 @@ Everything is in `sallimmang.sqlite`: types, entries, tokens. To back it up or m
 (Ctrl+C), then copy the file. Start another sallimmang on the copy and it's all there.
 
 Giving the file to somebody else? Stop sallimmang first here too: that's when the last of what you deleted gets wiped from
-it. What was in a field you removed from a type is still in there.
+it. What was in a field you removed from a type stays until you choose **Remove its values** on that type's page.
 
 If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
 the copy can be broken.
