@@ -393,6 +393,9 @@ export function openStore(path: string): Store {
   }
   try {
     db.exec('PRAGMA foreign_keys = ON');
+    // SQLite leaves what's deleted or saved over lying in the file until something else needs the space. People hand
+    // this file around, so it gets wiped instead.
+    db.exec('PRAGMA secure_delete = ON');
     const version = scalar(db, 'PRAGMA user_version');
 
     // Identity before version: a stranger's database with a high user_version must not be told

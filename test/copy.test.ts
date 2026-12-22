@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FieldDef } from '../src/store.ts';
@@ -105,4 +105,28 @@ test('the server stopped and its one file copied: a clean server on the copy has
   assert.equal(added.status, 201);
   assert.equal((await clean.call(reader, 'GET', '/api/types/recipe/entries')).body.entries[0].id, added.body.id);
   await clean.stop();
+});
+
+test("what's deleted or saved over isn't in the file anymore, so it doesn't go along with a copy", () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-deleted-')), 'data.sqlite');
+  // Short ones share a page of the file, long ones get pages of their own. SQLite leaves things behind in both.
+  const long = 'x'.repeat(20_000);
+  withStore(file, (store) => {
+    store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
+    for (let i = 0; i < 20; i++) {
+      for (const filler of ['', long]) {
+        store.createEntry('recipe', { name: `kept-${i} ${filler}` });
+        const changed = store.createEntry('recipe', { name: `${filler} old-words-${i}` });
+        store.updateEntry('recipe', changed.id, 1, { name: 'new' });
+        const deleted = store.createEntry('recipe', { name: `${filler} deleted-words-${i}` });
+        store.deleteEntry('recipe', deleted.id, 1);
+      }
+    }
+  });
+
+  const bytes = readFileSync(file).toString('latin1');
+  const found = (words: RegExp) => new Set(bytes.match(words)).size;
+  assert.equal(found(/kept-\d+/g), 20);
+  assert.equal(found(/old-words-\d+/g), 0);
+  assert.equal(found(/deleted-words-\d+/g), 0);
 });

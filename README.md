@@ -131,6 +131,8 @@ The file is plain JSON, so it can live in git next to the app that uses it.
 Everything is in `sallimmang.sqlite`: types, entries, tokens. To back it up or move it, **stop sallimmang first**
 (Ctrl+C), then copy the file. Start another sallimmang on the copy and it's all there.
 
+Giving the file to somebody else? What you deleted isn't in it, but what was in a field you removed from a type still is.
+
 If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
 the copy can be broken.
 
