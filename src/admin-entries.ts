@@ -194,10 +194,11 @@ function valueOf(kind: string, text: string): unknown {
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
-// The id an add form sent back, if it's one we could have made. Anything else is ignored, and the entry gets a fresh one.
-export function idSent(sent: URLSearchParams): string | undefined {
-  const text = sent.get('id') ?? '';
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(text) ? text : undefined;
+// An add form's id, from what it sent or from its address, if it's one we could have made. Anything else is ignored.
+export function ourId(text: unknown): string | undefined {
+  return typeof text === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(text)
+    ? text
+    : undefined;
 }
 
 // The version a form sent, or NaN if it's missing or not a number. NaN never matches, so it's refused as stale.
