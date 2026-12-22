@@ -77,7 +77,7 @@ test('the box offers no answer and then every person by name, and saves the one 
   // The done line of #57: somebody picked on the form can't be deleted, and the recipe is named.
   const refused = await send('POST', `/admin/types/person/entries/${ana.id}/delete`, { version: '1' });
   assert.equal(refused.statusCode, 422);
-  assert.match(refused.body, /1 entry points at &quot;ana&quot; through &quot;Cook&quot;: <a [^>]*>Soup<\/a>/);
+  assert.match(refused.body, /1 entry points at &quot;ana&quot; through &quot;Cook&quot;\. Change it first, then delete\. It is: <a [^>]*>Soup<\/a>/);
 });
 
 test('only people with the same name get more: the next filled field, or else when they were added', () => {

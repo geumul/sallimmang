@@ -408,17 +408,19 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Deleting an entry something points at**
 
-> Not deleted: 1 entry points at "Ana" through "Cook": Soup. Change that first, then delete.
+> Not deleted: 1 entry points at "Ana" through "Cook". Change it first, then delete. It is: Soup.
 
 **The same from a script**
 
-> Not deleted: 2 entries point at "Ana" through "Cook": Soup, Bread. Change those first, then delete.
+> Not deleted: 2 entries point at "Ana" through "Cook". Change them first, then delete. They are: Soup, Bread.
 
 **Deleting an entry that a removed field points at**
 
-> Not deleted: 2 entries point at "Ana" through "Cook", a removed field: Soup, Bread. Remove the values of "Cook", then delete. That takes "Cook" out of every Recipe entry, not only these, and can't be undone.
+> Not deleted: 2 entries point at "Ana" through "Cook", a removed field. Remove the values of "Cook", then delete. That takes "Cook" out of every Recipe entry, not only these, and can't be undone.
 >
 > Remove its values
+>
+> They are: Soup, Bread.
 
 ## API
 
