@@ -13,18 +13,38 @@ export function entryName(store: Store, type: TypeRecord, entry: Entry): string 
   return namesOf(store, type, [entry])[0]![0] ?? 'Untitled entry';
 }
 
-// The name each gets in a list of links. Where two would read the same, each of those also gets its next filled field,
-// as in a dropdown. If that matches too, it's left at that: nothing here tells them apart. `join` puts the two together.
+// The name each gets in a list of links. Where two would read the same, each of those also gets the field that tells them
+// apart, as in a dropdown. If there is none, the name is all it gets. `join` puts the two together.
 export function listNames(
   store: Store,
   type: TypeRecord,
   entries: readonly Entry[],
-  join = (name: string, next: string): string => `${name}, ${next}`,
+  join = (name: string, more: string): string => `${name}, ${more}`,
 ): string[] {
-  const names = namesOf(store, type, entries).map(([name = 'Untitled entry', next]) => ({ name, next }));
-  const count = new Map<string, number>();
-  for (const { name } of names) count.set(name, (count.get(name) ?? 0) + 1);
-  return names.map(({ name, next }) => (count.get(name)! > 1 && next !== undefined ? join(name, next) : name));
+  const names = namesOf(store, type, entries);
+  const more = tellingApart(names);
+  return names.map(([name = 'Untitled entry'], i) => (more[i] === undefined ? name : join(name, more[i])));
+}
+
+// For each entry that shares its first name, its next filled field. A field that says the same for all who share the name
+// is skipped: two drills that Ana has are told apart by their dates, not by Ana. Takes what namesOf gives.
+export function tellingApart(names: readonly string[][]): (string | undefined)[] {
+  const sharing = new Map<string | undefined, number[]>();
+  names.forEach(([first], i) => {
+    const group = sharing.get(first);
+    if (group) group.push(i);
+    else sharing.set(first, [i]);
+  });
+  const more = names.map((): string | undefined => undefined);
+  for (const group of sharing.values()) {
+    const longest = group.reduce((most, i) => Math.max(most, names[i]!.length), 0);
+    for (let n = 1; n < longest; n++) {
+      if (group.every((i) => names[i]![n] === names[group[0]!]![n])) continue;
+      for (const i of group) more[i] = names[i]![n];
+      break;
+    }
+  }
+  return more;
 }
 
 // For each entry, what it could be called, the best name first. All of one type, so that what they point at is read in

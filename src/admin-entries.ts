@@ -10,7 +10,7 @@
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import type { PointingGroup } from './entries.ts';
-import { namesOf, textIn } from './entry-name.ts';
+import { namesOf, tellingApart, textIn } from './entry-name.ts';
 import { personTime } from './person-time.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
@@ -81,15 +81,16 @@ export function pickersOf(store: Store, type: TypeRecord): Map<string, Picker> {
 
 const byName = new Intl.Collator('en', { numeric: true });
 
-// Every entry by name, A to Z. Only entries with the same name get more: the next filled field, or if that doesn't
-// tell them apart, when they were added. Those added in the same minute with nothing else to go by are numbered,
-// oldest first. No ids: they tell the person choosing nothing.
+// Every entry by name, A to Z. Only entries with the same name get more: the next field that isn't the same for all of
+// them, or if that doesn't tell them apart, when they were added. Those added in the same minute with nothing else to
+// go by are numbered, oldest first. No ids: they tell the person choosing nothing.
 export function pickerOptions(store: Store, type: TypeRecord, entries: Iterable<Entry>): { id: string; name: string }[] {
   const all = Array.from(entries);
   const names = namesOf(store, type, all);
+  const more = tellingApart(names);
   const rows = all.map((entry, i) => {
-    const [first = 'Untitled entry', second] = names[i]!;
-    return { id: entry.id, first, second, added: `${first}, added ${personTime(entry.createdAt)}`, name: first };
+    const [first = 'Untitled entry'] = names[i]!;
+    return { id: entry.id, first, second: more[i], added: `${first}, added ${personTime(entry.createdAt)}`, name: first };
   });
   const firsts = countOf(rows.map((row) => row.first));
   for (const row of rows) {

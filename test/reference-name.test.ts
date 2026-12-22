@@ -143,3 +143,19 @@ test('entries with the same name and nothing more to go by keep the plain name',
   const guests = [add('guest', { name: 'Ana' }), add('guest', { name: 'Ana' })];
   assert.deepEqual(listNames(store, store.getType('guest')!, guests), ['Ana', 'Ana']);
 });
+
+test("two drills Ana has are told apart by their dates, and by nothing when there's nothing", (t) => {
+  const { store, type, add } = hotel(t);
+  type('Tool', [text('Name'), ref('Borrowed by', 'guest'), field('Since', 'date')]);
+  const ana = add('guest', { name: 'Ana' });
+  const drill = (since: string | null) => add('tool', { name: 'Drill', borrowed_by: ana.id, since });
+  const drills = [drill('2026-12-01'), drill('2026-12-20'), drill(null)];
+  const tool = store.getType('tool')!;
+  assert.deepEqual(listNames(store, tool, drills), ['Drill, 2026-12-01', 'Drill, 2026-12-20', 'Drill']);
+  assert.deepEqual(pickerOptions(store, tool, drills.slice(0, 2)).map((option) => option.name), ['Drill, 2026-12-01', 'Drill, 2026-12-20']);
+  const refused = deleteEntry(store, 'guest', ana.id, 1);
+  assert.ok(!refused.ok && refused.reason === 'pointed-at');
+  assert.match(pointingSentence(refused.groups[0]!), /They are: Drill \(2026-12-01\), Drill \(2026-12-20\), Drill\.$/);
+  // The same all the way: the name, and not "Drill, Ana" on both.
+  assert.deepEqual(listNames(store, tool, [drills[2]!, drill(null)]), ['Drill', 'Drill']);
+});
