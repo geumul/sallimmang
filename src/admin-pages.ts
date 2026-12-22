@@ -64,7 +64,7 @@ const PART_NAMES: Record<FieldPart, string> = {
 const CSS = html`
 body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 46rem; margin: 0 auto; padding: 1rem; }
 fieldset { margin: 1rem 0; }
-input, select, button { font: inherit; }
+input, select, textarea, button { font: inherit; }
 input[type=text], input:not([type]), input[type=password], select { min-width: 16rem; }
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
