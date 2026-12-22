@@ -471,8 +471,9 @@ test('a choice is a dropdown of its labels that saves the key, and the list and 
   const entry = store.listEntries('recipe').entries[0]!;
   assert.deepEqual(entry.data, { course: 'soup', title: 'Tomato' });
   const list = await send('GET', '/admin/types/recipe/entries');
-  // The first field with text names the entry, and a choice is named by its label.
-  assert.match(list.body, /Soup,/);
+  // The first field with text names the entry. A choice is an answer, not a name: Title wins over Course.
+  assert.match(list.body, /Tomato,/);
+  assert.doesNotMatch(list.body, /Soup,/);
   assert.doesNotMatch(list.body, /soup,/);
   const page = await send('GET', `/admin/types/recipe/entries/${entry.id}`);
   assert.match(page.body, /<option value="soup" selected>Soup<\/option>/);
@@ -482,6 +483,25 @@ test('a choice is a dropdown of its labels that saves the key, and the list and 
   assert.equal(bad.statusCode, 422);
   assert.match(bad.body, /<option value="old" selected>old<\/option>/);
   assert.match(bad.body, /&quot;old&quot; isn&#39;t one of them|"old" isn't one of them/);
+});
+
+test('an entry with only a choice filled is named by the choice label, and an empty one is still Untitled', async (t) => {
+  const course: FieldDef = {
+    key: 'course',
+    label: 'Course',
+    kind: 'choice',
+    required: false,
+    hidden: false,
+    choices: [{ key: 'soup', label: 'Soup', hidden: false }],
+  };
+  const { store, send } = await setUp(t, [course, { ...fields[0]!, required: false }, fields[2]!]);
+  const res = await send('POST', '/admin/types/recipe/entries', { f_course: 'soup' });
+  assert.equal(res.statusCode, 303);
+  await send('POST', '/admin/types/recipe/entries', {});
+  const list = await send('GET', '/admin/types/recipe/entries');
+  assert.match(list.body, /Soup,/);
+  assert.match(list.body, /Untitled entry/);
+  assert.equal(store.listEntries('recipe').entries.length, 2);
 });
 
 test('a date is a plain text box with the format beside it; a wrong day is refused with what was typed still in the box', async (t) => {
