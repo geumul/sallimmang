@@ -107,9 +107,20 @@ GET /api/types/recipe/entries?data.course=soup&data.cook=5f0c…
 - Works on every kind of field but long text. A choice goes by its key, a reference by the other entry's id, a yes or no is
   `true` or `false`.
 - Upper and lower case count: `soup` doesn't find `Soup`.
-- For the next page, send the same ones again along with the cursor.
+- A number or a date also has `.from` and `.to`, both ends included.
 - A field that isn't there or a value that can't be right is refused, so a typo can't hand you everything. A choice that was
   removed, or an entry that was deleted, is an empty list.
+
+**In an order.** `sort=data.day` is smallest or earliest first, `sort=-data.day` the other way round, for a number or a date.
+Entries with nothing in that field come last, and the same value goes newest created first, both ways. So what's on from
+today, the next five, is:
+
+```
+GET /api/types/event/entries?data.day.from=2026-12-22&sort=data.day&limit=5
+```
+
+For the next page, send the same address again with the cursor. Don't sort when you want every entry there is: one whose day
+changes while you're paging can move past you.
 
 A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
 

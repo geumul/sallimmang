@@ -4,8 +4,9 @@
 
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { createEntry, deleteEntry, pointingSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
-import type { Entry, Store, TypeRecord } from './store.ts';
-import { filtersOf, isFilter, markOf } from './filter.ts';
+import { textIn } from './entry-name.ts';
+import type { Data, Entry, Store, TypeRecord } from './store.ts';
+import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { findToken } from './tokens.ts';
 import type { FieldError } from './validate.ts';
 
@@ -107,20 +108,30 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   app.get<{ Params: TypeParams }>('/types/:type/entries', async (request) => {
     const { limit, cursor } = pageOf(request);
     const type = typeNamed(store, request.params.type);
-    const asked = filtersOf(type, request.query as Record<string, unknown>);
+    const query = request.query as Record<string, unknown>;
+    const asked = filtersOf(type, query);
     if (!asked.ok) throw new ApiError(400, asked.message);
-    // A "next" remembers its filters. Dropping one on page 2 would hand back everything older, without a word.
-    const mark = asked.filters.length === 0 ? undefined : markOf(asked.filters);
+    const { filters } = asked;
+    const sorted = sortOf(type, query.sort);
+    if (!sorted.ok) throw new ApiError(400, sorted.message);
+    const { sort } = sorted;
+    // A "next" remembers its filters and sort. Dropping one on page 2 would hand back other entries, without a word.
+    const mark = filters.length === 0 && !sort ? undefined : markOf(filters, sort);
     if (cursor && cursor.mark !== mark) {
       throw new ApiError(
         400,
-        'This ?cursor= is from a list with other filters. Send the same ?data.…= as for the page before, or leave the cursor out to start over.',
+        'This ?cursor= is from a list with other filters or another sort. Send the same ones as for the page before, or leave the cursor out to start over.',
       );
     }
-    const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: asked.filters });
+    const beforeValue = sort && cursor ? sortValueOf(type, sort, cursor.value ?? '') : undefined;
+    // With a sort a "next" always carries a value, without one it never does.
+    if (cursor && (cursor.value !== undefined) !== (sort !== undefined)) throw badCursor();
+    if (sort && cursor && beforeValue === undefined) throw badCursor();
+    const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
+    const last = page.entries.at(-1);
     return {
       entries: page.entries.map((entry) => present(type, entry)),
-      next: page.next === null ? null : mark === undefined ? String(page.next) : `${page.next}-${mark}`,
+      next: page.next === null || !last ? null : nextOf(page.next, mark, sort && last.data, sort?.key),
     };
   });
 
@@ -240,21 +251,31 @@ function wholeNumber(value: unknown): number | undefined {
   return Number.isSafeInteger(number) ? number : undefined;
 }
 
-// Where the page before ended, and with filters the mark of the ones it had.
-type Cursor = { before: number; mark: string | undefined };
+// Where the page before ended: 12, or 12-<mark> with filters, or 12-<mark>-<value> with a sort. The value is what the last
+// entry had in the sorted field, nothing if it had none, because by the next page that entry may be changed or gone.
+type Cursor = { before: number; mark: string | undefined; value: string | undefined };
+
+function nextOf(before: number, mark: string | undefined, last: Data | undefined, key: string | undefined): string {
+  if (mark === undefined) return String(before);
+  return last === undefined ? `${before}-${mark}` : `${before}-${mark}-${textIn(last, key!)}`;
+}
 
 function cursorOf(value: unknown): Cursor | undefined {
-  const match = typeof value === 'string' ? /^(\d+)(?:-([0-9a-f]{12}))?$/.exec(value) : null;
+  const match = typeof value === 'string' ? /^(\d+)(?:-([0-9a-f]{12})(?:-(.*))?)?$/.exec(value) : null;
   const before = wholeNumber(match?.[1]);
-  return before === undefined ? undefined : { before, mark: match![2] };
+  return before === undefined ? undefined : { before, mark: match![2], value: match![3] };
+}
+
+function badCursor(): ApiError {
+  return new ApiError(400, '?cursor= has to be the "next" of the page before, as it came. Leave it out to start over.');
 }
 
 // A misspelled ?cursor= that was ignored would hand a script page 1 for ever, so unknown names are refused.
 function pageOf(request: FastifyRequest): { limit: number; cursor: Cursor | undefined } {
   const query = request.query as Record<string, unknown>;
-  const unknown = Object.keys(query).find((key) => key !== 'limit' && key !== 'cursor' && !isFilter(key));
+  const unknown = Object.keys(query).find((key) => key !== 'limit' && key !== 'cursor' && key !== 'sort' && !isFilter(key));
   if (unknown !== undefined) {
-    throw new ApiError(400, `There is no "?${unknown}=". A list takes ?limit=, ?cursor= and a field after "data.", like ?data.title=Soup.`);
+    throw new ApiError(400, `There is no "?${unknown}=". A list takes ?limit=, ?cursor=, ?sort= and a field after "data.", like ?data.title=Soup.`);
   }
 
   const limit = query.limit === undefined ? PAGE_SIZE : wholeNumber(query.limit);
@@ -264,7 +285,7 @@ function pageOf(request: FastifyRequest): { limit: number; cursor: Cursor | unde
 
   const cursor = query.cursor === undefined ? undefined : cursorOf(query.cursor);
   if (query.cursor !== undefined && cursor === undefined) {
-    throw new ApiError(400, "?cursor= has to be the \"next\" of the page before, as it came. Leave it out to start over.");
+    throw badCursor();
   }
   return { limit, cursor };
 }

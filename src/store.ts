@@ -80,6 +80,13 @@ export type DeleteResult =
 
 export type Referrer = { type: string; field: string; id: string };
 
+// One thing an entry has to have to be listed. `from` and `to` take the value itself too.
+export type Filter = { key: string; is: 'exactly' | 'from' | 'to'; value: string | number | boolean };
+
+// By one field, a number or a date. Entries with nothing in it come last, both ways, and the same value goes newest
+// created first, both ways.
+export type Sort = { key: string; descending: boolean };
+
 export type EntryPage = {
   entries: Entry[];
   // Pass this back as `before` to get the next page. Null when there is nothing after this page.
@@ -377,8 +384,12 @@ export class Store {
       limit?: number;
       before?: number;
       order?: 'saved' | 'created';
-      // Only entries that have exactly these values, all of them.
-      where?: readonly { key: string; value: string | number | boolean }[];
+      // An entry has to fit all of them.
+      where?: readonly Filter[];
+      // Instead of `order`. A next page then takes both: `before` is the `next` of the page before, and `beforeValue` is
+      // what its last entry had in the field, as it was then. That entry may have been changed or deleted since.
+      sort?: Sort;
+      beforeValue?: string | number | null;
     } = {},
   ): EntryPage {
     const requested = options.limit ?? 50;
@@ -386,23 +397,41 @@ export class Store {
     if (options.before !== undefined && !Number.isInteger(options.before)) {
       throw new StoreError('before must be a whole number, the next value from a previous page');
     }
-    const byCreated = options.order === 'created';
+    const { sort } = options;
+    const byCreated = options.order === 'created' || sort !== undefined;
     const column = byCreated ? 'created_seq' : 'seq';
     const limit = Math.min(Math.max(1, requested), 200);
-    // Compared as JSON text (`->`, not `->>`), so a true isn't a 1 and every kind goes the same way. A key is a-z, 0-9
-    // and _, so it can't end the path early.
-    const where = options.where ?? [];
+    // A key is a-z, 0-9 and _, so it can't end a path early.
+    const path = (key: string): string => `$."${key}"`;
+    const conditions = ['type = ?'];
+    const values: (string | number)[] = [type];
+    const need = (condition: string, ...bound: (string | number)[]): void => {
+      conditions.push(condition);
+      values.push(...bound);
+    };
+    for (const { key, is, value } of options.where ?? []) {
+      // Compared as JSON text (`->`, not `->>`), so a true isn't a 1 and every kind goes the same way.
+      if (is === 'exactly') need('data -> ? = ?', path(key), JSON.stringify(value));
+      else need(`data ->> ? ${is === 'from' ? '>=' : '<='} ?`, path(key), value as string | number);
+    }
+    let order = `${column} DESC`;
+    if (sort) {
+      const field = `data ->> '${path(sort.key)}'`;
+      order = `${field} IS NULL, ${field} ${sort.descending ? 'DESC' : 'ASC'}, ${order}`;
+      if (options.before !== undefined) {
+        const last = options.beforeValue ?? null;
+        if (last === null) need(`${field} IS NULL AND ${column} < ?`, options.before);
+        else {
+          const past = sort.descending ? '<' : '>';
+          need(`(${field} ${past} ? OR (${field} = ? AND ${column} < ?) OR ${field} IS NULL)`, last, last, options.before);
+        }
+      }
+    } else if (options.before !== undefined) {
+      need(`${column} < ?`, options.before);
+    }
     const rows = this.#db
-      .prepare(
-        `SELECT * FROM entry WHERE type = ? AND (? IS NULL OR ${column} < ?)${' AND data -> ? = ?'.repeat(where.length)} ORDER BY ${column} DESC LIMIT ?`,
-      )
-      .all(
-        type,
-        options.before ?? null,
-        options.before ?? null,
-        ...where.flatMap(({ key, value }) => [`$."${key}"`, JSON.stringify(value)]),
-        limit + 1,
-      ) as EntryRow[];
+      .prepare(`SELECT * FROM entry WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+      .all(...values, limit + 1) as EntryRow[];
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {

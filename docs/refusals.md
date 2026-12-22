@@ -546,7 +546,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A list with a parameter it does not take**
 
-> There is no "?page=". A list takes ?limit=, ?cursor= and a field after "data.", like ?data.title=Soup.
+> There is no "?page=". A list takes ?limit=, ?cursor=, ?sort= and a field after "data.", like ?data.title=Soup.
 
 **A limit out of range**
 
@@ -584,9 +584,21 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > ?data.about= can't be used: About has to be the id of an entry, as the API gives it, not "Soup".
 
+**A list from a value on, for a field that has no order**
+
+> ?data.title.from= can't be used: only a number or a date has a from and a to, and Title is neither.
+
+**A list sorted by text**
+
+> ?sort= can't be used: entries can be sorted by a number or a date, and Title is neither.
+
+**A sort that is not one**
+
+> ?sort= takes one field after "data.", like ?sort=data.day, or ?sort=-data.day for the other way round.
+
 **A cursor from a list with other filters**
 
-> This ?cursor= is from a list with other filters. Send the same ?data.…= as for the page before, or leave the cursor out to start over.
+> This ?cursor= is from a list with other filters or another sort. Send the same ones as for the page before, or leave the cursor out to start over.
 
 **A list filtered by a removed field**
 
