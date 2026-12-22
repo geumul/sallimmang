@@ -13,7 +13,7 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
   saves nothing stay outlined. At most one filled button in a form. A link that starts the page's main task
   (**Add an entry**) is `class="button main"`, inside `class="actions"`.
 - **A list of things to open** is `class="rows"`: the name in `<b>` inside the link, what else there is to say under it.
-  The whole row is the link's to click.
+  The whole row is the first link's to click; a second link (**Change**) sits above it.
 - **Boxes** (text, password, file, dropdown, long text) fill the column and are at least 44px tall. Buttons too. The
   column is 40rem at most. A refused box is outlined in the refusal's colour.
 - **A red border** (`role="alert"`) is a refusal. **A green one** (`role="status"`) says something happened.
@@ -23,5 +23,5 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
 
 ## Done so far
 
-The header, colours, buttons, boxes and messages are on every page. The entry list is laid out. The type form, the first
-page, the entry form, tokens and the file pages still have their old layout.
+The header, colours, buttons, boxes and messages are on every page. The types page and the entry list are laid out. The
+type form, the entry form, tokens and the file pages still have their old layout.

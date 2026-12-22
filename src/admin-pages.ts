@@ -121,12 +121,15 @@ dd { margin: 0 0 0.75rem; }
 .rows li:first-child { border-top: 0; }
 .rows li:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .rows a { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; text-decoration: none; }
-.rows a::after { content: ""; position: absolute; inset: 0; }
-.rows a:focus-visible { outline: none; }
-.rows a:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 7px; }
+.rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
+.rows li > a:first-child:focus-visible { outline: none; }
+.rows li > a:first-child:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 7px; }
 .rows b { min-width: 0; font-size: 1.1rem; }
 .rows .when, .rows p { color: var(--muted); font-size: 0.9rem; }
 .rows p { margin: 0.15rem 0 0; }
+.types li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
+.types li > a:first-child { font-size: 1.1rem; font-weight: 700; }
+.types li > a + a { position: relative; padding: 0.25rem 0; text-decoration: underline; }
 .hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
@@ -200,12 +203,12 @@ export function homePage(types: TypeRecord[], loaded = false): Html {
     'Types',
     html`<h1>Types</h1>
 ${loaded ? status('Loaded.') : ''}
-<p><a href="/admin/new-type">Make a type</a> · <a href="/admin/load-types">Load types from a file</a></p>
+<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>
 ${
   types.length === 0
     ? html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
-    : html`<ul>${types.map(
-        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> · <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
+    : html`<ul class="rows types">${types.map(
+        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
       )}</ul>
 <p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`
 }`,
