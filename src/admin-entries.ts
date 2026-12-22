@@ -86,7 +86,7 @@ const byName = new Intl.Collator('en', { numeric: true });
 // go by are numbered, oldest first. No ids: they tell the person choosing nothing.
 export function pickerOptions(store: Store, type: TypeRecord, entries: Iterable<Entry>): { id: string; name: string }[] {
   const all = Array.from(entries);
-  const names = namesOf(store, type, all);
+  const names = namesOf(store, type, all, 'every');
   const more = tellingApart(names);
   const rows = all.map((entry, i) => {
     const [first = 'Untitled entry'] = names[i]!;

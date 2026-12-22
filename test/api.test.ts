@@ -19,8 +19,8 @@ type Call = { token?: string | null; body?: unknown; raw?: string | Buffer<Array
 async function serve(t: TestContext) {
   const store = openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-api-')), 'data.sqlite'));
   store.createType({ key: 'recipe', label: 'Recipe', fields });
-  const write = issueToken(store, { name: 'script', access: 'read+write' });
-  const read = issueToken(store, { name: 'viewer', access: 'read' });
+  const write = issueToken(store, { name: 'script', access: 'read+write', types: 'every' });
+  const read = issueToken(store, { name: 'viewer', access: 'read', types: 'every' });
   const app = buildApp({ store, password: 'test-password' });
   const base = await app.listen({ host: '127.0.0.1', port: 0 });
   t.after(async () => {

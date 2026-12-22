@@ -369,7 +369,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
       const page = store.listEntries(type.key, { limit: LIST_SHOWN, before: safe });
       const notes = { deleted: request.query.deleted === '1' };
-      const names = listNames(store, type, page.entries);
+      const names = listNames(store, type, page.entries, 'every');
       return sendHtml(reply, 200, entryListPage(type, page, names, store.countEntries(type.key), notes));
     },
   );
@@ -388,7 +388,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const newId = ourId(request.query.id);
       if (newId === undefined) return reply.redirect(blankForm(type.key, text), 303);
       const entry = text ? store.getEntry(type.key, text) : undefined;
-      const added = entry && { id: entry.id, name: entryName(store, type, entry) };
+      const added = entry && { id: entry.id, name: entryName(store, type, entry, 'every') };
       const count = store.countEntries(type.key);
       return sendForm(reply, 200, { type, values: blankValues(type), version: 0, newId, added, count });
     },
@@ -463,19 +463,19 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
-    return sendHtml(reply, 200, entryDeletePage(type, entry, entryName(store, type, entry), entry.version, false));
+    return sendHtml(reply, 200, entryDeletePage(type, entry, entryName(store, type, entry, 'every'), entry.version, false));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const version = versionSent(formOf(request));
-    const result = deleteEntry(store, type.key, request.params.id, version);
+    const result = deleteEntry(store, type.key, request.params.id, version, 'every');
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?deleted=1`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, entryGonePage(type.key));
-    const name = entryName(store, type, entry);
+    const name = entryName(store, type, entry, 'every');
     if (result.reason === 'pointed-at') return sendHtml(reply, 422, entryDeletePage(type, entry, name, version, false, result.groups));
     return sendHtml(reply, 422, entryDeletePage(type, entry, name, version, true));
   });
@@ -496,7 +496,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const message = 'Choose read or read and write for this token.';
       return sendHtml(reply, 422, tokensPage(store.listTokens(), { notice: { message } }));
     }
-    const { secret } = issueToken(store, { name, access });
+    // Every type, until this page asks which (#95).
+    const { secret } = issueToken(store, { name, access, types: 'every' });
     return sendHtml(reply, 200, tokensPage(store.listTokens(), { created: { name, secret } }));
   });
 
@@ -761,7 +762,7 @@ function lostFailure(store: Store, sent: Lost[]): EntryFailure {
   const lost = sent.map((item) => {
     const type = item.target === undefined ? undefined : store.getType(item.target);
     const entry = type && store.getEntry(type.key, item.text.trim());
-    return type && entry ? { ...item, text: entryName(store, type, entry) } : item;
+    return type && entry ? { ...item, text: entryName(store, type, entry, 'every') } : item;
   });
   const names = lost.map((item) => `"${item.label}"`).join(', ');
   return {
@@ -778,7 +779,7 @@ function namedEntries(store: Store, current: TypeRecord | undefined, ids: string
   const type = current ? store.getType(current.key) : undefined;
   const listed = ids.slice(0, NOTICE_ENTRIES);
   const found = type ? listed.flatMap((id) => store.getEntry(type.key, id) ?? []) : [];
-  const names = new Map(type ? listNames(store, type, found).map((name, i) => [found[i]!.id, name]) : []);
+  const names = new Map(type ? listNames(store, type, found, 'every').map((name, i) => [found[i]!.id, name]) : []);
   const shown = listed.map((id) => ({ id, name: names.get(id) ?? id }));
   return { entries: shown, moreEntries: Math.max(0, ids.length - shown.length) };
 }

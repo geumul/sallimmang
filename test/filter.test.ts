@@ -31,7 +31,7 @@ async function kitchen(t: TestContext) {
   });
   assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
   assert.ok(createType(store, { label: 'Recipe', fields: all }).ok);
-  const token = issueToken(store, { name: 'site', access: 'read' }).secret;
+  const token = issueToken(store, { name: 'site', access: 'read', types: 'every' }).secret;
 
   function add(data: Record<string, unknown>, type = 'recipe') {
     const made = createEntry(store, type, data);

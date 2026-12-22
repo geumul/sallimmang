@@ -141,7 +141,7 @@ test('a required reference to a type with no entries yet is allowed', async (t) 
 test('a script gives a recipe a cook, reads it, and can not delete that person', async (t) => {
   const { store, app } = await box(t);
   kitchen(store);
-  const headers = { authorization: `Bearer ${issueToken(store, { name: 'script', access: 'read+write' }).secret}` };
+  const headers = { authorization: `Bearer ${issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret}` };
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => {
     const res = await app.inject({ method, url: `/api${url}`, headers, payload });
     return { status: res.statusCode, body: res.body === '' ? undefined : res.json() };
@@ -180,7 +180,7 @@ test('an entry that only points at itself can be deleted', async (t) => {
   assert.ok(change(store, 'person', [kept(name), ref('Mentor', 'person')]).ok);
   const ana = add(store, 'person', { name: 'Ana' });
   assert.ok(updateEntry(store, 'person', ana.id, 1, { mentor: ana.id }).ok);
-  assert.deepEqual(deleteEntry(store, 'person', ana.id, 2), { ok: true });
+  assert.deepEqual(deleteEntry(store, 'person', ana.id, 2, 'every'), { ok: true });
 });
 
 test('a long list of what points at an entry names 50 and counts the rest', async (t) => {
@@ -188,7 +188,7 @@ test('a long list of what points at an entry names 50 and counts the rest', asyn
   kitchen(store);
   const ana = add(store, 'person', { name: 'Ana' });
   for (let i = 1; i <= 53; i++) add(store, 'recipe', { title: `Dish ${i}`, cook: ana.id });
-  const refused = deleteEntry(store, 'person', ana.id, 1);
+  const refused = deleteEntry(store, 'person', ana.id, 1, 'every');
   assert.ok(!refused.ok && refused.reason === 'pointed-at');
   const [group] = refused.groups;
   assert.deepEqual([group!.count, group!.entries.length, group!.more], [53, 50, 3]);

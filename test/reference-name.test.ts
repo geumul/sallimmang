@@ -29,7 +29,7 @@ function hotel(t: TestContext) {
     assert.ok(saved.ok, saved.ok ? '' : JSON.stringify(saved));
     return saved.entry;
   };
-  const called = (entry: Entry) => entryName(store, store.getType(entry.type)!, entry);
+  const called = (entry: Entry) => entryName(store, store.getType(entry.type)!, entry, 'every');
   type('Guest', [text('Name')]);
   type('Room', [text('Colour')]);
   return { store, type, add, called };
@@ -51,7 +51,7 @@ test('the refusal to delete what a booking points at tells the bookings apart, d
   const ana = add('guest', { name: 'Ana' });
   add('booking', { from: '2026-12-24', guest: ana.id, room: add('room', { colour: 'Blue' }).id });
   add('booking', { from: '2026-12-24', guest: ana.id, room: add('room', { colour: 'Red' }).id });
-  const refused = deleteEntry(store, 'guest', ana.id, 1);
+  const refused = deleteEntry(store, 'guest', ana.id, 1, 'every');
   assert.ok(!refused.ok && refused.reason === 'pointed-at');
   assert.match(pointingSentence(refused.groups[0]!), /They are: Ana – Blue, Ana – Red\.$/);
 });
@@ -69,13 +69,13 @@ test('text comes before what an entry points at, which comes before its numbers,
   const data = { from: '2026-12-22', state: 'confirmed', nights: 2, note: 'Late' };
   const booking = store.getType('booking')!;
   const [pointing, not] = [add('booking', { ...data, guest: ana.id }), add('booking', data)];
-  const names = namesOf(store, booking, [pointing, not]);
+  const names = namesOf(store, booking, [pointing, not], 'every');
   assert.deepEqual(names[0], ['Late', 'Ana', '2026-12-22', '2', 'Confirmed']);
   // With nothing picked the fields go in their own order, as they always have.
   assert.deepEqual(names[1], ['2026-12-22', '2', 'Late', 'Confirmed']);
   // Picked but nameless counts as picked: the order doesn't change the day somebody gives that guest a name.
   const nameless = add('booking', { ...data, guest: add('guest', {}).id });
-  assert.deepEqual(namesOf(store, booking, [nameless])[0], ['Late', '2026-12-22', '2', 'Confirmed']);
+  assert.deepEqual(namesOf(store, booking, [nameless], 'every')[0], ['Late', '2026-12-22', '2', 'Confirmed']);
 });
 
 test('in a dropdown, two with the same text are told apart by what they point at, and so are two pointing alike by date', (t) => {
@@ -128,12 +128,12 @@ test('two stays that read alike get their next field, in a list and in the refus
   const second = add('booking', { from: '2027-01-02', guest: ana.id, room: blue });
   const other = add('booking', { from: '2027-01-02', guest: ana.id, room: add('room', { colour: 'Red' }).id });
   // Only the two that share a name get more.
-  assert.deepEqual(listNames(store, store.getType('booking')!, [first, second, other]), [
+  assert.deepEqual(listNames(store, store.getType('booking')!, [first, second, other], 'every'), [
     'Ana – Blue, 2026-12-24',
     'Ana – Blue, 2027-01-02',
     'Ana – Red',
   ]);
-  const refused = deleteEntry(store, 'guest', ana.id, 1);
+  const refused = deleteEntry(store, 'guest', ana.id, 1, 'every');
   assert.ok(!refused.ok && refused.reason === 'pointed-at');
   assert.match(pointingSentence(refused.groups[0]!), /They are: Ana – Blue \(2026-12-24\), Ana – Blue \(2027-01-02\), Ana – Red\.$/);
 });
@@ -141,7 +141,7 @@ test('two stays that read alike get their next field, in a list and in the refus
 test('entries with the same name and nothing more to go by keep the plain name', (t) => {
   const { store, add } = hotel(t);
   const guests = [add('guest', { name: 'Ana' }), add('guest', { name: 'Ana' })];
-  assert.deepEqual(listNames(store, store.getType('guest')!, guests), ['Ana', 'Ana']);
+  assert.deepEqual(listNames(store, store.getType('guest')!, guests, 'every'), ['Ana', 'Ana']);
 });
 
 test("two drills Ana has are told apart by their dates, and by nothing when there's nothing", (t) => {
@@ -151,11 +151,11 @@ test("two drills Ana has are told apart by their dates, and by nothing when ther
   const drill = (since: string | null) => add('tool', { name: 'Drill', borrowed_by: ana.id, since });
   const drills = [drill('2026-12-01'), drill('2026-12-20'), drill(null)];
   const tool = store.getType('tool')!;
-  assert.deepEqual(listNames(store, tool, drills), ['Drill, 2026-12-01', 'Drill, 2026-12-20', 'Drill']);
+  assert.deepEqual(listNames(store, tool, drills, 'every'), ['Drill, 2026-12-01', 'Drill, 2026-12-20', 'Drill']);
   assert.deepEqual(pickerOptions(store, tool, drills.slice(0, 2)).map((option) => option.name), ['Drill, 2026-12-01', 'Drill, 2026-12-20']);
-  const refused = deleteEntry(store, 'guest', ana.id, 1);
+  const refused = deleteEntry(store, 'guest', ana.id, 1, 'every');
   assert.ok(!refused.ok && refused.reason === 'pointed-at');
   assert.match(pointingSentence(refused.groups[0]!), /They are: Drill \(2026-12-01\), Drill \(2026-12-20\), Drill\.$/);
   // The same all the way: the name, and not "Drill, Ana" on both.
-  assert.deepEqual(listNames(store, tool, [drills[2]!, drill(null)]), ['Drill', 'Drill']);
+  assert.deepEqual(listNames(store, tool, [drills[2]!, drill(null)], 'every'), ['Drill', 'Drill']);
 });

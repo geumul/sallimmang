@@ -42,8 +42,8 @@ test('the server stopped and its one file copied: a clean server on the copy has
     });
     store.createType({ key: 'pantry', label: '살림', fields: [text('item', '품목')] });
     return {
-      writer: issueToken(store, { name: 'script', access: 'read+write' }).secret,
-      reader: issueToken(store, { name: 'viewer', access: 'read' }).secret,
+      writer: issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret,
+      reader: issueToken(store, { name: 'viewer', access: 'read', types: 'every' }).secret,
     };
   });
 
