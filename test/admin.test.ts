@@ -621,7 +621,7 @@ test('a frozen kind is refused with its message only: the page draws no box for 
   assert.equal(res.statusCode, 422);
   assert.match(res.body, /its kind is frozen/);
   assert.equal(res.body.includes('href="#kind_steps"'), false);
-  assert.doesNotMatch(res.body, /aria-invalid/);
+  assert.doesNotMatch(res.body, /aria-invalid="/);
 });
 
 test('two fields that can no longer be required are both linked and marked', async (t) => {

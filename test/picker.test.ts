@@ -237,7 +237,7 @@ test('entries made of references are named after what they point at, on every pa
   const ana = add('person', { name: 'Ana' });
   const shift = add('shift', { who: ana.id });
 
-  assert.match((await send('GET', '/admin/types/shift/entries')).body, />Ana,\nsaved /);
+  assert.match((await send('GET', '/admin/types/shift/entries')).body, /<b>Ana<\/b><span class="hush">, <\/span><span class="when">saved /);
   assert.match((await blank(`/admin/types/shift/entries/new`)).body, /<option value="[^"]+">Ana<\/option>/);
   assert.match((await send('GET', `/admin/types/shift/entries/${shift.id}/delete`)).body, /<p>"Ana" will be gone for good\./);
   const added = await send('POST', '/admin/types/shift/entries', { f_who: ana.id });

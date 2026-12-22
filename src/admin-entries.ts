@@ -141,6 +141,40 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
   return [...fields, ['Saved', personTime(entry.updatedAt)]];
 }
 
+// The most fields a row of the list shows under its name.
+const ROW_FIELDS = 3;
+
+// What the list says about each entry under its name: its first few filled fields, leaving out what the name already
+// says. Long text never: a row is for telling entries apart, not for reading them. Reads the page's entries and what
+// they point at, never the whole type.
+export function rowDetails(store: Store, type: TypeRecord, entries: readonly Entry[]): [label: string, text: string][][] {
+  const names = namesOf(store, type, entries, 'every');
+  const more = tellingApart(names);
+  const fields = visibleFieldsOf(type).filter((field) => field.kind !== 'long_text');
+  const targets = store.targetsOf(entries.map((entry) => entry.id));
+  const called = new Map<string, string>();
+  const nameOf = (id: string): string => {
+    const target = targets.get(id);
+    if (!target) return '';
+    let name = called.get(id);
+    if (name === undefined) called.set(id, (name = entryName(store, store.getType(target.type)!, target, 'every')));
+    return name;
+  };
+  return entries.map((entry, i) => {
+    const said = [names[i]![0], more[i]];
+    const details: [string, string][] = [];
+    for (const field of fields) {
+      if (details.length === ROW_FIELDS) break;
+      const stored = textIn(entry.data, field.key).trim();
+      const text = stored === '' ? '' : field.kind === 'reference' ? nameOf(stored) : shownAs(field, stored);
+      // A name is cut at 80 characters, so the same is compared with it.
+      if (text === '' || said.includes(text.length > 80 ? `${text.slice(0, 80)}…` : text)) continue;
+      details.push([field.label, text.length > 60 ? `${text.slice(0, 60)}…` : text]);
+    }
+    return details;
+  });
+}
+
 // The form as a person opens it: each visible field as it is stored.
 export function valuesOf(type: TypeRecord, entry: Entry): Map<string, string> {
   return new Map(
@@ -234,25 +268,33 @@ export function versionSent(sent: URLSearchParams): number {
 export function entryListPage(
   type: TypeRecord,
   page: { entries: Entry[]; next: number | null },
-  // What each of the page's entries is called, in the same order.
+  // What each of the page's entries is called, and what's said under the name, in the same order.
   names: readonly string[],
+  details: readonly (readonly [string, string][])[],
   total: number,
   notes: { deleted?: boolean },
 ): Html {
+  const list = `/admin/types/${type.key}/entries`;
   return layout(
     `${type.label} entries`,
     html`<h1>${type.label} entries</h1>
 ${notes.deleted ? status('Deleted.') : ''}
-<p><a href="/admin/types/${type.key}/entries/new">Add an entry</a> · <a href="/admin/types/${type.key}">Change this type</a></p>
+<p class="actions"><a href="${list}/new" class="button main">Add an entry</a> <a href="/admin/types/${type.key}">Change this type</a></p>
 ${
   total === 0
     ? html`<p>No entries yet.</p>`
-    : html`<p>${total} in all, newest saved first.</p>
-<ol>${page.entries.map(
-        (entry, i) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}">${names[i]!},
-saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></a></li>`,
-      )}</ol>
-${page.next === null ? '' : html`<p><a href="/admin/types/${type.key}/entries?before=${page.next}">Older entries</a></p>`}`
+    : html`<p class="quiet">${total} in all, newest saved first.</p>
+${
+  // An "Older entries" link followed after those entries were deleted.
+  page.entries.length === 0
+    ? html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
+    : html`<ul class="rows">${page.entries.map(
+        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></span></a>${
+          details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
+        }</li>`,
+      )}</ul>`
+}
+${page.next === null ? '' : html`<p><a href="${list}?before=${page.next}">Older entries</a></p>`}`
 }
 <p><a href="/admin">Back to types</a></p>`,
     true,
