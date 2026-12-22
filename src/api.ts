@@ -218,7 +218,7 @@ function refused(result: Refusal | PointedAt, params: { type: string; id?: strin
 }
 
 function noType(key: string): string {
-  return `There is no type "${key}". GET /api/types lists the ones there are.`;
+  return `There is no type "${key}". GET /api/types lists the ones this token can open.`;
 }
 
 function typeNamed(store: Store, key: string): TypeRecord {

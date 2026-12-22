@@ -3,7 +3,7 @@
 
 import { html, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
-import type { FieldDef, Token, TypeRecord } from './store.ts';
+import type { FieldDef, Opens, Token, TypeRecord } from './store.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
@@ -547,31 +547,53 @@ function boxOf(draft: TypeDraft, pointer: BoxPointer): string | undefined {
 
 export function tokensPage(
   tokens: Token[],
-  options: { notice?: Notice; created?: { name: string; secret: string } },
+  types: TypeRecord[],
+  options: {
+    notice?: Notice;
+    created?: { name: string; secret: string; types: Opens };
+    // A refused form, as it was sent.
+    sent?: { name: string; access: string | null; types: readonly string[] };
+  },
 ): Html {
+  const { sent } = options;
+  const labels = new Map(types.map((type) => [type.key, type.label]));
+  const named = (opens: Opens): string =>
+    opens === 'every'
+      ? 'every type, also ones added later'
+      : opens.map((key) => labels.get(key) ?? key).join(', ') || 'none, so it opens nothing';
   return layout(
     'Tokens',
     html`<h1>Tokens</h1>
-<p>A token is a password for a program. With one it can see your entries, or also change them, without your admin password.</p>
-${options.created ? created(options.created) : ''}
+<p>A token is a password for a program. With one it can see the entries of the types you tick, or also change them, without your admin password.</p>
+${options.created ? created(options.created, named(options.created.types)) : ''}
 ${notice(options.notice)}
 <h2>Make a token</h2>
-<form method="post" action="/admin/tokens">
-<p><label for="token_name">Name</label><br><input id="token_name" name="name" type="text" required></p>
+${
+  types.length === 0
+    ? html`<p>There are no types yet. <a href="/admin/new-type">Make a type</a> first, then a token for it.</p>`
+    : html`<form method="post" action="/admin/tokens">
+<p><label for="token_name">Name</label><br><input id="token_name" name="name" type="text" value="${sent?.name ?? ''}" required></p>
 <fieldset>
 <legend>Access</legend>
-<p><input type="radio" id="access_read" name="access" value="read" checked> <label for="access_read">Read: see entries</label></p>
-<p><input type="radio" id="access_write" name="access" value="read+write"> <label for="access_write">Read and write: see, add, change and delete entries</label></p>
+<p><input type="radio" id="access_read" name="access" value="read"${sent?.access === 'read+write' ? '' : html` checked`}> <label for="access_read">Read: see entries</label></p>
+<p><input type="radio" id="access_write" name="access" value="read+write"${sent?.access === 'read+write' ? html` checked` : ''}> <label for="access_write">Read and write: see, add, change and delete entries</label></p>
+</fieldset>
+<fieldset>
+<legend>Types</legend>
+<p>The program gets the entries of the types you tick, and no others. A type you make later isn't one of them. Ticking a type doesn't tick the ones it points at.</p>
+${types.map((type) => typeBox(type, labels, sent?.types.includes(type.key) === true))}
 </fieldset>
 <p><button class="main">Make token</button></p>
-</form>
+</form>`
+}
 <h2>Existing tokens</h2>
 ${
   tokens.length === 0
     ? html`<p>No tokens yet.</p>`
-    : html`<ul>${tokens.map(
+    : html`<p>A token's types can't be changed. For other types, make a new token, give it to the program, then delete the old one.</p>
+<ul>${tokens.map(
         (token) => html`<li>
-<p>${token.name}: ${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time></p>
+<p>${token.name}: ${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time><br>Types: ${named(token.types)}</p>
 <form method="post" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
 </li>`,
       )}</ul>`
@@ -580,10 +602,21 @@ ${
   );
 }
 
-function created(token: { name: string; secret: string }): Html {
+// One type to tick, saying which others it points at: without them the program gets ids it can't look up.
+function typeBox(type: TypeRecord, labels: ReadonlyMap<string, string>, ticked: boolean): Html {
+  const targets = new Set(
+    type.fields.flatMap((field) => (!field.hidden && field.target && field.target !== type.key ? [field.target] : [])),
+  );
+  const points = targets.size === 0 ? '' : ` (points at ${[...targets].map((key) => labels.get(key) ?? key).join(', ')})`;
+  const id = `type_${type.key}`;
+  return html`<p><input type="checkbox" id="${id}" name="types" value="${type.key}"${ticked ? html` checked` : ''}> <label for="${id}">${type.label}${points}</label></p>`;
+}
+
+function created(token: { name: string; secret: string }, types: string): Html {
   return html`<div role="status" tabindex="-1" autofocus>
 <p>Token "${token.name}" is made. It is shown only this once, so copy it now and paste it into the program that will use it.</p>
 <p><code>${token.secret}</code></p>
+<p>Types: ${types}</p>
 </div>`;
 }
 

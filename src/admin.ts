@@ -483,23 +483,26 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Tokens
 
-  app.get('/tokens', async (_request, reply) => sendHtml(reply, 200, tokensPage(store.listTokens(), {})));
+  const tokens = (options: Parameters<typeof tokensPage>[2] = {}) => tokensPage(store.listTokens(), store.listTypes(), options);
+
+  app.get('/tokens', async (_request, reply) => sendHtml(reply, 200, tokens()));
 
   app.post('/tokens', async (request, reply) => {
-    const sent = formOf(request);
-    const name = (sent.get('name') ?? '').trim();
-    const access = sent.get('access');
-    if (name === '') {
-      const message = 'A token needs a name, so you can tell it apart later. Give it one, like recipe site.';
-      return sendHtml(reply, 422, tokensPage(store.listTokens(), { notice: { message } }));
+    const form = formOf(request);
+    const name = (form.get('name') ?? '').trim();
+    const access = form.get('access');
+    const types = form.getAll('types');
+    const refuse = (message: string) =>
+      sendHtml(reply, 422, tokens({ notice: { message }, sent: { name: form.get('name') ?? '', access, types } }));
+    if (name === '') return refuse('A token needs a name, so you can tell it apart later. Give it one, like recipe site.');
+    if (access !== 'read' && access !== 'read+write') return refuse('Choose read or read and write for this token.');
+    // A type's key can change until it has an entry, so a box ticked on an older page may name none.
+    if (!types.every((key) => store.getType(key))) {
+      return refuse('The types changed after you opened this page, so no token was made. Check the ticks under Types, then press Make token again.');
     }
-    if (access !== 'read' && access !== 'read+write') {
-      const message = 'Choose read or read and write for this token.';
-      return sendHtml(reply, 422, tokensPage(store.listTokens(), { notice: { message } }));
-    }
-    // Every type, until this page asks which (#95).
-    const { secret } = issueToken(store, { name, access, types: 'every' });
-    return sendHtml(reply, 200, tokensPage(store.listTokens(), { created: { name, secret } }));
+    if (types.length === 0) return refuse('Tick at least one type for this token.');
+    const { secret, token } = issueToken(store, { name, access, types });
+    return sendHtml(reply, 200, tokens({ created: { name, secret, types: token.types } }));
   });
 
   app.post<{ Params: { id: string } }>('/tokens/:id/revoke', async (request, reply) => {

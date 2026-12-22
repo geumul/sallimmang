@@ -33,7 +33,9 @@ export type PointingGroup = {
 export type PointedAt = {
   ok: false;
   reason: 'pointed-at';
-  // What the one being deleted is called.
+  // The one being deleted: its type, its id, and what it's called.
+  type: string;
+  id: string;
   name: string;
   groups: PointingGroup[];
   // How many entries point at it from types the caller can't open. They're in no group: a count is all that's said.
@@ -109,7 +111,7 @@ export function pointingSentence({ says, lead, entries, more }: PointingGroup): 
 }
 
 // The whole refusal, for a caller that gets it as text.
-export function pointedSentence({ name, groups, unseen }: PointedAt): string {
+export function pointedSentence({ type, id, name, groups, unseen }: PointedAt): string {
   const seen = groups.map(pointingSentence);
   if (unseen === 0) return seen.join(' ');
   const one = unseen === 1;
@@ -117,12 +119,13 @@ export function pointedSentence({ name, groups, unseen }: PointedAt): string {
   const rest =
     `${also ? '' : 'Not deleted: '}${one ? '1 entry' : `${unseen} entries`} this token can't see ` +
     `${also ? 'also ' : ''}${one ? 'points' : 'point'} at "${name}". ` +
-    `Try deleting "${name}" in the admin: the page there says what to do.`;
+    // By address, not by name: the admin may call it something else, when the token's name for it can't borrow (#95).
+    `Try deleting it in the admin, at /admin/types/${type}/entries/${id}/delete: the page there says what to do.`;
   return [...seen, rest].join(' ');
 }
 
 // One group for each type and field that points at the entry, and a bare count of the entries the caller can't open.
-function pointingAt(store: Store, target: Entry, opens: Opens): { name: string; groups: PointingGroup[]; unseen: number } {
+function pointingAt(store: Store, target: Entry, opens: Opens): Omit<PointedAt, 'ok' | 'reason'> {
   const found = new Map<string, { type: string; field: string; ids: string[] }>();
   // By id: an entry that points through two fields is one entry.
   const unseen = new Set<string>();
@@ -157,5 +160,5 @@ function pointingAt(store: Store, target: Entry, opens: Opens): { name: string; 
     const lead = one ? 'It is:' : 'They are:';
     return { says, lead, more, type: typeKey, field: fieldKey, removed: field.hidden, count, entries };
   });
-  return { name, groups, unseen: unseen.size };
+  return { type: target.type, id: target.id, name, groups, unseen: unseen.size };
 }

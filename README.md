@@ -55,8 +55,8 @@ Press **Make type**. Each field now has a key: `title`, `cook_time`, `method`. S
 **5. Add a recipe.** On the page you're on, choose **Entries of this type**, then **Add an entry**. Fill in the title and
 the cook time, in minutes, just the number. Press **Add entry**.
 
-**6. Make a token.** Choose **Tokens**, name it `my script`, keep **Read**, press **Make token**. Copy it now, it's shown
-once.
+**6. Make a token.** Choose **Tokens**, name it `my script`, keep **Read**, tick **Recipe**, press **Make token**. Copy it
+now, it's shown once.
 
 **7. Read it.** In a second terminal, in any folder, save this as `recipes.mjs` with your token pasted in:
 
@@ -81,6 +81,15 @@ That's your recipe.
 ## API
 
 Every request needs a token, sent as `Authorization: Bearer <token>`. A read token can only read.
+
+A token gets the entries of the types you ticked when you made it, and no others:
+
+- `GET /api/types` lists only those. Asking for another type's entries is a 403.
+- A reference still says its `target` and holds an id, also when you didn't tick that type. To read what it points at,
+  make a token with both ticked.
+- If entries of other types stop a delete, the 409 says how many, not what they are, and where in the admin to look.
+- You can't change a token's types, and a type made later isn't added. Make a new token and delete the old one. Tokens
+  made before there was a choice still open every type.
 
 ```
 GET    /api/types

@@ -131,7 +131,7 @@ test('a token for one type gets nothing of another, by any route or address', as
   // A type that isn't there is the 404 it always was.
   const none = await call(forGuests, 'GET', '/api/types/nothing/entries');
   assert.equal(none.status, 404);
-  assert.equal(message(none), 'There is no type "nothing". GET /api/types lists the ones there are.');
+  assert.equal(message(none), 'There is no type "nothing". GET /api/types lists the ones this token can open.');
 
   // Pointing at what it can't open is fine: it takes the id, and an id is all that comes back.
   const forBookings = tokenFor(['booking']);
@@ -151,7 +151,7 @@ test('a refused delete counts what the token can\'t see, and says nothing else a
     assert.equal(answer.status, 409);
     return message(answer);
   };
-  const next = 'Try deleting "Ana" in the admin: the page there says what to do.';
+  const next = `Try deleting it in the admin, at /admin/types/guest/entries/${ana.id}/delete: the page there says what to do.`;
 
   // Through two fields, and still one entry.
   add('booking', { wombat: 'Quokka', host: ana.id, numbat: ana.id });
