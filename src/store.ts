@@ -294,12 +294,13 @@ export class Store {
   }
 
   // Stores the data it is given, as a whole. Merging with the saved values (so hidden fields survive)
-  // is the caller's job, and so is validation.
-  createEntry(type: string, data: Data): Entry {
+  // is the caller's job, and so is validation. `wanted` is the new entry's id, unless an entry already has it.
+  createEntry(type: string, data: Data, wanted?: string): Entry {
     return this.transaction(() => {
       const record = this.getType(type);
       if (!record) throw new StoreError(`no type "${type}"`);
-      const id = randomUUID();
+      const free = wanted !== undefined && !this.#db.prepare('SELECT 1 FROM entry WHERE id = ?').get(wanted);
+      const id = free ? wanted : randomUUID();
       const stamp = now();
       // A new entry is both the newest saved and the newest created, so one counter value serves both.
       const seq = this.#nextSeq();

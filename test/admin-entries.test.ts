@@ -559,3 +559,65 @@ test('a field brought back while the form was open shows what is stored on the r
   assert.equal(saved.statusCode, 303);
   assert.equal(store.getEntry('recipe', entry.id)!.data['steps'], 'Chop and boil.');
 });
+
+// The id the blank form carries for the entry it will add.
+function formId(body: string): string {
+  const found = body.match(/<input type="hidden" name="id" value="([^"]*)">/);
+  assert.ok(found, 'the form carries an id');
+  return found[1]!;
+}
+
+const NEW = '/admin/types/recipe/entries/new';
+const ADD = '/admin/types/recipe/entries';
+
+test('Add pressed twice on one form saves one entry, and both presses get the same answer', async (t) => {
+  const { store, send } = await setUp(t);
+  const id = formId((await send('GET', NEW)).body);
+  assert.notEqual(formId((await send('GET', NEW)).body), id, 'each form as it is opened has its own');
+  const typed = { id, f_title: 'Dal', f_steps: 'Soak.\r\nBoil.', f_cook_time: '-0' };
+  const first = await send('POST', ADD, typed);
+  const second = await send('POST', ADD, typed);
+  assert.equal(first.statusCode, 303);
+  assert.equal(second.statusCode, 303);
+  assert.equal(first.headers.location, `${NEW}?added=${id}`);
+  assert.equal(second.headers.location, first.headers.location);
+  assert.equal(store.countEntries('recipe'), 1);
+  assert.equal(store.getEntry('recipe', id)?.version, 1);
+});
+
+test('something else typed over a form that was already added is saved as well', async (t) => {
+  const { store, send } = await setUp(t);
+  const id = formId((await send('GET', NEW)).body);
+  await send('POST', ADD, { id, f_title: 'Dal' });
+  // Back brings the form up again with its old id.
+  const res = await send('POST', ADD, { id, f_title: 'Kimchi stew' });
+  assert.equal(res.statusCode, 303);
+  assert.notEqual(res.headers.location, `${NEW}?added=${id}`);
+  assert.deepEqual([...store.allEntries('recipe')].map((e) => e.data.title).sort(), ['Dal', 'Kimchi stew']);
+  assert.equal(store.getEntry('recipe', id)?.data.title, 'Dal');
+});
+
+test('a form that is refused comes back with the same id, and only a new entry has one', async (t) => {
+  const { store, send } = await setUp(t);
+  const id = formId((await send('GET', NEW)).body);
+  const refused = await send('POST', ADD, { id, f_title: '', f_steps: 'Boil.' });
+  assert.equal(refused.statusCode, 422);
+  assert.equal(formId(refused.body), id);
+  const done = await send('POST', ADD, { id, f_title: 'Dal', f_steps: 'Boil.' });
+  assert.equal(done.headers.location, `${NEW}?added=${id}`);
+  assert.doesNotMatch((await send('GET', `${ADD}/${id}`)).body, /name="id"/);
+  assert.equal(store.countEntries('recipe'), 1);
+});
+
+test('an id we could not have made, or one in use by another type, gets a fresh one', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createType({ key: 'note', label: 'Note', fields: [fields[0]!] });
+  const note = store.createEntry('note', { title: 'Dal' });
+  for (const id of ['1', '', note.id]) {
+    const res = await send('POST', ADD, { id, f_title: 'Dal' });
+    assert.equal(res.statusCode, 303, `id "${id}"`);
+    assert.notEqual(res.headers.location, `${NEW}?added=${id}`);
+  }
+  assert.equal(store.countEntries('recipe'), 3);
+  assert.equal(store.countEntries('note'), 1);
+});

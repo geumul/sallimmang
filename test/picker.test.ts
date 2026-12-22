@@ -137,7 +137,9 @@ test('updating the lists keeps what was typed, shows who was added since, and sa
   // After the main button, so Enter still adds.
   assert.match(before.body, /<button class="main">Add entry<\/button> <button name="lists" value="update">Update the lists<\/button>/);
   add('person', { name: 'Ana' });
-  const res = await send('POST', ADD, { f_title: 'Soup', f_cook: '', lists: 'update' });
+  const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const res = await send('POST', ADD, { id, f_title: 'Soup', f_cook: '', lists: 'update' });
+  assert.ok(res.body.includes(`name="id" value="${id}"`), 'the form keeps its id');
   assert.equal(res.statusCode, 200);
   // The keyboard goes to the dropdown, not the line at the top, and the dropdown carries the line.
   assert.match(res.body, /<div role="status"><p id="updated">Lists updated\. Nothing is saved yet\.<\/p><\/div>/);
