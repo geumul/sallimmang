@@ -11,6 +11,7 @@ import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import type { PointingGroup } from './entries.ts';
 import { entryName, namesIn, textIn } from './entry-name.ts';
+import { personTime } from './person-time.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
 
@@ -203,17 +204,6 @@ export function idSent(sent: URLSearchParams): string | undefined {
 export function versionSent(sent: URLSearchParams): number {
   const text = sent.get('version');
   return text === null ? Number.NaN : Number(text);
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-// A stored ISO time as a person reads it: "22 Dec 2026, 07:23 UTC". The machine form stays in the datetime attribute.
-export function personTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
 }
 
 // One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.

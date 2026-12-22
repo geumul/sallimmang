@@ -1,8 +1,8 @@
 // The admin's pages. Every one is server-rendered through the html helper, so nothing typed by a person
 // reaches the page unescaped. Works without JavaScript; nothing here needs it.
 
-import { personTime } from './admin-entries.ts';
 import { html, type Html } from './html.ts';
+import { personTime } from './person-time.ts';
 import type { FieldDef, Token, TypeRecord } from './store.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
