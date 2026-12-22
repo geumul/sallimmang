@@ -10,6 +10,7 @@ import { createEntry } from '../src/entries.ts';
 import { openStore, type FieldDef, type Store } from '../src/store.ts';
 import { FILE_VERSION, readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
+import { element } from './markup.ts';
 
 const HOST = 'localhost:3000';
 
@@ -116,7 +117,7 @@ test('loading the same file again changes nothing, not even the version', async 
   make(store);
   const preview = await pick(writeTypeFile(store.listTypes()));
   assert.match(preview.body, /Nothing to load/);
-  assert.doesNotMatch(preview.body, /<button class="main">Load<\/button>/);
+  assert.doesNotMatch(preview.body, element('button', 'Load'));
   assert.equal(store.getType('recipe')?.version, 1);
 });
 

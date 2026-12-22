@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { openStore, type FieldDef, type Store } from '../src/store.ts';
+import { element } from './markup.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -283,7 +284,7 @@ test('a type change refused for many entries names the first twenty by title and
   assert.equal([...res.body.matchAll(/<li><a href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+" target="_blank" rel="noopener">/g)].length, 20);
   assert.match(res.body, />Dish 0<\/a>/);
   assert.match(res.body, /and 3 more\. <a href="\/admin\/types\/recipe\/entries" target="_blank" rel="noopener">See all the entries of this type<\/a> \(opens in a new tab\)\./);
-  assert.doesNotMatch(res.body, />[0-9a-f]{8}-[0-9a-f-]{27}<\/a>/, 'names, not ids');
+  assert.doesNotMatch(res.body, element('a', '[0-9a-f]{8}-[0-9a-f-]{27}'), 'names, not ids');
 });
 
 test('an entry deleted while its form was open keeps the typed text on the page', async (t) => {
@@ -305,7 +306,7 @@ test('the delete page that was opened before a save has no delete button, only a
   store.updateEntry('recipe', made.id, 1, { title: 'Soup, changed' });
   const res = await send('POST', `/admin/types/recipe/entries/${made.id}/delete`, { version: '1' });
   assert.equal(res.statusCode, 422);
-  assert.doesNotMatch(res.body, /<button>Delete entry<\/button>/);
+  assert.doesNotMatch(res.body, element('button', 'Delete entry'));
   assert.match(res.body, /Back to the entry/);
 });
 
@@ -453,7 +454,7 @@ test('a yes or no is a dropdown that saves true, false, or nothing, and an entry
   const stale = await send('POST', `/admin/types/recipe/entries/${entry.id}`, { version: String(entry.version), f_vegetarian: 'false' });
   assert.equal(stale.statusCode, 422);
   assert.match(stale.body, /<dt>Vegetarian<\/dt><dd>Yes<\/dd>/);
-  assert.doesNotMatch(stale.body, /<dd>true<\/dd>/);
+  assert.doesNotMatch(stale.body, element('dd', 'true'));
 });
 
 test('a choice is a dropdown of its labels that saves the key, and the list and the page show the label, not the key', async (t) => {

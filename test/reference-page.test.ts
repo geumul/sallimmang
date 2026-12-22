@@ -10,6 +10,7 @@ import { buildApp } from '../src/app.ts';
 import { createEntry } from '../src/entries.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { changeType, createType } from '../src/types.ts';
+import { element } from './markup.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -45,7 +46,7 @@ test('with no type to point at, Reference is not offered', async (t) => {
   const { get } = await setUp(t);
   const page = (await get('/admin/new-type')).body;
   assert.doesNotMatch(page, /value="reference"/);
-  assert.doesNotMatch(page, /Points at<\/label>/);
+  assert.doesNotMatch(page, element('label', 'Points at'));
 });
 
 test('a reference is made by picking its type, and is asked for one when nothing is picked', async (t) => {
@@ -221,7 +222,8 @@ test('the delete page shows what the entry holds, not only its name, and a stale
   const stale = await post(url, { version: '0' });
   assert.equal(stale.statusCode, 422);
   assert.match(stale.body, /so nothing was deleted/);
-  assert.doesNotMatch(stale.body, /will be gone for good|<dl>|<button>Delete entry/);
+  assert.doesNotMatch(stale.body, /will be gone for good|<dl\b/);
+  assert.doesNotMatch(stale.body, element('button', 'Delete entry'));
 
   // A removed field's value goes with the entry, so the page says it's there.
   const person = store.getType('person')!;

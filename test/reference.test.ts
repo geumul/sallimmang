@@ -9,6 +9,7 @@ import { openStore, type Store } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { loadTypes, readTypeFile, tryTypes, writeTypeFile, type FileType, type LoadResult } from '../src/type-file.ts';
 import { changeType, createType, purgeField, type FieldChange, type RuleResult } from '../src/types.ts';
+import { element } from './markup.ts';
 
 const HOST = 'localhost:3000';
 
@@ -216,7 +217,8 @@ test('the delete page names and links what is in the way, and offers to remove t
   assert.equal(live.status, 422);
   assert.match(live.page, /<div role="alert" tabindex="-1" autofocus>/);
   assert.ok(live.page.includes(`Change it first, then delete. It is: <a href="/admin/types/recipe/entries/${soup.id}">Soup &lt;1&gt;</a>.</p>`), live.page);
-  assert.doesNotMatch(live.page, /<button>Delete entry|will be gone for good/);
+  assert.doesNotMatch(live.page, /will be gone for good/);
+  assert.doesNotMatch(live.page, element('button', 'Delete entry'));
 
   assert.ok(change(store, 'recipe', [{ from: 'title', label: 'Title', kind: 'text', required: false }]).ok);
   const removed = await remove();
