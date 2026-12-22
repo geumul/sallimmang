@@ -99,6 +99,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Kind of "Colour"
 
+**A reference with nothing picked under Points at**
+
+> "Cook" needs a type to point at. Pick one under Points at.
+>
+> Go to:
+>
+> - Points at of "Cook"
+
 **A key another type has**
 
 > There's already a type with the key "recipe". Pick another key for this one.
