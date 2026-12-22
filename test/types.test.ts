@@ -331,7 +331,7 @@ test('a stale field list is refused, even when it would only remove nothing new'
   ok(changeType(store, 'recipe', { version: opened, label: 'Recipe', fields: [title, steps, cook, { label: 'Source', kind: 'text', required: false }] }));
 
   const stale = refused(changeType(store, 'recipe', { version: opened, label: 'Recipe', fields: [title, steps] }));
-  assert.match(stale.message, /"Recipe" changed since you opened it, so this change was not saved\. Load it again/);
+  assert.match(stale.message, /^"Recipe" changed since you opened it, so this change was not saved\.$/);
   assert.equal(store.getType('recipe')!.fields.find((f) => f.key === 'source')!.hidden, false, 'Source stays visible');
 });
 
