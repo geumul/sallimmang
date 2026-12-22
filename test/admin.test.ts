@@ -363,15 +363,16 @@ test('a form sent while logged out changes nothing, and its page sends the same 
   assert.doesNotMatch(refused.body, /<recipes>/);
   assert.equal(store.listTypes().length, 0);
 
-  // What the button sends: the page's own hidden boxes, to the page's own action.
-  const action = refused.body.match(/<form method="post" action="([^"]+)">/)![1]!;
-  const kept = Object.fromEntries(
-    [...refused.body.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [unescape(m[1]!), unescape(m[2]!)]),
-  );
-  assert.deepEqual(kept, typed);
+  const { action, form } = sendAgainForm(refused.body);
+  assert.deepEqual(keptIn(form), typed);
+
+  // Pressed before logging in: the same page again, not wrapped a second time.
+  const early = await send('POST', action, { form });
+  assert.equal(early.statusCode, 401);
+  assert.deepEqual(sendAgainForm(early.body), { action, form });
 
   await logIn();
-  const again = await send('POST', action, { form: kept });
+  const again = await send('POST', action, { form });
   assert.equal(again.statusCode, 303);
   assert.equal(store.listTypes()[0]!.label, typed.type_label);
 });
@@ -389,9 +390,77 @@ test('no form does anything while logged out', async (t) => {
   assert.equal(out.headers.location, '/admin/login', 'logging out twice just goes to the login page');
 });
 
-function unescape(text: string): string {
-  return text.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+// What the Send again button sends: the page's own hidden box, to the page's own action.
+function sendAgainForm(body: string) {
+  const action = body.match(/<form method="post" action="([^"]+)">\n<input type="hidden" name="again"/)![1]!;
+  const inputs = [...body.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)];
+  assert.equal(inputs.length, 1, 'one box, however many were sent');
+  return { action, form: { again: inputs[0]![2]! } };
 }
+
+function keptIn(form: { again: string }) {
+  return Object.fromEntries(new URLSearchParams(Buffer.from(form.again, 'base64url').toString()));
+}
+
+const FORM = 'application/x-www-form-urlencoded';
+// A form sent as these exact bytes, which `send` with `form` can't do.
+const raw = (payload: string, type = FORM) => ({
+  method: 'POST' as const,
+  url: '/admin/types',
+  payload,
+  headers: { host: HOST, origin: ORIGIN, 'content-type': type },
+});
+
+test('a logged-out page holds one box, so it stays close to the size of what was sent', async (t) => {
+  const { app } = await setUp(t);
+  for (const box of ['a&', '=&', 'a=&']) {
+    const payload = box.repeat(Math.floor(1_000_000 / box.length));
+    const res = await app.inject(raw(payload));
+    assert.equal(res.statusCode, 401, box);
+    assert.ok(res.body.length < 1_400_000, `${box}: ${res.body.length}`);
+  }
+});
+
+test('a body that is not a form is not handed back, whatever is in it', async (t) => {
+  const { app } = await setUp(t);
+  const json = 'application/json';
+  for (const [payload, type] of [
+    [`[${'{},'.repeat(100_000)}{}]`, json],
+    ['{"toString":1}', json],
+    ['['.repeat(100_000) + ']'.repeat(100_000), json],
+    ['type_label=x', 'text/plain'],
+  ] as const) {
+    const res = await app.inject(raw(payload, type));
+    assert.equal(res.statusCode, 401, payload.slice(0, 20));
+    assert.deepEqual(sendAgainForm(res.body).form, { again: '' });
+  }
+});
+
+test('the biggest form that was accepted still fits when it is sent again, and a bigger one is refused both ways', async (t) => {
+  const { app, send, logIn, store } = await setUp(t, { withRecipe: false });
+  const rest = 'new_label_0=Title&new_kind_0=text&type_label=Big&filler=';
+  const largest = rest + 'x'.repeat(1024 * 1024 - rest.length);
+  const refused = await app.inject(raw(largest));
+  assert.equal(refused.statusCode, 401);
+  const { action, form } = sendAgainForm(refused.body);
+
+  assert.equal((await app.inject(raw(`${largest}x`))).statusCode, 413);
+  assert.equal((await app.inject(raw(`again=${Buffer.from(`${largest}x`).toString('base64url')}`))).statusCode, 413);
+
+  await logIn();
+  assert.equal((await send('POST', action, { form })).statusCode, 303);
+  assert.equal(store.listTypes()[0]?.label, 'Big');
+});
+
+test('a box sent with no = reads as an empty one', async (t) => {
+  const { app, send, store } = await setUp(t, { withRecipe: false });
+  const login = await send('POST', '/admin/login', { form: { password: PASSWORD }, cookie: false });
+  const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+  const request = raw('type_label=Recipe&&junk&new_label_0=Title&new_kind_0=text&new_required_0');
+  const res = await app.inject({ ...request, headers: { ...request.headers, cookie } });
+  assert.equal(res.statusCode, 303);
+  assert.equal(store.listTypes()[0]?.fields[0]?.required, true);
+});
 
 test('the address in the log leads to the admin', async (t) => {
   const { send } = await setUp(t);
@@ -422,12 +491,13 @@ test('a form the server could not save says so, keeps what was typed, and sends 
   assert.equal(res.statusCode, 500);
   assert.match(res.body, /Something went wrong on the server, so nothing was saved or changed/);
   assert.doesNotMatch(res.body, /disk is full/, 'the reason is for the log');
-  assert.match(res.body, /<form method="post" action="\/admin\/types\/recipe\/entries">/);
-  assert.match(res.body, /name="f_title" value="Soup &amp; &quot;bread&quot;"/);
-  assert.match(res.body, /name="f_steps" value="one\ntwo"/);
+  const { action, form } = sendAgainForm(res.body);
+  assert.equal(action, '/admin/types/recipe/entries');
+  assert.deepEqual(keptIn(form), typed);
 
   store.createEntry = real;
-  assert.equal((await send('POST', '/admin/types/recipe/entries', { form: typed })).statusCode, 303);
+  assert.equal((await send('POST', action, { form })).statusCode, 303);
+  assert.deepEqual(store.listEntries('recipe').entries[0]?.data, { title: 'Soup & "bread"', steps: 'one\ntwo' });
 });
 
 // The boxes a refused type form points at. The page links to each one by id, and the box says it is invalid and
