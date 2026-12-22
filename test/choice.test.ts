@@ -320,3 +320,13 @@ test('a name on the list twice is refused at the second line, and a second line 
   });
   assert.ok(own.ok, own.ok ? '' : own.message);
 });
+
+test('an empty key box counts as no key, so a name typed twice is still refused', async (t) => {
+  const store = await box(t);
+  const twice = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: 'Rye', key: '' }, { label: 'Rye', key: '' }] }],
+  });
+  assert.equal(twice.ok, false);
+  assert.equal(twice.ok ? '' : twice.message, '"Rye" is on the list twice. Clear one of the two.');
+});

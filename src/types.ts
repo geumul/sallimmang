@@ -446,12 +446,13 @@ function planChoices(
   let tightens = false;
 
   // The same name on two lines: the second one is named, so the person clears one of the two. A line with its own key
-  // is a choice on purpose (Bread and bread_2), so it's let through.
+  // is a choice on purpose (Bread and bread_2), so it's let through, and so is a saved line (it carries `from`, and
+  // its key comes from the list, not the box).
   const names = new Set<string>();
   for (const [choiceIndex, choice] of listed.entries()) {
     const name = choice.label.trim().toLowerCase();
     if (name === '') continue;
-    if (names.has(name) && choice.key === undefined) {
+    if (names.has(name) && choice.from === undefined && givenKey(choice.key) === undefined) {
       return refuse(`"${choice.label.trim()}" is on the list twice. Clear one of the two.`, at(choiceIndex));
     }
     names.add(name);
