@@ -352,3 +352,43 @@ test('a new type has five blank fields to fill, a type being changed has two', a
   assert.equal(await blanks('/admin/new-type'), 5);
   assert.equal(await blanks('/admin/types/recipe'), 2);
 });
+
+test('a form sent while logged out changes nothing, and its page sends the same thing once you log in', async (t) => {
+  const { send, logIn, store } = await setUp(t, { withRecipe: false });
+  const typed = { type_label: 'Mum\'s "best" <recipes>', new_label_0: 'Title', new_kind_0: 'text' };
+  const refused = await send('POST', '/admin/types', { form: typed });
+  assert.equal(refused.statusCode, 401);
+  assert.match(refused.body, /You were logged out, so nothing was saved or changed\. What you sent is kept in this page, so don't close it\./);
+  assert.match(refused.body, /<a href="\/admin\/login" target="_blank" rel="noopener">Log in \(opens in a new tab\)<\/a>, then come back here and press Send again\./);
+  assert.doesNotMatch(refused.body, /<recipes>/);
+  assert.equal(store.listTypes().length, 0);
+
+  // What the button sends: the page's own hidden boxes, to the page's own action.
+  const action = refused.body.match(/<form method="post" action="([^"]+)">/)![1]!;
+  const kept = Object.fromEntries(
+    [...refused.body.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [unescape(m[1]!), unescape(m[2]!)]),
+  );
+  assert.deepEqual(kept, typed);
+
+  await logIn();
+  const again = await send('POST', action, { form: kept });
+  assert.equal(again.statusCode, 303);
+  assert.equal(store.listTypes()[0]!.label, typed.type_label);
+});
+
+test('no form does anything while logged out', async (t) => {
+  const { send, store } = await setUp(t);
+  const before = JSON.stringify(store.listTypes());
+  for (const url of ['/admin/types', '/admin/types/recipe', '/admin/tokens', '/admin/tokens/x/revoke']) {
+    const res = await send('POST', url, { form: { type_label: 'New', name: 'n', access: 'read' }, cookie: false });
+    assert.equal(res.statusCode, 401, url);
+  }
+  assert.equal(JSON.stringify(store.listTypes()), before);
+  assert.equal(store.listTokens().length, 0);
+  const out = await send('POST', '/admin/logout', { form: {}, cookie: false });
+  assert.equal(out.headers.location, '/admin/login', 'logging out twice just goes to the login page');
+});
+
+function unescape(text: string): string {
+  return text.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+}

@@ -2,12 +2,14 @@
 // that work without JavaScript. It writes through the same type rules and token code as the API, so the
 // admin gets no private door.
 //
-// Sessions live in memory: a restart logs everyone out, which is fine for one admin on one machine.
+// Sessions live in memory: a restart logs everyone out, which is fine for one admin on one machine. A form sent after
+// that isn't saved, but it isn't lost either: the answer holds what was sent (see loggedOutPage).
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   homePage,
+  loggedOutPage,
   loginPage,
   notFoundPage,
   refusedOriginPage,
@@ -24,6 +26,7 @@ import { changeType, createType, type FieldChange, type RuleResult } from './typ
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
+const LOGOUT_PATH = '/admin/logout';
 
 export type AdminOptions = {
   store: Store;
@@ -58,8 +61,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (request.method === 'POST' && !fromThisSite(request)) {
       return sendHtml(reply, 403, refusedOriginPage());
     }
-    if (pathOf(request) === LOGIN_PATH) return;
+    if (pathOf(request) === LOGIN_PATH || request.method === 'POST') return;
     if (!sessionOf(request)) return reply.redirect(LOGIN_PATH, 303);
+  });
+
+  // A POST is checked here and not above, because its body has been read by now and can be handed back.
+  app.addHook('preHandler', async (request, reply) => {
+    const path = pathOf(request);
+    if (path === LOGIN_PATH || sessionOf(request)) return;
+    if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
+    return sendHtml(reply, 401, loggedOutPage(path, formOf(request)));
   });
 
   // Login
