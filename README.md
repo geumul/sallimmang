@@ -121,7 +121,7 @@ what it changes there before it does anything.
 
 - Only types are in the file. Entries and tokens stay where they are.
 - Types and fields are matched by their keys. If the type is there already it becomes what the file says, so a field that
-  isn't in the file is removed. Its values are kept.
+  isn't in the file is removed. Its values are kept, until you choose **Remove its values** on that type's page.
 - If the entries over there don't fit, you're told which ones and nothing is loaded.
 
 The file is plain JSON, so it can live in git next to the app that uses it.
@@ -130,6 +130,9 @@ The file is plain JSON, so it can live in git next to the app that uses it.
 
 Everything is in `sallimmang.sqlite`: types, entries, tokens. To back it up or move it, **stop sallimmang first**
 (Ctrl+C), then copy the file. Start another sallimmang on the copy and it's all there.
+
+Giving the file to somebody else? Stop sallimmang first here too: that's when the last of what you deleted gets wiped from
+it. What was in a field you removed from a type stays until you choose **Remove its values** on that type's page.
 
 If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
 the copy can be broken.

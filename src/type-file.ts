@@ -288,7 +288,10 @@ function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoa
       changes.push(newField(field));
       continue;
     }
-    if (old.hidden) changes.push(plain(`"${field.label}" comes back, with the values it had.`));
+    if (old.hidden) {
+      const how = old.purged ? 'empty, because its values were removed here' : 'with the values it had';
+      changes.push(plain(`"${field.label}" comes back, ${how}.`));
+    }
     if (old.label !== field.label) changes.push(plain(`"${old.label}" is called "${field.label}" now.`));
     if (old.kind !== field.kind) changes.push(plain(`"${field.label}" was ${kindName(old.kind)} and is ${kindName(field.kind)} now.`));
     if (old.required !== field.required) {

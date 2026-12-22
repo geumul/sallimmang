@@ -2,7 +2,7 @@
 // reaches the page unescaped. Works without JavaScript; nothing here needs it.
 
 import { html, type Html } from './html.ts';
-import type { Token, TypeRecord } from './store.ts';
+import type { FieldDef, Token, TypeRecord } from './store.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
@@ -17,6 +17,8 @@ export type FieldRow = {
   required: boolean;
   // Removed earlier: shown as a field to bring back, not one to keep.
   hidden: boolean;
+  // Removed, and its values removed too.
+  purged?: boolean;
   // Keep (a visible field) or bring back (a removed one). New fields are always listed.
   checked: boolean;
 };
@@ -29,6 +31,8 @@ export type TypeDraft = {
   // The version the form was opened at. Sent back unchanged.
   version: number;
   rows: FieldRow[];
+  // Keys of removed fields that entries still have values for.
+  filled?: ReadonlySet<string>;
 };
 
 export type Notice = {
@@ -134,7 +138,7 @@ ${
 }
 
 // The form for a new type (draft.current absent) or for changing one.
-export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false): Html {
+export function typeFormPage(draft: TypeDraft, failure?: Notice, notes: { saved?: boolean; purged?: boolean } = {}): Html {
   const current = draft.current;
   const title = current ? current.label : 'New type';
   const action = current ? `/admin/types/${current.key}` : '/admin/types';
@@ -162,14 +166,15 @@ export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false):
     title,
     html`<h1>${title}</h1>
 ${current ? html`<p><a href="/admin/types/${current.key}/entries">Entries of this type</a></p>` : ''}
-${saved ? status('Saved.') : ''}
+${notes.saved ? status('Saved.') : ''}
+${notes.purged ? status('Values removed.') : ''}
 ${notice(failure, current?.key, links)}
 <form method="post" action="${action}">
 ${current ? html`<input type="hidden" name="version" value="${draft.version}">` : ''}
 <p><label for="type_label">Name</label><br><input id="type_label" name="type_label" type="text" value="${draft.label}" required${flag(flagged, 'type_label')}></p>
 ${typeKeyBox(draft, frozen, flagged)}
 <h2>Fields</h2>
-${existing.map((row) => fieldRow(row, frozen, flagged))}
+${existing.map((row) => fieldRow(row, frozen, flagged, draft))}
 ${[...added, ...blanks].map((row, i) => newFieldRow(i, row, frozen, flagged))}
 <p><button>${current ? 'Save changes' : 'Make type'}</button></p>
 </form>
@@ -195,17 +200,22 @@ function typeKeyBox(draft: TypeDraft, frozen: boolean, flagged: ReadonlySet<stri
 <br><span>Scripts use this name. You can change it only until the type gets its first entry.</span></p>`;
 }
 
-function fieldRow(row: FieldRow, frozen: boolean, flagged: ReadonlySet<string>): Html {
+function fieldRow(row: FieldRow, frozen: boolean, flagged: ReadonlySet<string>, draft: TypeDraft): Html {
   const from = row.from ?? '';
   const name = (part: string) => `${part}_${from}`;
   const legend = row.label.trim() === '' ? row.key : row.label;
   const check = row.checked ? html`checked` : '';
+  const filled = draft.filled?.has(from) ?? false;
+  const emptied = row.purged && !filled;
   return html`<fieldset>
 <legend>${legend}</legend>
 ${
   row.hidden
-    ? html`<p>Removed. Its values are kept, and its key stays taken.</p>
-<p><input type="checkbox" id="${name('back')}" name="${name('back')}" ${check}${flag(flagged, name('back'))}> <label for="${name('back')}">Bring this field back</label></p>`
+    ? html`<p>Removed. ${emptied ? 'Its' : 'Its values are kept, and its'} key stays taken.</p>
+<p><input type="checkbox" id="${name('back')}" name="${name('back')}" ${check}${flag(flagged, name('back'))}> <label for="${name('back')}">${
+        emptied ? 'Bring it back. It comes back empty, because its values were removed.' : 'Bring this field back'
+      }</label></p>
+${filled ? html`<p><a href="/admin/types/${draft.current?.key ?? ''}/fields/${from}/purge">Remove its values</a></p>` : ''}`
     : html`<p><input type="checkbox" id="${name('keep')}" name="${name('keep')}" ${check}${flag(flagged, name('keep'))}> <label for="${name('keep')}">Keep this field. Untick it to remove the field; its values are kept.</label></p>`
 }
 ${fieldInputs(row, frozen, name, flagged)}
@@ -241,6 +251,27 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
 ${keyBox}
 ${kindBox}
 <p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}${flag(flagged, name('required'))}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
+}
+
+// Asks before a removed field's values are removed. With a refusal there is no button: the page was out of date.
+export function purgePage(type: TypeRecord, field: FieldDef, count: number, refusal?: string): Html {
+  const title = `Remove the values of "${field.label}"`;
+  const back = `/admin/types/${type.key}`;
+  return layout(
+    title,
+    refusal === undefined
+      ? html`<h1>${title} from ${count === 1 ? '1 entry' : `${count} entries`}?</h1>
+<p>This can't be undone. The field stays removed. Nothing else in the entries changes.</p>
+<form method="post" action="${back}/fields/${field.key}/purge">
+<input type="hidden" name="version" value="${type.version}">
+<p><button>Remove its values</button></p>
+</form>
+<p><a href="${back}">Cancel, keep them</a></p>`
+      : html`<h1>${title}</h1>
+<div role="alert"><p>${refusal}</p></div>
+<p><a href="${back}">Back to the type, to look again</a></p>`,
+    true,
+  );
 }
 
 // Picking a file of types. The next page says what it would do; nothing is loaded from here.

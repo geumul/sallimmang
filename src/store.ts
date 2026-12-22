@@ -20,6 +20,8 @@ export type FieldDef = {
   kind: string;
   required: boolean;
   hidden: boolean;
+  // A removed field whose values were taken out of every entry. Bringing the field back drops the mark.
+  purged?: boolean;
 };
 
 export type TypeRecord = {
@@ -154,8 +156,18 @@ export class Store {
     this.#db = db;
   }
 
-  close(): void {
-    this.#db.close();
+  // `secure_delete` misses what SQLite moved from one page to another, a few values in a thousand. Writing the whole
+  // file new gets those too, and anything deleted before it was on. False when that couldn't be done, because
+  // something else holds the file or the disk is full: everything's saved, only the leftovers are still there.
+  close(): boolean {
+    try {
+      this.#db.exec('VACUUM');
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this.#db.close();
+    }
   }
 
   // Runs fn in one transaction. Nested calls join the outer transaction, so a rule check and the
@@ -222,6 +234,24 @@ export class Store {
   }
 
   // Entries
+
+  // How many entries of a type have something under a field's key. Keys are letters, numbers and underscores, so one is
+  // safe inside a quoted JSON path.
+  countValues(type: string, field: string): number {
+    const row = this.#db
+      .prepare('SELECT count(*) AS n FROM entry WHERE type = ? AND json_extract(data, ?) IS NOT NULL')
+      .get(type, `$."${field}"`) as { n: number };
+    return row.n;
+  }
+
+  // Takes a field out of every entry of a type. Versions, times and the saved order stay as they are. Whether it may
+  // happen is the type rules' call.
+  removeValues(type: string, field: string): void {
+    const path = `$."${field}"`;
+    this.#db
+      .prepare('UPDATE entry SET data = json_remove(data, ?) WHERE type = ? AND json_type(data, ?) IS NOT NULL')
+      .run(path, type, path);
+  }
 
   getEntry(type: string, id: string): Entry | undefined {
     const row = this.#db
@@ -393,6 +423,9 @@ export function openStore(path: string): Store {
   }
   try {
     db.exec('PRAGMA foreign_keys = ON');
+    // SQLite leaves what's deleted or saved over lying in the file until something else needs the space. People hand
+    // this file around, so it gets wiped instead. close() does the rest.
+    db.exec('PRAGMA secure_delete = ON');
     const version = scalar(db, 'PRAGMA user_version');
 
     // Identity before version: a stranger's database with a high user_version must not be told
