@@ -92,7 +92,11 @@ DELETE /api/types/:type/entries/:id?version=3
 ```
 
 An entry is `{ "id", "type", "version", "createdAt", "updatedAt", "data" }`. Send back the version you read when you change or delete
-one. If somebody saved in between, you're refused and nothing is lost.
+one. If somebody saved in between, that's a 409 and nothing is lost: read the entry again, and if you still want the change,
+send it with the version you just got.
+
+In `data` is every field the type has now, `null` when there's nothing in it. A field somebody removed from the type isn't
+`null`, it's not there at all. If empty means something in your app, like "nobody has it", check that the field is there first.
 
 The API lists entries newest **created** first and the admin newest **saved** first, so that an edit can't make a script
 that is paging skip an entry.
