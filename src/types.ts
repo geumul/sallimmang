@@ -445,6 +445,18 @@ function planChoices(
   const keyless: { label: string; choice: number }[] = [];
   let tightens = false;
 
+  // The same name on two lines: the second one is named, so the person clears one of the two. A line with its own key
+  // is a choice on purpose (Bread and bread_2), so it's let through.
+  const names = new Set<string>();
+  for (const [choiceIndex, choice] of listed.entries()) {
+    const name = choice.label.trim().toLowerCase();
+    if (name === '') continue;
+    if (names.has(name) && choice.key === undefined) {
+      return refuse(`"${choice.label.trim()}" is on the list twice. Clear one of the two.`, at(choiceIndex));
+    }
+    names.add(name);
+  }
+
   for (const [choiceIndex, choice] of listed.entries()) {
     const label = choice.label.trim();
     if (label === '') {
@@ -458,17 +470,11 @@ function planChoices(
     }
 
     const key = givenKey(choice.key) ?? choice.from ?? keyFromLabel(label);
-    if (key === undefined) {
-      keyless.push({ label, choice: choiceIndex });
-      continue;
-    }
-    const problem = keyProblem(key);
-    if (problem) return refuse(problem, at(choiceIndex));
-
-    // A line typed with the name of a choice taken off the list, which makes its key: the person wants that choice back.
+    // A line typed with the name of a choice taken off the list, with the key it makes or with none it can make: the
+    // person wants that choice back. This comes before the keyless list, so a removed 밥 is brought back, not re-keyed.
     const removed =
       was === undefined
-        ? existing.find((c) => c.key === key && c.hidden && c.label.toLowerCase() === label.toLowerCase())
+        ? existing.find((c) => c.hidden && c.label.toLowerCase() === label.toLowerCase() && (key === undefined || c.key === key))
         : undefined;
     if (removed) {
       return refuse(
@@ -476,6 +482,12 @@ function planChoices(
         [{ part: 'choices', change: where.index, choiceKey: removed.key }],
       );
     }
+    if (key === undefined) {
+      keyless.push({ label, choice: choiceIndex });
+      continue;
+    }
+    const problem = keyProblem(key);
+    if (problem) return refuse(problem, at(choiceIndex));
 
     const renamed = was !== undefined && key !== was.key;
     if (renamed && where.hasEntries) {

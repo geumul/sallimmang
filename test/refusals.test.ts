@@ -428,6 +428,9 @@ async function collect(t: TestContext): Promise<string> {
     const back = changeType(store, 'lunch', { version: store.getType('lunch')!.version, label: 'Lunch', fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: 'Bread' }] }] });
     assert.equal(back.ok, false);
     say('A choice typed with the name of one taken off the list', back.ok ? '' : back.message);
+    const twice = createType(store, { label: 'Lunch 2', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Soup' }] }] });
+    assert.equal(twice.ok, false);
+    say('A name on the list twice', twice.ok ? '' : twice.message);
     say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
     say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
     say('A delete without the version', await api('DELETE', one));

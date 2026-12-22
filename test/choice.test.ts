@@ -287,3 +287,36 @@ test('a line typed with the name of a choice taken off the list points at its Br
   );
   assert.deepEqual(back.ok ? [] : back.pointers, [{ part: 'choices', change: 0, choiceKey: 'bread' }]);
 });
+
+test('a removed choice typed again with no key is brought back, not sent to the keyless list', async (t) => {
+  const store = await box(t);
+  make(store, { ...kind, choices: [{ label: '밥', key: 'rice' }, { label: 'Soup', key: 'soup' }] });
+  const off = change(store, [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }] }]);
+  assert.ok(off.ok, off.ok ? '' : off.message);
+  const back = change(store, [
+    { from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: '밥' }] },
+  ]);
+  assert.equal(back.ok, false);
+  assert.equal(
+    back.ok ? '' : back.message,
+    '"밥" was removed from "Course" earlier. Tick Bring back 밥, and clear the line.',
+  );
+  assert.deepEqual(back.ok ? [] : back.pointers, [{ part: 'choices', change: 0, choiceKey: 'rice' }]);
+});
+
+test('a name on the list twice is refused at the second line, and a second line with its own key gets through', async (t) => {
+  const store = await box(t);
+  const twice = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Bread', key: 'bread' }, { label: 'soup' }] }],
+  });
+  assert.equal(twice.ok, false);
+  assert.equal(twice.ok ? '' : twice.message, '"soup" is on the list twice. Clear one of the two.');
+  assert.deepEqual(twice.ok ? [] : twice.pointers, [{ part: 'choices', change: 0, choice: 2 }]);
+
+  const own = createType(store, {
+    label: 'Meal',
+    fields: [{ ...kind, choices: [{ label: 'Bread', key: 'bread' }, { label: 'Bread', key: 'bread_2' }] }],
+  });
+  assert.ok(own.ok, own.ok ? '' : own.message);
+});

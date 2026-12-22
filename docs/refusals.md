@@ -522,6 +522,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Bread" was removed from "Course" earlier. Tick Bring back Bread, and clear the line.
 
+**A name on the list twice**
+
+> "Soup" is on the list twice. Clear one of the two.
+
 **A change without the version**
 
 > Not saved: send "version", the whole number from the entry you read, like { "version": 3, "data": { … } }.
