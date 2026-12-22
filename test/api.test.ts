@@ -13,7 +13,7 @@ const fields: FieldDef[] = [
   { key: 'source', label: 'Source', kind: 'text', required: false, hidden: true },
 ];
 
-type Call = { token?: string | null; body?: unknown; raw?: string; headers?: Record<string, string> };
+type Call = { token?: string | null; body?: unknown; raw?: string | Buffer<ArrayBuffer>; headers?: Record<string, string> };
 
 // A real server on a real socket, with one type, "recipe", and a token of each kind.
 async function serve(t: TestContext) {
@@ -297,6 +297,26 @@ test('400: a body that is not JSON', async (t) => {
 
   const text = await call('POST', ENTRIES, { raw: '{"data":{"name":"Dal"}}' });
   assert.equal(text.status, 400);
+});
+
+test('400: a body that is not UTF-8 is refused, not saved with letters missing', async (t) => {
+  const { store, call } = await serve(t);
+  const json = { 'content-type': 'application/json' };
+
+  // "café" the way an old Latin-1 export writes it: é is the single byte E9.
+  const latin1 = Buffer.from('{"data":{"name":"caf\u00e9"}}', 'latin1');
+  const res = await call('POST', ENTRIES, { raw: latin1, headers: json });
+  assert.equal(res.status, 400);
+  assert.equal(
+    res.body.error.message,
+    "Not saved: the body isn't UTF-8, so some letters would be lost. Send it as UTF-8.",
+  );
+  assert.equal(store.listEntries('recipe').entries.length, 0);
+
+  // A byte order mark is still UTF-8.
+  const marked = await call('POST', ENTRIES, { raw: '\ufeff{"data":{"name":"caf\u00e9"}}', headers: json });
+  assert.equal(marked.status, 201);
+  assert.equal(marked.body.data.name, 'caf\u00e9');
 });
 
 test('400: a version that is missing or not a whole number', async (t) => {

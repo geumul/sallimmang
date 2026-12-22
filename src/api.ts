@@ -29,9 +29,18 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   // JSON and nothing else. An empty body is no body, so a DELETE that says it sends JSON still works.
   const parseJson = app.getDefaultJsonParser('error', 'error');
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
-    if (body === '') done(null, undefined);
-    else parseJson(request, body as string, done);
+  // Taken as bytes: read as a string, anything that isn't UTF-8 turns into U+FFFD and would be saved like that.
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (request, body, done) => {
+    let text: string;
+    try {
+      text = utf8.decode(body as Buffer);
+    } catch {
+      done(new ApiError(400, "Not saved: the body isn't UTF-8, so some letters would be lost. Send it as UTF-8."));
+      return;
+    }
+    if (text === '') done(null, undefined);
+    else parseJson(request, text, done);
   });
   app.addContentTypeParser('*', { parseAs: 'string' }, (_request, body, done) => {
     if (body === '') done(null, undefined);
