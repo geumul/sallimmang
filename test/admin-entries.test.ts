@@ -16,6 +16,11 @@ const fields: FieldDef[] = [
   { key: 'cook_time', label: 'Cook time', kind: 'number', required: false, hidden: false },
 ];
 
+// The recipe fields with steps removed from the type, as a type change would leave them.
+function withStepsRemoved(): FieldDef[] {
+  return fields.map((field) => (field.key === 'steps' ? { ...field, hidden: true } : field));
+}
+
 async function setUp(t: TestContext, typeFields: FieldDef[] = fields) {
   const store: Store = openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-entries-')), 'data.sqlite'));
   store.createType({ key: 'recipe', label: 'Recipe', fields: typeFields });
@@ -51,7 +56,7 @@ async function setUp(t: TestContext, typeFields: FieldDef[] = fields) {
   return { store, send };
 }
 
-test('the list shows the newest saved first, twenty at most, and says how many more', async (t) => {
+test('the list shows the newest saved first, twenty at a time, with a link to the older ones', async (t) => {
   const { store, send } = await setUp(t);
   for (let i = 0; i < 22; i++) store.createEntry('recipe', { title: `Dish ${i}` });
   const res = await send('GET', '/admin/types/recipe/entries');
@@ -59,7 +64,22 @@ test('the list shows the newest saved first, twenty at most, and says how many m
   assert.equal([...res.body.matchAll(/<li><a href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+">/g)].length, 20);
   assert.match(res.body, /Dish 21/);
   assert.doesNotMatch(res.body, /Dish 0</);
-  assert.match(res.body, /and 2 more\. Only the first 20 are shown here/);
+  assert.match(res.body, /22 in all, newest saved first\./);
+  const older = res.body.match(/href="(\/admin\/types\/recipe\/entries\?before=\d+)">Older entries/);
+  assert.ok(older, 'an Older entries link');
+  const rest = await send('GET', older[1]!.replace(/&amp;/g, '&'));
+  assert.match(rest.body, /Dish 0</);
+  assert.match(rest.body, /Dish 1</);
+  assert.doesNotMatch(rest.body, /Dish 2</);
+  assert.doesNotMatch(rest.body, /Older entries/, 'no further link on the last page');
+});
+
+test('a list cursor that is not a number shows the newest page, not an error', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createEntry('recipe', { title: 'Soup' });
+  const res = await send('GET', '/admin/types/recipe/entries?before=abc');
+  assert.equal(res.statusCode, 200);
+  assert.match(res.body, /Soup/);
 });
 
 test('a new entry form has a box for each visible field and none for a removed one', async (t) => {
@@ -93,7 +113,7 @@ test('a refused new entry names the field, keeps what was typed, and does not sa
   assert.match(res.body, /Cook time has to be a number, like 12 or 2\.5\./);
   assert.match(res.body, /href="#field-0"/);
   assert.match(res.body, /value="about ten"/);
-  assert.match(res.body, /<textarea id="field-1" name="f_steps" rows="6" cols="60">Stir<\/textarea>/);
+  assert.match(res.body, /<textarea id="field-1" name="f_steps" rows="6" cols="60">\nStir<\/textarea>/);
   assert.equal(store.listEntries('recipe').entries.length, 0);
 });
 
@@ -116,7 +136,115 @@ test('a changed entry is saved with its version bumped, and a hidden field is ca
   assert.equal(res.statusCode, 303);
   const after = store.getEntry('recipe', made.id)!;
   assert.equal(after.version, 2);
-  assert.deepEqual(after.data, { title: 'Soup, better', source: 'grandma', steps: null, cook_time: null });
+  // Blank boxes the form showed as blank were not changed, so nothing new is written for them.
+  assert.deepEqual(after.data, { title: 'Soup, better', source: 'grandma' });
+});
+
+test('saving a form unchanged leaves every stored value as it was, line breaks and all', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', {
+    title: 'line one\nline two',
+    steps: 'one\r\ntwo',
+    cook_time: 1e-7,
+  });
+  // The form as a browser sends it back: textareas in CRLF, and the text box as it showed the value.
+  const shown = await send('GET', `/admin/types/recipe/entries/${made.id}`);
+  assert.match(shown.body, /<textarea id="field-0" name="f_title" rows="6" cols="60" required>\nline one\nline two<\/textarea>/);
+  const res = await send('POST', `/admin/types/recipe/entries/${made.id}`, {
+    version: '1',
+    f_title: 'line one\r\nline two',
+    f_steps: 'one\r\ntwo',
+    f_cook_time: '1e-7',
+  });
+  assert.equal(res.statusCode, 303);
+  const after = store.getEntry('recipe', made.id)!;
+  assert.deepEqual(after.data, made.data);
+  assert.equal(after.version, 2);
+});
+
+test('a number written in exponent form can be changed from its form', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', { title: 'Soup', cook_time: 5 });
+  const res = await send('POST', `/admin/types/recipe/entries/${made.id}`, { version: '1', f_title: 'Soup', f_steps: '', f_cook_time: '2.5e1' });
+  assert.equal(res.statusCode, 303);
+  assert.equal(store.getEntry('recipe', made.id)?.data.cook_time, 25);
+});
+
+test('text that was typed for a field removed while the form was open is shown, not saved, and the save is refused', async (t) => {
+  const { store, send } = await setUp(t, [...withStepsRemoved()]);
+  const made = store.createEntry('recipe', { title: 'Soup', steps: 'Old steps' });
+  const res = await send('POST', `/admin/types/recipe/entries/${made.id}`, {
+    version: '1',
+    f_title: 'Soup, new',
+    f_steps: 'Typed before the removal',
+    f_cook_time: '',
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /&quot;Steps&quot; was removed from this type while this form was open/);
+  assert.match(res.body, /press Save again to save the rest/);
+  assert.match(res.body, /Typed before the removal/);
+  assert.match(res.body, /value="Soup, new"/);
+  assert.equal(store.getEntry('recipe', made.id)?.version, 1);
+  assert.equal(store.getEntry('recipe', made.id)?.data.title, 'Soup');
+
+  // Pressing Save again on the page: the removed box is gone from the form, so the rest goes through.
+  const again = await send('POST', `/admin/types/recipe/entries/${made.id}`, { version: '1', f_title: 'Soup, new' });
+  assert.equal(again.statusCode, 303);
+  assert.equal(store.getEntry('recipe', made.id)?.data.title, 'Soup, new');
+  assert.equal(store.getEntry('recipe', made.id)?.data.steps, 'Old steps');
+});
+
+test('a removed field sent back with what is stored is not a loss, and saves', async (t) => {
+  const { store, send } = await setUp(t, [...withStepsRemoved()]);
+  const made = store.createEntry('recipe', { title: 'Soup', steps: 'Old steps' });
+  const res = await send('POST', `/admin/types/recipe/entries/${made.id}`, { version: '1', f_title: 'Soup, new', f_steps: 'Old steps' });
+  assert.equal(res.statusCode, 303);
+  assert.equal(store.getEntry('recipe', made.id)?.data.steps, 'Old steps');
+});
+
+test('a type change refused for many entries names the first twenty by title and counts the rest', async (t) => {
+  const { store, send } = await setUp(t);
+  for (let i = 0; i < 23; i++) store.createEntry('recipe', { title: `Dish ${i}` });
+  const res = await send('POST', '/admin/types/recipe', {
+    version: '1',
+    type_label: 'Recipe',
+    keep_title: 'on',
+    label_title: 'Title',
+    kind_title: 'text',
+    required_title: 'on',
+    keep_steps: 'on',
+    label_steps: 'Steps',
+    kind_steps: 'long_text',
+    required_steps: 'on',
+    keep_cook_time: 'on',
+    label_cook_time: 'Cook time',
+    kind_cook_time: 'number',
+  });
+  assert.equal(res.statusCode, 422);
+  assert.equal([...res.body.matchAll(/<li><a href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+">/g)].length, 20);
+  assert.match(res.body, />Dish 0<\/a>/);
+  assert.match(res.body, /and 3 more\. <a href="\/admin\/types\/recipe\/entries">See all the entries of this type<\/a>/);
+  assert.doesNotMatch(res.body, />[0-9a-f]{8}-[0-9a-f-]{27}<\/a>/, 'names, not ids');
+});
+
+test('an entry deleted while its form was open keeps the typed text on the page', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', { title: 'Soup' });
+  store.deleteEntry('recipe', made.id, 1);
+  const res = await send('POST', `/admin/types/recipe/entries/${made.id}`, { version: '1', f_title: 'Soup, from my form' });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /This entry was deleted while you were editing it, so nothing was saved/);
+  assert.match(res.body, /value="Soup, from my form"/);
+});
+
+test('the delete page that was opened before a save has no delete button, only a way back', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', { title: 'Soup' });
+  store.updateEntry('recipe', made.id, 1, { title: 'Soup, changed' });
+  const res = await send('POST', `/admin/types/recipe/entries/${made.id}/delete`, { version: '1' });
+  assert.equal(res.statusCode, 422);
+  assert.doesNotMatch(res.body, /<button>Delete entry<\/button>/);
+  assert.match(res.body, /Back to the entry/);
 });
 
 test('a save from a form that was open before a second save is refused, and both texts are shown', async (t) => {

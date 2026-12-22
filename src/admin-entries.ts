@@ -18,7 +18,15 @@ export type EntryFailure = {
   // The entry changed since the form was opened. The form stays as it is, and the saved values are shown.
   stale?: boolean;
   current?: Entry;
+  // Text typed into a field that was removed from the type while the form was open. There is no box for it
+  // any more, so the text is shown here, and it is not saved.
+  lost?: { label: string; text: string }[];
 };
+
+// Browsers send a textarea's line breaks as CRLF, and a stored value may have either. Compared as LF.
+export function lineEndings(text: string): string {
+  return text.replace(/\r\n?/g, '\n');
+}
 
 export type EntryForm = {
   type: TypeRecord;
@@ -54,25 +62,47 @@ function textOf(value: unknown): string {
 
 // The form as it was sent: text per field, and the data for the validator. A number box is turned into a number
 // here if it reads as one; anything else is passed on as text and the validator says what's wrong with it.
-export function readEntryForm(type: TypeRecord, sent: URLSearchParams): { values: Map<string, string>; data: Data } {
+//
+// For a change, a box whose text is what the form showed is not sent at all, so an untouched field keeps exactly
+// what is stored. A box for a field the type no longer shows is not saved; if it holds something other than what
+// is stored, it comes back in `lost` and the save is refused.
+export function readEntryForm(
+  type: TypeRecord,
+  sent: URLSearchParams,
+  entry?: Entry,
+): { values: Map<string, string>; data: Data; lost: { label: string; text: string }[] } {
   const values = new Map<string, string>();
   // Object.fromEntries, not assignment: a field named "__proto__" is an ordinary field, not the prototype.
   const pairs: [string, unknown][] = [];
+  const shown = entry ? valuesOf(type, entry) : undefined;
   for (const field of visibleFieldsOf(type)) {
     const name = `f_${field.key}`;
     if (!sent.has(name)) continue;
     const text = sent.get(name) ?? '';
     values.set(field.key, text);
+    if (shown && lineEndings(text) === lineEndings(shown.get(field.key) ?? '')) continue;
     pairs.push([field.key, valueOf(field.kind, text)]);
   }
-  return { values, data: Object.fromEntries(pairs) };
+
+  const lost: { label: string; text: string }[] = [];
+  for (const [name, raw] of sent.entries()) {
+    if (!name.startsWith('f_')) continue;
+    const key = name.slice(2);
+    if (visibleFieldsOf(type).some((field) => field.key === key)) continue;
+    const text = lineEndings(raw);
+    const stored = lineEndings(textOf(entry?.data[key]));
+    if (text === stored) continue;
+    const label = type.fields.find((field) => field.key === key)?.label ?? key;
+    lost.push({ label, text: raw });
+  }
+  return { values, data: Object.fromEntries(pairs), lost };
 }
 
 function valueOf(kind: string, text: string): unknown {
   if (kind !== 'number') return text;
   const trimmed = text.trim();
   if (trimmed === '') return '';
-  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(trimmed) ? Number(trimmed) : trimmed;
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
 // The version a form sent, or NaN if it's missing or not a number. NaN never matches, so it's refused as stale.
@@ -89,8 +119,13 @@ export function entryName(type: TypeRecord, entry: Entry): string {
   return 'Untitled entry';
 }
 
-export function entryListPage(type: TypeRecord, entries: Entry[], total: number, notes: { deleted?: boolean }): Html {
-  const shown = entries.length;
+// One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
+export function entryListPage(
+  type: TypeRecord,
+  page: { entries: Entry[]; next: number | null },
+  total: number,
+  notes: { deleted?: boolean },
+): Html {
   return layout(
     `${type.label} entries`,
     html`<h1>${type.label} entries</h1>
@@ -99,11 +134,12 @@ ${notes.deleted ? status('Deleted.') : ''}
 ${
   total === 0
     ? html`<p>No entries yet.</p>`
-    : html`<ol>${entries.map(
+    : html`<p>${total} in all, newest saved first.</p>
+<ol>${page.entries.map(
         (entry) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}">${entryName(type, entry)}</a>,
 saved <time datetime="${entry.updatedAt}">${entry.updatedAt}</time></li>`,
       )}</ol>
-${total > shown ? html`<p>and ${total - shown} more. Only the first ${shown} are shown here, newest saved first. The rest are in the JSON API.</p>` : ''}`
+${page.next === null ? '' : html`<p><a href="/admin/types/${type.key}/entries?before=${page.next}">Older entries</a></p>`}`
 }
 <p><a href="/admin">Back to types</a></p>`,
     true,
@@ -156,20 +192,28 @@ ${
         return html`<li>${i >= 0 ? html`<a href="#field-${i}">${error.message}</a>` : error.message}</li>`;
       })}</ul>`
 }
+${(failure.lost ?? []).map(
+  (item) => html`<p><label>What you typed for ${item.label}, which is no longer a field of this type. Copy it if you want to keep it.
+<textarea readonly rows="4" cols="60">\n${item.text}</textarea></label></p>`,
+)}
 </div>`;
 }
 
-// One box per visible field. Its error, if any, is tied to it for a screen reader.
+// One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
+// inside its label and carries the attribute, so a screen reader announces it on the box.
 function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const describedBy = error === undefined ? html`` : html` aria-describedby="${errorId}" aria-invalid="true"`;
+  const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
-  const box =
-    field.kind === 'long_text'
-      ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${describedBy}>${value}</textarea>`
-      : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${field.kind === 'number' ? html` inputmode="decimal"` : ''}${describedBy}>`;
-  return html`<p><label for="${id}">${field.label}</label>${requiredNote}<br>${box}${
+  // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
+  // so one is added after the tag to keep a value that starts with one.
+  const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
+  const box = multiline
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}>\n${value}</textarea>`
+    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${field.kind === 'number' ? html` inputmode="decimal"` : ''}${required}${describedBy}>`;
+  return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }</p>`;
 }
@@ -188,11 +232,16 @@ ${
     : ''
 }
 <p>${name} will be gone for good. This can't be undone.</p>
-<form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
+${
+  // A stale page has no button: sending its version again could only be refused.
+  stale
+    ? ''
+    : html`<form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="version" value="${version}">
 <p><button>Delete entry</button></p>
-</form>
-<p><a href="/admin/types/${type.key}/entries/${entry.id}">Cancel, keep it</a></p>`,
+</form>`
+}
+<p><a href="/admin/types/${type.key}/entries/${entry.id}">${stale ? 'Back to the entry' : 'Cancel, keep it'}</a></p>`,
     true,
   );
 }

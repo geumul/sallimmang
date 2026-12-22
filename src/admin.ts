@@ -12,6 +12,7 @@ import {
   notFoundPage,
   refusedOriginPage,
   tokensPage,
+  NOTICE_ENTRIES,
   typeFormPage,
   type FieldRow,
   type Notice,
@@ -24,6 +25,7 @@ import {
   entryFormPage,
   entryGonePage,
   entryListPage,
+  entryName,
   readEntryForm,
   valuesOf,
   versionSent,
@@ -161,19 +163,25 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function showOutcome(reply: FastifyReply, result: RuleResult, draft: TypeDraft) {
     if (result.ok) return reply.redirect(`/admin/types/${result.type.key}?saved=1`, 303);
     const stale = draft.current !== undefined && draft.version !== draft.current.version;
-    const failure: Notice = { message: result.message, entries: result.entries, stale };
+    const failure: Notice = { message: result.message, stale, ...namedEntries(store, draft.current, result.entries) };
     return sendHtml(reply, 422, typeFormPage(draft, failure));
   }
 
   // Entries. Each write goes through entries.ts, the same code the API uses.
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string } }>('/types/:key/entries', async (request, reply) => {
-    const type = store.getType(request.params.key);
-    if (!type) return sendHtml(reply, 404, notFoundPage());
-    const page = store.listEntries(type.key, { limit: LIST_SHOWN });
-    const notes = { deleted: request.query.deleted === '1' };
-    return sendHtml(reply, 200, entryListPage(type, page.entries, store.countEntries(type.key), notes));
-  });
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; before?: string } }>(
+    '/types/:key/entries',
+    async (request, reply) => {
+      const type = store.getType(request.params.key);
+      if (!type) return sendHtml(reply, 404, notFoundPage());
+      // The cursor is the `next` of the page before; anything else is not a cursor, so the newest page is shown.
+      const before = /^\d+$/.test(request.query.before ?? '') ? Number(request.query.before) : undefined;
+      const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
+      const page = store.listEntries(type.key, { limit: LIST_SHOWN, before: safe });
+      const notes = { deleted: request.query.deleted === '1' };
+      return sendHtml(reply, 200, entryListPage(type, page, store.countEntries(type.key), notes));
+    },
+  );
 
   app.get<{ Params: { key: string } }>('/types/:key/entries/new', async (request, reply) => {
     const type = store.getType(request.params.key);
@@ -184,7 +192,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.post<{ Params: { key: string } }>('/types/:key/entries', async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
-    const { values, data } = readEntryForm(type, formOf(request));
+    const { values, data, lost } = readEntryForm(type, formOf(request));
+    if (lost.length > 0) return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure: lostFailure(lost) }));
     const result = createEntry(store, type.key, data);
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
@@ -208,8 +217,21 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const sent = formOf(request);
-    const { values, data } = readEntryForm(type, sent);
     const version = versionSent(sent);
+    const stored = store.getEntry(type.key, request.params.id);
+    // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
+    if (!stored) {
+      const { values } = readEntryForm(type, sent);
+      const failure: EntryFailure = {
+        message: 'This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. Copy it if you want to keep it, or add it as a new entry.',
+        fields: [],
+      };
+      return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure }));
+    }
+    const { values, data, lost } = readEntryForm(type, sent, stored);
+    if (lost.length > 0) {
+      return sendHtml(reply, 422, entryFormPage({ type, entry: stored, values, version, failure: lostFailure(lost) }));
+    }
     const result = updateEntry(store, type.key, request.params.id, version, data);
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
@@ -380,4 +402,27 @@ export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
       if (row.from !== undefined) change.from = row.from;
       return change;
     });
+}
+
+// A refusal for text typed into a field the type no longer has. The save is refused as a whole; pressing Save again
+// sends the rest, since the form no longer has a box for that field.
+function lostFailure(lost: { label: string; text: string }[]): EntryFailure {
+  const names = lost.map((item) => `"${item.label}"`).join(', ');
+  return {
+    message:
+      `Not saved: ${names} was removed from this type while this form was open, so there is nowhere to save what you typed for it. ` +
+      'Copy that text if you want to keep it, then press Save again to save the rest.',
+    fields: [],
+    lost,
+  };
+}
+
+// The entries that stop a type change, by name, at most NOTICE_ENTRIES of them. The rest are counted.
+function namedEntries(store: Store, current: TypeRecord | undefined, ids: string[]): { entries: { id: string; name: string }[]; moreEntries: number } {
+  const type = current ? store.getType(current.key) : undefined;
+  const shown = ids.slice(0, NOTICE_ENTRIES).map((id) => {
+    const entry = type ? store.getEntry(type.key, id) : undefined;
+    return { id, name: type && entry ? entryName(type, entry) : id };
+  });
+  return { entries: shown, moreEntries: Math.max(0, ids.length - shown.length) };
 }
