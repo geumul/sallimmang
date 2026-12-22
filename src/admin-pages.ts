@@ -277,8 +277,10 @@ export function purgePage(type: TypeRecord, field: FieldDef, count: number, refu
 </form>
 <p><a href="${back}">Cancel, keep them</a></p>`
       : html`<h1>${title}</h1>
-<div role="alert" tabindex="-1" autofocus><p>${refusal}</p></div>
-<p><a href="${back}">Back to the type, to look again</a></p>`,
+<div role="alert" tabindex="-1" autofocus>
+<p>${refusal}</p>
+<p><a href="${back}">Open the type as it is now</a>, then decide again there.</p>
+</div>`,
     true,
   );
 }
