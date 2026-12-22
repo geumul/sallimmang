@@ -151,13 +151,18 @@ export class Store {
   }
 
   // Runs fn in one transaction. Nested calls join the outer transaction, so a rule check and the
-  // write it guards can share one.
+  // write it guards can share one. fn must be synchronous: a returned promise would commit before
+  // its work ran, so it is refused and rolled back.
   transaction<T>(fn: () => T): T {
     if (this.#depth > 0) return fn();
     this.#db.exec('BEGIN IMMEDIATE');
     this.#depth = 1;
     try {
       const result = fn();
+      if (result instanceof Promise) {
+        result.catch(() => {});
+        throw new StoreError('a transaction callback must be synchronous; it cannot return a promise');
+      }
       this.#db.exec('COMMIT');
       return result;
     } catch (error) {
@@ -227,33 +232,42 @@ export class Store {
     });
   }
 
-  // Writes only if the entry is still at expectedVersion. The check and the write are one statement.
+  // Writes only if the entry is still at expectedVersion. The version is checked before the save
+  // counter moves, so a refused write leaves no trace.
   updateEntry(type: string, id: string, expectedVersion: number, data: Data): WriteResult {
     return this.transaction((): WriteResult => {
-      const result = this.#db
+      const current = this.#versionOf(type, id);
+      if (current === undefined) return { ok: false, reason: 'not-found' };
+      if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
+      this.#db
         .prepare(
           'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ? ' +
             'WHERE type = ? AND id = ? AND version = ?',
         )
         .run(this.#nextSeq(), JSON.stringify(data), now(), type, id, expectedVersion);
-      if (result.changes === 1) return { ok: true, entry: this.getEntry(type, id)! };
-      return this.#refusal(type, id);
+      return { ok: true, entry: this.getEntry(type, id)! };
     });
   }
 
   deleteEntry(type: string, id: string, expectedVersion: number): DeleteResult {
     return this.transaction((): DeleteResult => {
-      const result = this.#db
-        .prepare('DELETE FROM entry WHERE type = ? AND id = ? AND version = ?')
-        .run(type, id, expectedVersion);
-      if (result.changes === 1) return { ok: true };
-      return this.#refusal(type, id);
+      const current = this.#versionOf(type, id);
+      if (current === undefined) return { ok: false, reason: 'not-found' };
+      if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
+      this.#db.prepare('DELETE FROM entry WHERE type = ? AND id = ? AND version = ?').run(type, id, expectedVersion);
+      return { ok: true };
     });
   }
 
   // Newest saved first. `before` is the `next` of the previous page; limit is capped at 200.
+  // A limit or cursor that is not a whole number is refused, not guessed at.
   listEntries(type: string, options: { limit?: number; before?: number } = {}): EntryPage {
-    const limit = Math.min(Math.max(1, Math.trunc(options.limit ?? 50)), 200);
+    const requested = options.limit ?? 50;
+    if (!Number.isInteger(requested)) throw new StoreError('limit must be a whole number');
+    if (options.before !== undefined && !Number.isInteger(options.before)) {
+      throw new StoreError('before must be a whole number, the next value from a previous page');
+    }
+    const limit = Math.min(Math.max(1, requested), 200);
     const rows = this.#db
       .prepare(
         'SELECT * FROM entry WHERE type = ? AND (? IS NULL OR seq < ?) ORDER BY seq DESC LIMIT ?',
@@ -308,12 +322,11 @@ export class Store {
     return row.value;
   }
 
-  #refusal(type: string, id: string): Exclude<WriteResult, { ok: true }> {
+  #versionOf(type: string, id: string): number | undefined {
     const row = this.#db
       .prepare('SELECT version FROM entry WHERE type = ? AND id = ?')
       .get(type, id) as { version: number } | undefined;
-    if (!row) return { ok: false, reason: 'not-found' };
-    return { ok: false, reason: 'stale', currentVersion: row.version };
+    return row?.version;
   }
 }
 
@@ -321,31 +334,66 @@ function now(): string {
   return new Date().toISOString();
 }
 
-// Opens the file, or creates it. Refuses a file written by a newer release, so an old release never
-// writes to a layout it does not understand.
+// Identifies our files, so a SQLite file that belongs to something else is never given our tables.
+// "SLMG" in ASCII.
+const APPLICATION_ID = 0x534c4d47;
+
+// Opens the file, or creates it in an empty file. Refuses a file written by a newer release, so an old
+// release never writes to a layout it does not understand, and refuses any file that is not ours
+// before it writes anything to it.
 export function openStore(path: string): Store {
-  const db = new DatabaseSync(path);
+  let db: DatabaseSync;
+  try {
+    db = new DatabaseSync(path);
+  } catch (error) {
+    throw new StoreError(`could not open ${path}: ${messageOf(error)}`);
+  }
   try {
     db.exec('PRAGMA foreign_keys = ON');
-    const mode = db.prepare('PRAGMA journal_mode = delete').get() as { journal_mode: string };
-    if (mode.journal_mode !== 'delete') {
-      throw new StoreError(`could not switch ${path} to rollback-journal mode (it is ${mode.journal_mode})`);
-    }
+    const version = scalar(db, 'PRAGMA user_version');
 
-    const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-    if (version === 0) {
-      db.exec(`BEGIN IMMEDIATE;${SCHEMA}PRAGMA user_version = ${SCHEMA_VERSION};COMMIT;`);
-    } else if (version > SCHEMA_VERSION) {
+    if (version > SCHEMA_VERSION) {
       throw new StoreError(
         `${path} was written by a newer sallimmang (schema ${version}); this one understands schema ${SCHEMA_VERSION}. ` +
           'Start the newer version on this file, or point SALLIMMANG_DB at a different file.',
       );
+    }
+    if (version === 0) {
+      const tables = scalar(db, 'SELECT count(*) FROM sqlite_schema');
+      if (tables !== 0) {
+        throw new StoreError(
+          `${path} already has tables but is not a sallimmang database. ` +
+            'Point SALLIMMANG_DB at a new file, or at the file this sallimmang wrote.',
+        );
+      }
     } else if (version !== SCHEMA_VERSION) {
       throw new StoreError(`${path} has schema ${version}, which this version cannot open`);
+    } else if (scalar(db, 'PRAGMA application_id') !== APPLICATION_ID) {
+      throw new StoreError(`${path} is not a sallimmang database. Point SALLIMMANG_DB at a different file.`);
+    }
+
+    const mode = db.prepare('PRAGMA journal_mode = delete').get() as { journal_mode: string };
+    if (mode.journal_mode !== 'delete') {
+      throw new StoreError(`could not switch ${path} to rollback-journal mode (it is ${mode.journal_mode})`);
+    }
+    if (version === 0) {
+      db.exec(
+        `BEGIN IMMEDIATE;${SCHEMA}PRAGMA application_id = ${APPLICATION_ID};PRAGMA user_version = ${SCHEMA_VERSION};COMMIT;`,
+      );
     }
     return new Store(db);
   } catch (error) {
     db.close();
-    throw error;
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(`could not open ${path}: ${messageOf(error)}`);
   }
+}
+
+function scalar(db: DatabaseSync, sql: string): number {
+  const row = db.prepare(sql).get() as Record<string, number>;
+  return Object.values(row)[0]!;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

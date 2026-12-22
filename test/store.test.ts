@@ -167,3 +167,106 @@ test('killed with SIGKILL after a save, the main file alone opens with everythin
   assert.equal(entries[0]!.version, 2);
   store.close();
 });
+
+function rawCounter(path: string): number {
+  const raw = new DatabaseSync(path);
+  const { value } = raw.prepare("SELECT value FROM counter WHERE name = 'save'").get() as { value: number };
+  raw.close();
+  return value;
+}
+
+test('a newer file in WAL mode is refused before its journal mode is changed', () => {
+  const { path, store } = fresh();
+  store.close();
+  const raw = new DatabaseSync(path);
+  raw.exec('PRAGMA journal_mode = wal');
+  raw.exec('PRAGMA user_version = 2');
+  raw.close();
+  assert.throws(() => openStore(path), StoreError);
+  const after = new DatabaseSync(path);
+  assert.equal((after.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal');
+  after.close();
+});
+
+test('a SQLite file that belongs to something else is refused, and gets none of our tables', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-foreign-'));
+  const path = join(dir, 'photos.sqlite');
+  const raw = new DatabaseSync(path);
+  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 1');
+  raw.close();
+  assert.throws(() => openStore(path), (error: unknown) => {
+    assert.ok(error instanceof StoreError);
+    assert.ok(error.message.includes(path));
+    return true;
+  });
+  const after = new DatabaseSync(path);
+  const names = (after.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+  after.close();
+  assert.deepEqual(names, ['photos']);
+});
+
+test('a SQLite file with tables and no version is refused, and gets none of our tables', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-foreign-'));
+  const path = join(dir, 'other.sqlite');
+  const raw = new DatabaseSync(path);
+  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY)');
+  raw.close();
+  assert.throws(() => openStore(path), StoreError);
+  const after = new DatabaseSync(path);
+  assert.equal((after.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 0);
+  after.close();
+});
+
+test('a text file or a missing folder is a StoreError that names the path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-text-'));
+  const text = join(dir, 'notes.sqlite');
+  writeFileSync(text, 'hello, this is not a database, it is just a long enough line of text\n'.repeat(40));
+  assert.throws(() => openStore(text), (error: unknown) => {
+    assert.ok(error instanceof StoreError);
+    assert.ok(error.message.includes(text));
+    return true;
+  });
+  const missing = join(dir, 'no', 'such', 'folder', 'data.sqlite');
+  assert.throws(() => openStore(missing), (error: unknown) => {
+    assert.ok(error instanceof StoreError);
+    assert.ok(error.message.includes(missing));
+    return true;
+  });
+});
+
+test('a limit or cursor that is not a whole number is refused', () => {
+  const { store } = fresh();
+  store.createEntry('recipe', { name: 'Dal' });
+  assert.throws(() => store.listEntries('recipe', { limit: NaN }), StoreError);
+  assert.throws(() => store.listEntries('recipe', { before: NaN }), StoreError);
+  assert.throws(() => store.listEntries('recipe', { limit: 2.5 }), StoreError);
+  assert.equal(store.listEntries('recipe', { limit: 0 }).entries.length, 1);
+  store.close();
+});
+
+test('a refused update does not move the save counter', () => {
+  const { path, store } = fresh();
+  const entry = store.createEntry('recipe', { name: 'Dal' });
+  store.updateEntry('recipe', entry.id, 1, { name: 'Dal, red' });
+  store.close();
+  const before = rawCounter(path);
+  const again = openStore(path);
+  assert.equal(again.updateEntry('recipe', entry.id, 1, { name: 'stale' }).ok, false);
+  assert.equal(again.deleteEntry('recipe', entry.id, 1).ok, false);
+  again.close();
+  assert.equal(rawCounter(path), before);
+});
+
+test('a transaction callback that returns a promise is refused and writes nothing', async () => {
+  const { store } = fresh();
+  assert.throws(
+    () =>
+      store.transaction(async () => {
+        store.createEntry('recipe', { name: 'Dal' });
+      }),
+    StoreError,
+  );
+  assert.deepEqual(store.listEntries('recipe').entries, []);
+  assert.equal(store.getType('recipe')!.hasEntries, false);
+  store.close();
+});
