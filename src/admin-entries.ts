@@ -47,6 +47,8 @@ export type EntryForm = {
   values: Map<string, string>;
   // The version the form was opened at. Sent back unchanged.
   version: number;
+  // For a new entry, the id it will get. Sent back unchanged, so a second press of Add is known for what it is.
+  newId?: string;
   failure?: EntryFailure;
   saved?: boolean;
   // The entry just added, named above the blank form for the next one.
@@ -189,6 +191,12 @@ function valueOf(kind: string, text: string): unknown {
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
+// The id an add form sent back, if it's one we could have made. Anything else is ignored, and the entry gets a fresh one.
+export function idSent(sent: URLSearchParams): string | undefined {
+  const text = sent.get('id') ?? '';
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(text) ? text : undefined;
+}
+
 // The version a form sent, or NaN if it's missing or not a number. NaN never matches, so it's refused as stale.
 export function versionSent(sent: URLSearchParams): number {
   const text = sent.get('version');
@@ -267,7 +275,7 @@ ${form.added ? addedLine(type, form.added) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(type, entry, refused, form.pickers) : ''}
 <form method="post" action="${action}" novalidate>
-${entry ? html`<input type="hidden" name="version" value="${form.version}">` : ''}
+${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
 ${
   fields.length === 0
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`

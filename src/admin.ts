@@ -5,7 +5,7 @@
 // Sessions live in memory: a restart logs everyone out, which is fine for one admin on one machine. A form sent after
 // that isn't saved, but it isn't lost either: the answer holds what was sent (see loggedOutPage).
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   brokenPage,
@@ -33,6 +33,7 @@ import {
   entryFormPage,
   entryGonePage,
   entryListPage,
+  idSent,
   pickersOf,
   readEntryForm,
   valuesOf,
@@ -341,7 +342,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Every entry form is made here, so each one gets the reference lists as they are now.
   function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers'>) {
-    return sendHtml(reply, status, entryFormPage({ ...form, pickers: pickersOf(store, form.type) }));
+    const newId = form.entry ? undefined : (form.newId ?? randomUUID());
+    return sendHtml(reply, status, entryFormPage({ ...form, newId, pickers: pickersOf(store, form.type) }));
   }
 
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; before?: string } }>(
@@ -370,14 +372,17 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const sent = formOf(request);
     const { values, data, lost } = readEntryForm(type, sent);
-    if (lost.length > 0) return sendForm(reply, 422, { type, values, version: 0, failure: lostFailure(store, lost) });
-    if (sent.has('lists')) return sendForm(reply, 200, { type, values, version: 0, updated: true });
-    const result = createEntry(store, type.key, data);
+    // The form keeps its id however often it comes back.
+    const newId = idSent(sent);
+    const form = { type, values, version: 0, newId };
+    if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
+    if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
+    const result = createEntry(store, type.key, data, newId);
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/new?added=${result.entry.id}`, 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
     const failure = { message: result.message, fields: result.fields };
-    return sendForm(reply, 422, { type, values, version: 0, failure });
+    return sendForm(reply, 422, { ...form, failure });
   });
 
   app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string } }>(

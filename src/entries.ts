@@ -1,6 +1,7 @@
 // Writing entries, for the API and the admin forms alike, so there is one order of checks: the type,
 // then the version, then the validator. The type and the entry are read in the same transaction as the write.
 
+import { isDeepStrictEqual } from 'node:util';
 import { entryName } from './entry-name.ts';
 import type { Entry, Store, TypeRecord } from './store.ts';
 import { validateEntry, type FieldError, type Lookup } from './validate.ts';
@@ -37,13 +38,20 @@ export function lookupIn(store: Store): Lookup {
 
 export type Saved = { ok: true; type: TypeRecord; entry: Entry } | Refusal;
 
-export function createEntry(store: Store, typeKey: string, sent: unknown): Saved {
+// `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
+// the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
+export function createEntry(store: Store, typeKey: string, sent: unknown, id?: string): Saved {
   return store.transaction((): Saved => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
     const checked = validateEntry(type.fields, sent, {}, lookupIn(store));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
-    return { ok: true, type, entry: store.createEntry(typeKey, checked.data) };
+    const there = id === undefined ? undefined : store.getEntry(typeKey, id);
+    // Compared as it would be stored: JSON writes -0 as 0.
+    if (there && isDeepStrictEqual(there.data, JSON.parse(JSON.stringify(checked.data)))) {
+      return { ok: true, type, entry: there };
+    }
+    return { ok: true, type, entry: store.createEntry(typeKey, checked.data, id) };
   });
 }
 
