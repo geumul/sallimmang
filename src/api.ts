@@ -1,0 +1,238 @@
+// The JSON API. Its shape is agreed in issue #6, and other people's scripts depend on it.
+// A refusal is { error: { message, fields } }, whether it comes from here or from Fastify reading the request.
+// The one exception is a URL so broken that Fastify can't route it.
+
+import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
+import { createEntry, deleteEntry, updateEntry, type Refusal } from './entries.ts';
+import type { Entry, Store, TypeRecord } from './store.ts';
+import { findToken } from './tokens.ts';
+import type { FieldError } from './validate.ts';
+
+const PAGE_SIZE = 50;
+const PAGE_SIZE_MAX = 200;
+
+class ApiError extends Error {
+  readonly statusCode: number;
+  readonly fields: FieldError[];
+
+  constructor(statusCode: number, message: string, fields: FieldError[] = []) {
+    super(message);
+    this.statusCode = statusCode;
+    this.fields = fields;
+  }
+}
+
+type TypeParams = { type: string };
+type EntryParams = { type: string; id: string };
+
+export async function api(app: FastifyInstance, { store }: { store: Store }): Promise<void> {
+  // JSON and nothing else. An empty body is no body, so a DELETE that says it sends JSON still works.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
+  app.removeAllContentTypeParsers();
+  // Taken as bytes: read as a string, anything that isn't UTF-8 turns into U+FFFD and would be saved like that.
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (request, body, done) => {
+    let text: string;
+    try {
+      text = utf8.decode(body as Buffer);
+    } catch {
+      done(new ApiError(400, "Not saved: the body isn't UTF-8, so some letters would be lost. Send it as UTF-8."));
+      return;
+    }
+    if (text === '') done(null, undefined);
+    else parseJson(request, text, done);
+  });
+  app.addContentTypeParser('*', { parseAs: 'string' }, (_request, body, done) => {
+    if (body === '') done(null, undefined);
+    else done(new ApiError(400, 'Send the body as JSON, with the header Content-Type: application/json.'));
+  });
+
+  // Before the body is read, so a caller without a token learns nothing else.
+  app.addHook('onRequest', async (request, reply) => {
+    const secret = /^Bearer +(\S+) *$/i.exec(request.headers.authorization ?? '')?.[1];
+    const token = secret === undefined ? undefined : findToken(store, secret);
+    if (!token) {
+      reply.header('www-authenticate', 'Bearer');
+      throw new ApiError(
+        401,
+        secret === undefined
+          ? 'Send a token, in the header: Authorization: Bearer <your token>.'
+          : "This token isn't known here. It may have been revoked. Make a new one in the admin.",
+      );
+    }
+    if (token.access !== 'read+write' && request.method !== 'GET' && request.method !== 'HEAD') {
+      throw new ApiError(403, 'This token can only read. To change things, use a read+write token.');
+    }
+  });
+
+  app.setErrorHandler((error: FastifyError | ApiError, request, reply) => {
+    const status = error.statusCode ?? 500;
+    if (error instanceof ApiError) return reply.code(status).send(refusal(error.message, error.fields));
+    if (status >= 500) {
+      request.log.error(error);
+      return reply.code(500).send(refusal('Something went wrong on the server. Its log says what.'));
+    }
+    if (status === 400) {
+      return reply.code(400).send(refusal("The body isn't JSON we can read. Check the quotes and commas."));
+    }
+    if (status === 413) {
+      return reply.code(413).send(refusal('The body is too big. It can be 1 MB at most.'));
+    }
+    return reply.code(status).send(refusal(error.message));
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    const hint = request.method === 'PUT' ? ' To change an entry, use PATCH.' : '';
+    reply.code(404).send(refusal(`There is nothing at ${request.method} ${request.url}. Check the address.${hint}`));
+  });
+
+  app.get('/types', async () => ({
+    types: store.listTypes().map((type) => ({
+      key: type.key,
+      label: type.label,
+      fields: visibleFields(type).map(({ key, label, kind, required }) => ({ key, label, kind, required })),
+    })),
+  }));
+
+  app.get<{ Params: TypeParams }>('/types/:type/entries', async (request) => {
+    const { limit, cursor } = pageOf(request);
+    const type = typeNamed(store, request.params.type);
+    const page = store.listEntries(type.key, { order: 'created', limit, before: cursor });
+    return {
+      entries: page.entries.map((entry) => present(type, entry)),
+      next: page.next === null ? null : String(page.next),
+    };
+  });
+
+  app.get<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
+    const type = typeNamed(store, request.params.type);
+    const entry = store.getEntry(type.key, request.params.id);
+    if (!entry) throw refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
+    return present(type, entry);
+  });
+
+  app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {
+    const body = bodyOf(request);
+    const result = createEntry(store, request.params.type, dataOf(body, ['data']));
+    if (!result.ok) throw refused(result, request.params, 'Not saved');
+    reply.code(201);
+    return present(result.type, result.entry);
+  });
+
+  app.patch<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
+    const body = bodyOf(request);
+    const version = body.version;
+    if (typeof version !== 'number' || !Number.isSafeInteger(version)) {
+      throw new ApiError(
+        400,
+        'Not saved: send "version", the whole number from the entry you read, like { "version": 3, "data": { … } }.',
+      );
+    }
+    const sent = dataOf(body, ['version', 'data']);
+    const result = updateEntry(store, request.params.type, request.params.id, version, sent);
+    if (!result.ok) throw refused(result, request.params, 'Not saved');
+    return present(result.type, result.entry);
+  });
+
+  app.delete<{ Params: EntryParams }>('/types/:type/entries/:id', async (request, reply) => {
+    const version = wholeNumber((request.query as Record<string, unknown>).version);
+    if (version === undefined) {
+      throw new ApiError(
+        400,
+        'Not deleted: add ?version=, the whole number from the entry you read, like ?version=3.',
+      );
+    }
+    const result = deleteEntry(store, request.params.type, request.params.id, version);
+    if (!result.ok) throw refused(result, request.params, 'Not deleted');
+    return reply.code(204).send();
+  });
+}
+
+function refusal(message: string, fields: FieldError[] = []): { error: { message: string; fields: FieldError[] } } {
+  return { error: { message, fields } };
+}
+
+function refused(result: Refusal, params: { type: string; id?: string }, what: string): ApiError {
+  switch (result.reason) {
+    case 'no-type':
+      return new ApiError(404, noType(params.type));
+    case 'no-entry':
+      return new ApiError(404, `${what}: there is no "${params.type}" entry with id "${params.id}". It may have been deleted.`);
+    case 'stale':
+      return new ApiError(
+        409,
+        `${what}: this entry changed since you read it, and is at version ${result.currentVersion} now. ` +
+          'Read it again, then send that version.',
+      );
+    case 'invalid':
+      return new ApiError(422, result.message, result.fields);
+  }
+}
+
+function noType(key: string): string {
+  return `There is no type "${key}". GET /api/types lists the ones there are.`;
+}
+
+function typeNamed(store: Store, key: string): TypeRecord {
+  const type = store.getType(key);
+  if (!type) throw new ApiError(404, noType(key));
+  return type;
+}
+
+function visibleFields(type: TypeRecord): TypeRecord['fields'] {
+  return type.fields.filter((field) => !field.hidden);
+}
+
+// Every visible field, empty ones as null. Hidden ones stay in the file and never leave through here.
+function present(type: TypeRecord, entry: Entry): Entry {
+  const data = Object.fromEntries(
+    visibleFields(type).map(({ key }) => [key, Object.hasOwn(entry.data, key) ? entry.data[key] : null]),
+  );
+  return { ...entry, data };
+}
+
+// A body that isn't an object counts as empty, and is refused for what it lacks.
+function bodyOf(request: FastifyRequest): Record<string, unknown> {
+  const body = request.body;
+  return typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+}
+
+// A field sent next to "data" instead of inside it would otherwise be dropped without a word.
+function dataOf(body: Record<string, unknown>, allowed: string[]): unknown {
+  const extra = Object.keys(body).filter((key) => !allowed.includes(key));
+  if (extra.length > 0) {
+    const names = extra.map((key) => `"${key}"`).join(', ');
+    throw new ApiError(422, `Not saved: fields go inside "data". Move or remove ${names}.`);
+  }
+  if (typeof body.data !== 'object' || body.data === null || Array.isArray(body.data)) {
+    throw new ApiError(422, 'Not saved: put the fields inside "data", like { "data": { "title": "Soup" } }.');
+  }
+  return body.data;
+}
+
+// Query values are text, or a list of texts when a name is repeated. Only plain digits count.
+function wholeNumber(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined;
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : undefined;
+}
+
+// A misspelled ?cursor= that was ignored would hand a script page 1 for ever, so unknown names are refused.
+function pageOf(request: FastifyRequest): { limit: number; cursor: number | undefined } {
+  const query = request.query as Record<string, unknown>;
+  const unknown = Object.keys(query).find((key) => key !== 'limit' && key !== 'cursor');
+  if (unknown !== undefined) {
+    throw new ApiError(400, `There is no "?${unknown}=". A list takes ?limit= and ?cursor=.`);
+  }
+
+  const limit = query.limit === undefined ? PAGE_SIZE : wholeNumber(query.limit);
+  if (limit === undefined || limit < 1 || limit > PAGE_SIZE_MAX) {
+    throw new ApiError(400, `?limit= has to be a whole number from 1 to ${PAGE_SIZE_MAX}.`);
+  }
+
+  const cursor = query.cursor === undefined ? undefined : wholeNumber(query.cursor);
+  if (query.cursor !== undefined && cursor === undefined) {
+    throw new ApiError(400, "?cursor= has to be the \"next\" of the page before, as it came. Leave it out to start over.");
+  }
+  return { limit, cursor };
+}
