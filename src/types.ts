@@ -462,7 +462,7 @@ function planChoices(
   for (const [choiceIndex, choice] of listed.entries()) {
     const label = choice.label.trim();
     if (label === '') {
-      return refuse(`A choice of "${where.label}" needs a name. Give it one, like Soup, or take the row out.`, at(choiceIndex));
+      return refuse(`A choice of "${where.label}" needs a name. Give it one, like Soup, or remove the choice.`, at(choiceIndex));
     }
     const was = choice.from === undefined ? undefined : existing.find((c) => c.key === choice.from);
     if (choice.from !== undefined) {

@@ -90,6 +90,7 @@ button { min-height: 2.75rem; padding: 0 1rem; border: 2px solid #1c3f94; border
 button.main { background: #1c3f94; color: #fff; }
 button:focus-visible { outline: 3px solid #1c3f94; outline-offset: 2px; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
+fieldset:has(> p > input[name^=back_]:not(:checked)) > .choices { display: none }
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 [tabindex]:focus { outline-offset: 2px; }

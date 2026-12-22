@@ -89,6 +89,10 @@ test('a choice needs a name, a key, and at least one visible choice', async (t) 
   assert.equal(noName.ok, false);
   assert.deepEqual(noName.ok ? [] : noName.pointers, [{ part: 'choices', change: 0, choice: 0 }]);
 
+  // A saved name cleared: the words say the choice can be removed, and the link goes to its name box.
+  const cleared = createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: '' }] }] });
+  assert.match(cleared.ok ? '' : cleared.message, /Give it one, like Soup, or remove the choice\./);
+
   const noKey = createType(store, { label: 'Meal', fields: [{ ...kind, choices: [{ label: '밥' }] }] });
   assert.equal(noKey.ok, false);
   assert.match(noKey.ok ? '' : noKey.message, /needs a key/);
