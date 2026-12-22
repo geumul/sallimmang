@@ -2,7 +2,7 @@
 // then the version, then the validator. The type and the entry are read in the same transaction as the write.
 
 import { isDeepStrictEqual } from 'node:util';
-import { entryName, namesOf } from './entry-name.ts';
+import { entryName, listNames } from './entry-name.ts';
 import type { Entry, Store, TypeRecord } from './store.ts';
 import { validateEntry, type FieldError, type Lookup } from './validate.ts';
 
@@ -107,8 +107,9 @@ function pointingAt(store: Store, target: Entry): PointingGroup[] {
     const type = store.getType(typeKey)!;
     const field = type.fields.find((f) => f.key === fieldKey)!;
     const listed = ids.slice(0, NAMED).map((id) => store.getEntry(typeKey, id)!);
-    const names = namesOf(store, type, listed);
-    const entries = listed.map(({ id }, i) => ({ id, name: names[i]![0] ?? 'Untitled entry' }));
+    // In brackets, not after a comma: the sentence puts commas between entries.
+    const names = listNames(store, type, listed, (name, next) => `${name} (${next})`);
+    const entries = listed.map(({ id }, i) => ({ id, name: names[i]! }));
     const count = ids.length;
     const more = count - entries.length;
     const one = count === 1;

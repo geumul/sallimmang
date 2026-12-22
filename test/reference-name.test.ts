@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEntry, deleteEntry, pointingSentence, updateEntry } from '../src/entries.ts';
 import { pickerOptions } from '../src/admin-entries.ts';
-import { entryName, namesOf } from '../src/entry-name.ts';
+import { entryName, listNames, namesOf } from '../src/entry-name.ts';
 import { openStore, type Entry, type Store } from '../src/store.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 
@@ -117,4 +117,29 @@ test('the first two that have a name, one level only, and nothing left is untitl
   assert.equal(called(add('bill', { first: unnamed, second: guest('Bo'), third: guest('Cy') })), 'Bo – Cy');
   assert.equal(called(add('bill', { first: guest('Di'), second: guest('Ed'), third: guest('Flo') })), 'Di – Ed');
   assert.equal(store.countEntries('bill'), 3);
+});
+
+test('two stays that read alike get their next field, in a list and in the refusal', (t) => {
+  const { store, type, add } = hotel(t);
+  type('Booking', [field('From', 'date'), ref('Guest', 'guest'), ref('Room', 'room')]);
+  const ana = add('guest', { name: 'Ana' });
+  const blue = add('room', { colour: 'Blue' }).id;
+  const first = add('booking', { from: '2026-12-24', guest: ana.id, room: blue });
+  const second = add('booking', { from: '2027-01-02', guest: ana.id, room: blue });
+  const other = add('booking', { from: '2027-01-02', guest: ana.id, room: add('room', { colour: 'Red' }).id });
+  // Only the two that share a name get more.
+  assert.deepEqual(listNames(store, store.getType('booking')!, [first, second, other]), [
+    'Ana – Blue, 2026-12-24',
+    'Ana – Blue, 2027-01-02',
+    'Ana – Red',
+  ]);
+  const refused = deleteEntry(store, 'guest', ana.id, 1);
+  assert.ok(!refused.ok && refused.reason === 'pointed-at');
+  assert.match(pointingSentence(refused.groups[0]!), /They are: Ana – Blue \(2026-12-24\), Ana – Blue \(2027-01-02\), Ana – Red\.$/);
+});
+
+test('entries with the same name and nothing more to go by keep the plain name', (t) => {
+  const { store, add } = hotel(t);
+  const guests = [add('guest', { name: 'Ana' }), add('guest', { name: 'Ana' })];
+  assert.deepEqual(listNames(store, store.getType('guest')!, guests), ['Ana', 'Ana']);
 });

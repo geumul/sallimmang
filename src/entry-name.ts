@@ -13,6 +13,20 @@ export function entryName(store: Store, type: TypeRecord, entry: Entry): string 
   return namesOf(store, type, [entry])[0]![0] ?? 'Untitled entry';
 }
 
+// The name each gets in a list of links. Where two would read the same, each of those also gets its next filled field,
+// as in a dropdown. If that matches too, it's left at that: nothing here tells them apart. `join` puts the two together.
+export function listNames(
+  store: Store,
+  type: TypeRecord,
+  entries: readonly Entry[],
+  join = (name: string, next: string): string => `${name}, ${next}`,
+): string[] {
+  const names = namesOf(store, type, entries).map(([name = 'Untitled entry', next]) => ({ name, next }));
+  const count = new Map<string, number>();
+  for (const { name } of names) count.set(name, (count.get(name) ?? 0) + 1);
+  return names.map(({ name, next }) => (count.get(name)! > 1 && next !== undefined ? join(name, next) : name));
+}
+
 // For each entry, what it could be called, the best name first. All of one type, so that what they point at is read in
 // one go: a dropdown can have thousands.
 //

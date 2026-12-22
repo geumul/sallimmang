@@ -161,3 +161,37 @@ test('two types with the same name are told apart by their keys', async (t) => {
   assert.match(page, />Person \(person\)<\/option>/);
   assert.match(page, />Person \(guest\)<\/option>/);
 });
+
+test('two entries with one name are told apart in the list and in a refused type change, and a lone one is left alone', async (t) => {
+  const { store, get, post } = await setUp(t);
+  const fields = [
+    { label: 'Name', kind: 'text' as const, required: true },
+    { label: 'Town', kind: 'text' as const, required: false },
+  ];
+  assert.ok(createType(store, { label: 'Person', fields }).ok);
+  assert.ok(createEntry(store, 'person', { name: 'Ana', town: 'Busan' }).ok);
+  assert.ok(createEntry(store, 'person', { name: 'Ana', town: 'Seoul' }).ok);
+  assert.ok(createEntry(store, 'person', { name: 'Bo', town: 'Daegu' }).ok);
+
+  const list = (await get('/admin/types/person/entries')).body;
+  assert.match(list, />Ana, Busan,\nsaved /);
+  assert.match(list, />Ana, Seoul,\nsaved /);
+  assert.match(list, />Bo,\nsaved /);
+
+  // Making a field required that nobody has stops at all three, by name.
+  const person = store.getType('person')!;
+  const refused = await post('/admin/types/person', {
+    version: String(person.version),
+    type_label: 'Person',
+    label_name: 'Name',
+    required_name: 'on',
+    label_town: 'Town',
+    new_label_0: 'Age',
+    new_kind_0: 'number',
+    new_required_0: 'on',
+  });
+  assert.equal(refused.statusCode, 422);
+  assert.match(refused.body, />Ana, Busan<\/a>/);
+  assert.match(refused.body, />Ana, Seoul<\/a>/);
+  assert.match(refused.body, />Bo<\/a>/);
+});
