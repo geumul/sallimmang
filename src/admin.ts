@@ -22,6 +22,8 @@ import {
   purgePage,
   NOTICE_ENTRIES,
   typeFormPage,
+  type BoxPointer,
+  type ChoiceRow,
   type FieldRow,
   type Notice,
   type TypeDraft,
@@ -575,6 +577,13 @@ export function draftOf(current: TypeRecord): TypeDraft {
       hidden: field.hidden,
       purged: field.purged,
       checked: !field.hidden,
+      choices: (field.choices ?? []).map((choice) => ({
+        from: choice.key,
+        key: choice.key,
+        label: choice.label,
+        hidden: choice.hidden,
+        checked: !choice.hidden,
+      })),
     })),
   };
 }
@@ -596,6 +605,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
       hidden: field.hidden,
       purged: field.purged,
       checked: sent.has(field.hidden ? `back_${k}` : `keep_${k}`),
+      choices: [...savedChoicesFromForm(k, field.choices ?? [], sent), ...typedChoicesFromForm(k, sent)],
     });
   }
   const numbers = new Set<number>();
@@ -614,6 +624,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
       required: sent.has(`new_required_${n}`),
       hidden: false,
       checked: true,
+      choices: typedChoicesFromForm(`new-${n}`, sent),
     });
   }
   // A version that is missing or isn't a number is NaN: the type rules refuse it as stale, which is the safe answer.
@@ -627,6 +638,47 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
   };
 }
 
+// A field's choices as the form had them: each saved one by the key it had, kept or brought back by its box. The key
+// box is only sent where the type has no entries yet, so a frozen key stays the one stored.
+function savedChoicesFromForm(field: string, stored: readonly { key: string; label: string; hidden: boolean }[], sent: URLSearchParams): ChoiceRow[] {
+  return stored.map((choice) => {
+    const id = `${field}-${choice.key}`;
+    return {
+      from: choice.key,
+      key: sent.get(`choice-key-${id}`) ?? choice.key,
+      label: sent.get(`choice-label-${id}`) ?? choice.label,
+      hidden: choice.hidden,
+      checked: sent.has(choice.hidden ? `choice-back-${id}` : `choice-keep-${id}`),
+    };
+  });
+}
+
+// The choices typed in: the rows a refusal turned a line into, then the lines box, so the order on the page is kept. A line with no name
+// is a blank row and is dropped.
+function typedChoicesFromForm(slot: string, sent: URLSearchParams): ChoiceRow[] {
+  const rows: ChoiceRow[] = [];
+  for (const j of numbersAfter(sent, `choice-addlabel-${slot}-`)) {
+    const label = sent.get(`choice-addlabel-${slot}-${j}`) ?? '';
+    const key = sent.get(`choice-addkey-${slot}-${j}`) ?? '';
+    if (label.trim() === '' && key.trim() === '') continue;
+    rows.push({ key, label, hidden: false, checked: true });
+  }
+  for (const line of (sent.get(`choice-lines-${slot}`) ?? '').split(/\r?\n/)) {
+    if (line.trim() !== '') rows.push({ key: '', label: line.trim(), hidden: false, checked: true });
+  }
+  return rows;
+}
+
+// The numbers that come after a name prefix in the form, in order: the rows of a list that were sent.
+function numbersAfter(sent: URLSearchParams, prefix: string): number[] {
+  const found = new Set<number>();
+  for (const name of sent.keys()) {
+    const rest = name.startsWith(prefix) ? name.slice(prefix.length) : '';
+    if (/^\d+$/.test(rest)) found.add(Number(rest));
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
 // The field list the type rules read: kept or brought-back fields in form order, then new ones.
 // A removed field is simply not listed.
 export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
@@ -635,6 +687,14 @@ export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
     .map((row) => {
       const change: FieldChange = { label: row.label, key: row.key, kind: row.kind, required: row.required };
       if (row.from !== undefined) change.from = row.from;
+      // A choice field's list is sent whole, even an empty one (the rules refuse that). Other kinds send none: the choice
+      // lines and boxes are hidden for them, so whatever is in them is not for this field.
+      const choices = (row.choices ?? []).filter(isSentChoice).map((choice) => ({
+        label: choice.label,
+        key: choice.key,
+        ...(choice.from === undefined ? {} : { from: choice.from }),
+      }));
+      if (row.kind === 'choice') change.choices = choices;
       return change;
     });
 }
@@ -644,14 +704,19 @@ function isSent(row: FieldRow): boolean {
   return row.from === undefined || row.checked;
 }
 
+function isSentChoice(choice: ChoiceRow): boolean {
+  return choice.from === undefined || choice.checked;
+}
+
 // Turns the rules' pointers, which count the fields that were sent, into rows of the draft. Only the rows sent
 // are counted, the same way changesOf counts them, so a pointer lands on the box the person filled in.
-function boxesOf(draft: TypeDraft, pointers: readonly Pointer[]): { part: Pointer['part']; row?: number }[] {
+function boxesOf(draft: TypeDraft, pointers: readonly Pointer[]): BoxPointer[] {
   const sent = draft.rows.flatMap((row, index) => (isSent(row) ? [index] : []));
   return pointers.flatMap((pointer) => {
-    if (pointer.change === undefined) return [{ part: pointer.part }];
-    const index = sent[pointer.change];
-    return index === undefined ? [] : [{ part: pointer.part, row: index }];
+    const { change, ...about } = pointer;
+    if (change === undefined) return [about];
+    const index = sent[change];
+    return index === undefined ? [] : [{ ...about, row: index }];
   });
 }
 
