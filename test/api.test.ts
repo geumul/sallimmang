@@ -21,7 +21,7 @@ async function serve(t: TestContext) {
   store.createType({ key: 'recipe', label: 'Recipe', fields });
   const write = issueToken(store, { name: 'script', access: 'read+write' });
   const read = issueToken(store, { name: 'viewer', access: 'read' });
-  const app = buildApp({ store });
+  const app = buildApp({ store, password: 'test-password' });
   const base = await app.listen({ host: '127.0.0.1', port: 0 });
   t.after(async () => {
     await app.close();

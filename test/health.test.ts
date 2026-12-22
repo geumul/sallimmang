@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { openStore } from '../src/store.ts';
 
 test('GET /health answers ok', async () => {
-  const app = buildApp({ store: openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-health-')), 'data.sqlite')) });
+  const app = buildApp({ password: 'test-password', store: openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-health-')), 'data.sqlite')) });
   try {
     const res = await app.inject({ method: 'GET', url: '/health' });
     assert.equal(res.statusCode, 200);

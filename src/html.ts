@@ -1,7 +1,7 @@
 // The one place HTML is built. Anything interpolated into a template is escaped,
 // unless it is already an Html value from this module. Strings are never concatenated into markup.
 
-export class Html {
+class Html {
   readonly value: string;
 
   constructor(value: string) {
@@ -36,3 +36,5 @@ export function html(strings: TemplateStringsArray, ...values: unknown[]): Html 
   }
   return new Html(out);
 }
+
+export type { Html };
