@@ -261,7 +261,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
   const box = multiline
     ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}${invalid}>\n${value}</textarea>`
-    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${field.kind === 'number' ? html` inputmode="decimal"` : ''}${required}${describedBy}${invalid}>`;
+    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }</p>`;
