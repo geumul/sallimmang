@@ -109,7 +109,8 @@ export function readTypeFile(text: string): TypeFile {
         if (needs !== undefined && needs > file.sallimmang) {
           throw new NotReadable(
             `Field "${field.key}" of "${type.key}" is ${kindName(field.kind)}, which a file saved as version ${file.sallimmang} can't hold. ` +
-              'Save the file again from the sallimmang that has it, or change the field.',
+              `If you wrote it by hand, change "sallimmang" at the top to ${needs} and load it again. ` +
+              'Otherwise, save the file again from a sallimmang that has this kind, or change the field.',
           );
         }
       }

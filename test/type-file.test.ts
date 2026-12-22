@@ -361,7 +361,7 @@ test('a version 1 file with a yes or no field is refused, and says which field a
   });
   const result = readTypeFile(file);
   assert.ok(!result.ok);
-  assert.match(result.message, /Field "vegetarian" of "recipe" is yes or no, which a file saved as version 1 can't hold/);
+  assert.match(result.message, /Field "vegetarian" of "recipe" is yes\/no, which a file saved as version 1 can't hold\. If you wrote it by hand, change "sallimmang" at the top to 2 and load it again/);
 });
 
 test('a kind nobody has is left to the type rules to refuse, not called a version problem', () => {

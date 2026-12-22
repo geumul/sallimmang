@@ -97,9 +97,15 @@ export function readEntryForm(
     const stored = lineEndings(textIn(entry?.data, key));
     if (text === stored) continue;
     const label = type.fields.find((field) => field.key === key)?.label ?? key;
-    lost.push({ label, text: raw });
+    lost.push({ label, text: shownAs(type.fields.find((field) => field.key === key)?.kind ?? '', raw) });
   }
   return { values, data: Object.fromEntries(pairs), lost };
+}
+
+// What a person reads for a stored or sent value. The form needs true and false; a person needs Yes and No.
+function shownAs(kind: string, text: string): string {
+  if (kind !== 'yes_no') return text;
+  return text === 'true' ? 'Yes' : text === 'false' ? 'No' : text;
 }
 
 function valueOf(kind: string, text: string): unknown {
@@ -203,7 +209,7 @@ function failureBox(type: TypeRecord, entry: Entry | undefined, failure: EntryFa
 <p>Someone saved this entry after you opened it, so your change was not saved. What you typed is still in the form.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then make the change again there.</p>
 <p>The saved values now:</p>
-<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${textIn(failure.current?.data, field.key) || 'empty'}</dd>`)}</dl>
+<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${shownAs(field.kind, textIn(failure.current?.data, field.key)) || 'empty'}</dd>`)}</dl>
 </div>`;
   }
   return html`<div role="alert">

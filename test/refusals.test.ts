@@ -279,6 +279,7 @@ async function collect(t: TestContext): Promise<string> {
     say('Changed by hand: "true" in quotes', await load(field({ required: 'true' })));
     say('Changed by hand: the same key twice', await load(recipe({ fields: [1, 2].map(() => ({ key: 'title', label: 'Title', kind: 'text' })) })));
     say('Asks for something the type rules refuse', await load(field({ kind: 'colour' })));
+    say('A yes or no in a file that says version 1 (changed by hand)', await load(field({ kind: 'yes_no' })));
 
     withRecipe(store);
     addRecipe(store);
@@ -344,6 +345,8 @@ async function collect(t: TestContext): Promise<string> {
       await api('POST', entries, { body: { data: { title: 5, minutes: 'ten', colour: 'red' } } }),
     );
     say('A whole number too big to keep exactly', await api('POST', entries, { raw: '{"data":{"title":"Soup","minutes":9007199254740993}}' }));
+    assert.ok(createType(store, { label: 'Chore', fields: [{ label: 'Done', kind: 'yes_no', required: false }] }).ok);
+    say('A yes or no sent as a word', await api('POST', '/types/chore/entries', { body: { data: { done: 'maybe' } } }));
     say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
     say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
     say('A delete without the version', await api('DELETE', one));

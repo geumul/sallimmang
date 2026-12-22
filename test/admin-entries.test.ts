@@ -438,4 +438,10 @@ test('a yes or no is a dropdown that saves true, false, or nothing, and an entry
   });
   assert.equal(bad.statusCode, 422);
   assert.match(bad.body, /Vegetarian has to be true or false, not &quot;maybe&quot;|Vegetarian has to be true or false, not "maybe"/);
+
+  // A person is shown Yes or No, never the form's true or false, in the saved values of a stale save.
+  const stale = await send('POST', `/admin/types/recipe/entries/${entry.id}`, { version: String(entry.version), f_vegetarian: 'false' });
+  assert.equal(stale.statusCode, 422);
+  assert.match(stale.body, /<dt>Vegetarian<\/dt><dd>Yes<\/dd>/);
+  assert.doesNotMatch(stale.body, /<dd>true<\/dd>/);
 });

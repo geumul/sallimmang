@@ -93,7 +93,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Day" has the kind "date", which isn't one of text, long text, number, yes or no.
+> "Day" has the kind "date", which isn't one of text, long text, number, or yes/no.
 >
 > Go to:
 >
@@ -273,7 +273,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, yes or no.
+> "Title" has the kind "colour", which isn't one of text, long text, number, or yes/no.
+
+**A yes or no in a file that says version 1 (changed by hand)**
+
+> Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is yes/no, which a file saved as version 1 can't hold. If you wrote it by hand, change "sallimmang" at the top to 2 and load it again. Otherwise, save the file again from a sallimmang that has this kind, or change the field.
 
 **Asks for something the entries here don't meet**
 
@@ -419,6 +423,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not saved: 1 field needs fixing.
 >
 > - Minutes is too big to keep exactly. The largest whole number, above or below zero, is 9007199254740991. Keep longer ones, like serial numbers, in a text field.
+
+**A yes or no sent as a word**
+
+> Not saved: 1 field needs fixing.
+>
+> - Done has to be true or false, not "maybe".
 
 **A change without the version**
 

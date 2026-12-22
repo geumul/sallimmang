@@ -322,12 +322,14 @@ function isKind(kind: string): boolean {
 }
 
 function notAKind(label: string, kind: string): string {
-  return `"${label}" has the kind "${kind}", which isn't one of ${FIELD_KINDS.map(kindName).join(', ')}.`;
+  const kinds = FIELD_KINDS.map(kindName);
+  const list = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')}, or ${kinds[kinds.length - 1]}` : kinds.join('');
+  return `"${label}" has the kind "${kind}", which isn't one of ${list}.`;
 }
 
 // What a person reads for a kind. The stored name is for scripts.
 export function kindName(kind: string): string {
   if (kind === 'long_text') return 'long text';
-  if (kind === 'yes_no') return 'yes or no';
+  if (kind === 'yes_no') return 'yes/no';
   return kind;
 }
