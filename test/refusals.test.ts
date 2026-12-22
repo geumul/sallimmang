@@ -205,6 +205,7 @@ async function collect(t: TestContext): Promise<string> {
     say('A name no key can be made from', await make({ type_label: '살림' }));
     say('A key with characters it cannot have', await make({ type_key: 'My Recipes' }));
     say('A field label no key can be made from', await make({ new_label_0: '2 eggs', new_kind_0: 'text' }));
+    say('A new field with a kind picked and no Label', await make({ new_label_0: 'Title', new_kind_0: 'text', new_label_1: '', new_kind_1: 'number' }));
     say(
       'Two fields with one key',
       await make({ new_label_0: 'Title', new_kind_0: 'text', new_label_1: 'title', new_kind_1: 'text' }),

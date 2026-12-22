@@ -237,10 +237,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function showOutcome(reply: FastifyReply, result: RuleResult, draft: TypeDraft) {
     if (result.ok) return reply.redirect(`/admin/types/${result.type.key}?saved=1`, 303);
     const stale = draft.current !== undefined && draft.version !== draft.current.version;
+    const fields = boxesOf(draft, result.pointers);
+    // A new field with no Label may be one nobody meant to add, so the way out is said too.
+    const unnamed = fields.some((box) => box.part === 'label' && box.row !== undefined && draft.rows[box.row]!.from === undefined && draft.rows[box.row]!.label.trim() === '');
     const failure: Notice = {
-      message: result.message,
+      message: unnamed ? 'A new field is filled in but has no Label. Give it one, or set it back to an empty Text field.' : result.message,
       stale,
-      fields: boxesOf(draft, result.pointers),
+      fields,
       ...namedEntries(store, draft.current, result.entries),
     };
     return sendHtml(reply, 422, typeFormPage(withFilled(draft), failure));
@@ -628,12 +631,15 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
   for (const n of [...numbers].sort((a, b) => a - b)) {
     const label = sent.get(`new_label_${n}`) ?? '';
     const key = sent.get(`new_key_${n}`) ?? '';
-    if (label.trim() === '' && key.trim() === '') continue;
+    const kind = sent.get(`new_kind_${n}`) ?? 'text';
+    const required = sent.has(`new_required_${n}`);
+    // Only a box left as it came is skipped. Without a Label but with anything else set, it's refused, not dropped.
+    if (label.trim() === '' && key.trim() === '' && kind === 'text' && !required) continue;
     rows.push({
       key,
       label,
-      kind: sent.get(`new_kind_${n}`) ?? 'text',
-      required: sent.has(`new_required_${n}`),
+      kind,
+      required,
       hidden: false,
       checked: true,
       choices: typedChoicesFromForm(`new-${n}`, sent),
