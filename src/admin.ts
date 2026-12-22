@@ -33,10 +33,13 @@ import {
   entryFormPage,
   entryGonePage,
   entryListPage,
+  pickersOf,
   readEntryForm,
   valuesOf,
   versionSent,
   type EntryFailure,
+  type EntryForm,
+  type Lost,
 } from './admin-entries.ts';
 import { createEntry, deleteEntry, updateEntry } from './entries.ts';
 import { entryName } from './entry-name.ts';
@@ -336,6 +339,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Entries. Each write goes through entries.ts, the same code the API uses.
 
+  // Every entry form is made here, so each one gets the reference lists as they are now.
+  function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers'>) {
+    return sendHtml(reply, status, entryFormPage({ ...form, pickers: pickersOf(store, form.type) }));
+  }
+
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; before?: string } }>(
     '/types/:key/entries',
     async (request, reply) => {
@@ -354,20 +362,22 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const added = request.query.added ? store.getEntry(type.key, String(request.query.added)) : undefined;
-    return sendHtml(reply, 200, entryFormPage({ type, values: blankValues(type), version: 0, added }));
+    return sendForm(reply, 200, { type, values: blankValues(type), version: 0, added });
   });
 
   app.post<{ Params: { key: string } }>('/types/:key/entries', async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
-    const { values, data, lost } = readEntryForm(type, formOf(request));
-    if (lost.length > 0) return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure: lostFailure(lost) }));
+    const sent = formOf(request);
+    const { values, data, lost } = readEntryForm(type, sent);
+    if (lost.length > 0) return sendForm(reply, 422, { type, values, version: 0, failure: lostFailure(store, lost) });
+    if (sent.has('lists')) return sendForm(reply, 200, { type, values, version: 0, updated: true });
     const result = createEntry(store, type.key, data);
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/new?added=${result.entry.id}`, 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
     const failure = { message: result.message, fields: result.fields };
-    return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure }));
+    return sendForm(reply, 422, { type, values, version: 0, failure });
   });
 
   app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string } }>(
@@ -378,7 +388,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const entry = store.getEntry(type.key, request.params.id);
       if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
       const form = { type, entry, values: valuesOf(type, entry), version: entry.version, saved: request.query.saved === '1' };
-      return sendHtml(reply, 200, entryFormPage(form));
+      return sendForm(reply, 200, form);
     },
   );
 
@@ -395,12 +405,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         message: 'This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it\'s saved as a new entry.',
         fields: [],
       };
-      return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure }));
+      return sendForm(reply, 422, { type, values, version: 0, failure });
     }
     const { values, data, lost } = readEntryForm(type, sent, stored);
     if (lost.length > 0) {
-      return sendHtml(reply, 422, entryFormPage({ type, entry: stored, values, version, failure: lostFailure(lost) }));
+      return sendForm(reply, 422, { type, entry: stored, values, version, failure: lostFailure(store, lost) });
     }
+    // The version stays the one the form was opened at, so saving after this is still refused if someone saved first.
+    if (sent.has('lists')) return sendForm(reply, 200, { type, entry: stored, values, version, updated: true });
     const result = updateEntry(store, type.key, request.params.id, version, data);
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
@@ -411,7 +423,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       result.reason === 'stale'
         ? { message: '', fields: [], stale: true, current: entry }
         : { message: result.message, fields: result.fields };
-    return sendHtml(reply, 422, entryFormPage({ type, entry, values, version, failure }));
+    return sendForm(reply, 422, { type, entry, values, version, failure });
   });
 
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
@@ -640,7 +652,13 @@ function boxesOf(draft: TypeDraft, pointers: readonly Pointer[]): { part: Pointe
 
 // A refusal for text typed into a field the type no longer has. The save is refused as a whole; pressing Save again
 // sends the rest, since the form no longer has a box for that field.
-function lostFailure(lost: { label: string; text: string }[]): EntryFailure {
+function lostFailure(store: Store, sent: Lost[]): EntryFailure {
+  // A picked entry is given back by its name, not its id.
+  const lost = sent.map((item) => {
+    const type = item.target === undefined ? undefined : store.getType(item.target);
+    const entry = type && store.getEntry(type.key, item.text.trim());
+    return type && entry ? { ...item, text: entryName(type, entry) } : item;
+  });
   const names = lost.map((item) => `"${item.label}"`).join(', ');
   return {
     message:

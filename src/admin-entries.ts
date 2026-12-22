@@ -3,12 +3,15 @@
 //
 // Each field is a box named f_<key>. A box that isn't on the form isn't sent, so the validator keeps what is
 // stored for it, and a field the person never saw is never cleared by saving.
+//
+// A reference is a dropdown of the other type's entries, by name. It's filled when the page is made, so the form has
+// a second button that brings it back with fresh lists and saves nothing.
 
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import type { PointingGroup } from './entries.ts';
-import { entryName, textIn } from './entry-name.ts';
-import type { Data, Entry, FieldDef, TypeRecord } from './store.ts';
+import { entryName, namesIn, textIn } from './entry-name.ts';
+import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
@@ -22,8 +25,14 @@ export type EntryFailure = {
   current?: Entry;
   // Text typed into a field that was removed from the type while the form was open. There is no box for it
   // any more, so the text is shown here, and it is not saved.
-  lost?: { label: string; text: string }[];
+  lost?: Lost[];
 };
+
+// `target` is there for a reference: the text is the id of an entry of that type.
+export type Lost = { label: string; text: string; target?: string };
+
+// What a reference field's dropdown offers: every entry of the type it points at.
+export type Picker = { target: TypeRecord; options: { id: string; name: string }[] };
 
 // Browsers send a textarea's line breaks as CRLF, and a stored value may have either. Compared as LF.
 export function lineEndings(text: string): string {
@@ -42,7 +51,63 @@ export type EntryForm = {
   saved?: boolean;
   // The entry just added, named above the blank form for the next one.
   added?: Entry;
+  // The lists were updated: the page says so, and that nothing is saved.
+  updated?: boolean;
+  // By field key, one for each visible reference field.
+  pickers: ReadonlyMap<string, Picker>;
 };
+
+export function pickersOf(store: Store, type: TypeRecord): Map<string, Picker> {
+  // Two fields may point at the same type, so each type's list is made once.
+  const made = new Map<string, Picker>();
+  const pickers = new Map<string, Picker>();
+  for (const field of visibleFieldsOf(type)) {
+    if (field.kind !== 'reference') continue;
+    let picker = made.get(field.target!);
+    if (!picker) {
+      const target = store.getType(field.target!)!;
+      picker = { target, options: pickerOptions(target, store.allEntries(target.key)) };
+      made.set(target.key, picker);
+    }
+    pickers.set(field.key, picker);
+  }
+  return pickers;
+}
+
+const byName = new Intl.Collator('en', { numeric: true });
+
+// Every entry by name, A to Z. Only entries with the same name get more: the next filled field, or if that doesn't
+// tell them apart, when they were added. Those added in the same minute with nothing else to go by are numbered,
+// oldest first. No ids: they tell the person choosing nothing.
+export function pickerOptions(type: TypeRecord, entries: Iterable<Entry>): { id: string; name: string }[] {
+  const rows = Array.from(entries, (entry) => {
+    const [first = 'Untitled entry', second] = namesIn(type, entry);
+    return { id: entry.id, first, second, added: `${first}, added ${personTime(entry.createdAt)}`, name: first };
+  });
+  const firsts = countOf(rows.map((row) => row.first));
+  for (const row of rows) {
+    if (firsts.get(row.first)! > 1) row.name = row.second === undefined ? row.added : `${row.first}, ${row.second}`;
+  }
+  const seconds = countOf(rows.map((row) => row.name));
+  for (const row of rows) {
+    if (seconds.get(row.name)! > 1) row.name = row.added;
+  }
+  const last = countOf(rows.map((row) => row.name));
+  const numbered = new Map<string, number>();
+  for (const row of rows) {
+    if (last.get(row.name)! === 1) continue;
+    const n = (numbered.get(row.name) ?? 0) + 1;
+    numbered.set(row.name, n);
+    row.name = `${row.name} (${n})`;
+  }
+  return rows.map(({ id, name }) => ({ id, name })).sort((a, b) => byName.compare(a.name, b.name));
+}
+
+function countOf(texts: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const text of texts) counts.set(text, (counts.get(text) ?? 0) + 1);
+  return counts;
+}
 
 export function visibleFieldsOf(type: TypeRecord): FieldDef[] {
   return type.fields.filter((field) => !field.hidden);
@@ -69,7 +134,7 @@ export function readEntryForm(
   type: TypeRecord,
   sent: URLSearchParams,
   entry?: Entry,
-): { values: Map<string, string>; data: Data; lost: { label: string; text: string }[] } {
+): { values: Map<string, string>; data: Data; lost: Lost[] } {
   const values = new Map<string, string>();
   // Object.fromEntries, not assignment: a field named "__proto__" is an ordinary field, not the prototype.
   const pairs: [string, unknown][] = [];
@@ -88,7 +153,7 @@ export function readEntryForm(
     pairs.push([field.key, valueOf(field.kind, text)]);
   }
 
-  const lost: { label: string; text: string }[] = [];
+  const lost: Lost[] = [];
   for (const [name, raw] of sent.entries()) {
     if (!name.startsWith('f_')) continue;
     const key = name.slice(2);
@@ -96,8 +161,8 @@ export function readEntryForm(
     const text = lineEndings(raw);
     const stored = lineEndings(textIn(entry?.data, key));
     if (text === stored) continue;
-    const label = type.fields.find((field) => field.key === key)?.label ?? key;
-    lost.push({ label, text: shownAs(type.fields.find((field) => field.key === key), raw) });
+    const field = type.fields.find((f) => f.key === key);
+    lost.push({ label: field?.label ?? key, text: shownAs(field, raw), target: field?.target });
   }
   return { values, data: Object.fromEntries(pairs), lost };
 }
@@ -173,21 +238,35 @@ export function entryFormPage(form: EntryForm): Html {
   const fields = visibleFieldsOf(type);
   const heading = entry ? `Change a ${type.label} entry` : `New ${type.label} entry`;
   const action = entry ? `/admin/types/${type.key}/entries/${entry.id}` : `/admin/types/${type.key}/entries`;
-  const errorOf = new Map((failure?.fields ?? []).map((error) => [error.key, error.message]));
+  // A picked entry that isn't in the list any more was deleted. The validator's words for that are for a script.
+  const gone = new Map(
+    fields.flatMap((field): [string, string][] => {
+      const picker = form.pickers.get(field.key);
+      const value = form.values.get(field.key)?.trim() ?? '';
+      if (!picker || value === '' || picker.options.some((option) => option.id === value)) return [];
+      return [[field.key, `The one you picked for "${field.label}" isn't in "${picker.target.label}" any more. Pick another.`]];
+    }),
+  );
+  const refused = failure && { ...failure, fields: failure.fields.map((error) => ({ ...error, message: gone.get(error.key) ?? error.message })) };
+  const errorOf = new Map([...(refused?.fields ?? []).map((error): [string, string] => [error.key, error.message]), ...gone]);
   return layout(
     heading,
     html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
 ${form.added ? addedLine(type, form.added) : ''}
-${failure ? failureBox(type, entry, failure) : ''}
+${form.updated ? status(['Lists updated. Nothing is saved yet.', ...gone.values()].join(' ')) : ''}
+${refused ? failureBox(type, entry, refused, form.pickers) : ''}
 <form method="post" action="${action}" novalidate>
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : ''}
 ${
   fields.length === 0
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
-    : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), form.added !== undefined && i === 0))
+    : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), form.added !== undefined && i === 0, form.pickers.get(field.key)))
 }
-<p><button>${entry ? 'Save entry' : 'Add entry'}</button></p>
+<p><button>${entry ? 'Save entry' : 'Add entry'}</button>${
+      // After the main button, so that Enter in a box still saves.
+      form.pickers.size === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
+    }</p>
 </form>
 <p>${entry ? html`<a href="/admin/types/${type.key}/entries/${entry.id}/delete">Delete this entry</a> · <a href="/admin/types/${type.key}/entries/new">Add another entry</a> · ` : ''}<a href="/admin/types/${type.key}/entries">Back to entries</a></p>`,
     true,
@@ -199,14 +278,18 @@ function addedLine(type: TypeRecord, entry: Entry): Html {
 }
 
 // The refusal, above the form. Each field message links to its box; a message about no one field is only text.
-function failureBox(type: TypeRecord, entry: Entry | undefined, failure: EntryFailure): Html {
+function failureBox(type: TypeRecord, entry: Entry | undefined, failure: EntryFailure, pickers: EntryForm['pickers']): Html {
   const fields = visibleFieldsOf(type);
   if (failure.stale && entry) {
+    const saved = (field: FieldDef): string => {
+      const text = textIn(failure.current?.data, field.key);
+      return pickers.get(field.key)?.options.find((option) => option.id === text)?.name ?? shownAs(field, text);
+    };
     return html`<div role="alert">
 <p>Someone saved this entry after you opened it, so your change was not saved. What you typed is still in the form.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then make the change again there.</p>
 <p>The saved values now:</p>
-<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${shownAs(field, textIn(failure.current?.data, field.key)) || 'empty'}</dd>`)}</dl>
+<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${saved(field) || 'empty'}</dd>`)}</dl>
 </div>`;
   }
   return html`<div role="alert">
@@ -228,7 +311,7 @@ ${(failure.lost ?? []).map(
 
 // One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
 // inside its label and carries the attribute, so a screen reader announces it on the box.
-function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, next: boolean): Html {
+function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, next: boolean, picker?: Picker): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
@@ -237,7 +320,9 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   // `next`: an entry was just added and this is the first box for the next one. The keyboard starts here, and the
   // "Added" line is tied to it, because a line that's on the page when it loads is not announced (#36).
   const start = next ? html` autofocus` : html``;
-  const described = [next ? 'added' : '', field.kind === 'date' ? formatId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+  const emptyId = `${id}-empty`;
+  const empty = picker !== undefined && picker.options.length === 0;
+  const described = [next ? 'added' : '', field.kind === 'date' ? formatId : '', empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
@@ -253,6 +338,15 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
     return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}>${choices.map(
       ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>`;
+  }
+  if (picker) {
+    const { target, options } = picker;
+    // A picked entry that was deleted has no option, so the box is back at no answer and the error says why.
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
+      (option) => html`<option value="${option.id}"${option.id === value.trim() ? html` selected` : ''}>${option.name}</option>`,
+    )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${
+      empty ? html`<br><span id="${emptyId}">Nothing in "${target.label}" yet.</span>` : ''
+    }<br><a href="/admin/types/${target.key}/entries/new" target="_blank" rel="noopener">Add to ${target.label} (opens in a new tab)</a></p>`;
   }
   if (field.kind === 'date') {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
