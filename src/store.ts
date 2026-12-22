@@ -154,8 +154,18 @@ export class Store {
     this.#db = db;
   }
 
-  close(): void {
-    this.#db.close();
+  // `secure_delete` misses what SQLite moved from one page to another, a few values in a thousand. Writing the whole
+  // file new gets those too, and anything deleted before it was on. False when that couldn't be done, because
+  // something else holds the file or the disk is full: everything's saved, only the leftovers are still there.
+  close(): boolean {
+    try {
+      this.#db.exec('VACUUM');
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this.#db.close();
+    }
   }
 
   // Runs fn in one transaction. Nested calls join the outer transaction, so a rule check and the
@@ -393,6 +403,9 @@ export function openStore(path: string): Store {
   }
   try {
     db.exec('PRAGMA foreign_keys = ON');
+    // SQLite leaves what's deleted or saved over lying in the file until something else needs the space. People hand
+    // this file around, so it gets wiped instead. close() does the rest.
+    db.exec('PRAGMA secure_delete = ON');
     const version = scalar(db, 'PRAGMA user_version');
 
     // Identity before version: a stranger's database with a high user_version must not be told
