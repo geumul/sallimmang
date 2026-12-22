@@ -102,10 +102,10 @@ A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
 
 Set these the same way as the password, before you start it.
 
-| | Without it | |
+| Setting | Without it | What it does |
 | --- | --- | --- |
 | `SALLIMMANG_PASSWORD` | doesn't start | The admin's password. |
-| `PORT` | `3000` | |
+| `PORT` | `3000` | The port it listens on. |
 | `SALLIMMANG_HOST` | `127.0.0.1` | Who can reach it. As it is, only this machine. `0.0.0.0` is every machine that can reach yours. |
 | `SALLIMMANG_DB` | `sallimmang.sqlite` in this folder | The file with everything in it. |
 
