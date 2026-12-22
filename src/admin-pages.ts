@@ -94,6 +94,7 @@ fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 [tabindex]:focus { outline-offset: 2px; }
 code { overflow-wrap: anywhere; }
+fieldset, [role=alert] { overflow-wrap: anywhere; }
 `;
 
 const KIND_NAMES: Record<string, string> = {
@@ -281,7 +282,7 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
   const kindBox =
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
-      : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.filter(
+      : html`<p><label for="${name('kind')}">Kind</label><br><select class="kind" id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.filter(
           // A new reference field can't be made here yet: it needs the type it points at, and this page doesn't ask for it.
           (kind) => kind !== 'reference' || row.kind === kind,
         ).map((kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`)}</select></p>`;
@@ -289,7 +290,7 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
 ${key}
 ${kindBox}
 <p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}${flag(flagged, name('required'))}> <label for="${name('required')}">Required: every entry needs a value here</label></p>
-${row.hidden || (frozen && !isNew && row.kind !== 'choice') ? '' : choicesBlock(slot, row, frozen && !isNew, flagged)}`;
+${frozen && !isNew && row.kind !== 'choice' ? '' : choicesBlock(slot, row, frozen && !isNew, flagged)}`;
 }
 
 // The choices of a choice field, under its kind. The CSS rule above hides the block unless Kind says Choice, so a browser
@@ -299,16 +300,18 @@ function choicesBlock(slot: string, row: FieldRow, frozen: boolean, flagged: Rea
   const saved = choices.filter((choice) => choice.from !== undefined);
   const typed = choices.filter((choice) => choice.from === undefined);
   const isNew = row.from === undefined;
+  // Each visible choice is numbered in the list, so screen reader users can tell the boxes apart: Choice 1, Choice 2.
+  const numbers = new Map(choices.filter((choice) => !choice.hidden).map((choice, i) => [choice, i + 1]));
   return html`<div class="choices" id="choices-${slot}">
 ${isNew ? '' : html`<p>${frozen ? 'Keys are fixed, because the type already has entries.' : 'Unticking Keep removes a choice. Keys can be changed until the type gets its first entry.'}</p>`}
-${saved.map((choice) => savedChoice(row.from ?? '', choice, frozen, flagged))}
-${typed.map((choice, j) => typedChoice(slot, choice, j, flagged))}
+${saved.map((choice) => savedChoice(row.from ?? '', choice, numbers.get(choice), frozen, flagged))}
+${typed.map((choice, j) => typedChoice(slot, choice, j, numbers.get(choice), flagged))}
 <p><label for="choice-lines-${slot}">${isNew ? 'Choices, one per line' : 'New choices, one per line'}</label><br><textarea id="choice-lines-${slot}" name="choice-lines-${slot}" rows="4"></textarea></p>
 </div>`;
 }
 
 // A choice the field already has. A removed one is a line to bring back; a visible one has a name, a key and Keep.
-function savedChoice(field: string, choice: ChoiceRow, frozen: boolean, flagged: ReadonlySet<string>): Html {
+function savedChoice(field: string, choice: ChoiceRow, number: number | undefined, frozen: boolean, flagged: ReadonlySet<string>): Html {
   const id = choice.from ?? '';
   const labelBox = `choice-label-${field}-${id}`;
   const keyBox = `choice-key-${field}-${id}`;
@@ -318,7 +321,7 @@ function savedChoice(field: string, choice: ChoiceRow, frozen: boolean, flagged:
 <p><input type="checkbox" id="${back}" name="${back}"${choice.checked ? html` checked` : ''}${flag(flagged, back)}> <label for="${back}">Bring back ${choice.label}</label></p>`;
   }
   const keep = `choice-keep-${field}-${id}`;
-  return html`<p><label for="${labelBox}">Choice</label><br><input id="${labelBox}" name="${labelBox}" type="text" value="${choice.label}"${flag(flagged, labelBox)}></p>
+  return html`<p><label for="${labelBox}">Choice${number === undefined ? '' : ` ${number}`}</label><br><input id="${labelBox}" name="${labelBox}" type="text" value="${choice.label}"${flag(flagged, labelBox)}></p>
 ${
   frozen
     ? html`<p>Key: <code>${id}</code>. Fixed, because the type already has entries.</p>`
@@ -328,10 +331,10 @@ ${
 }
 
 // A choice typed in, from the lines box or a refusal that turned the line into a row. Its key may be left empty.
-function typedChoice(slot: string, choice: ChoiceRow, j: number, flagged: ReadonlySet<string>): Html {
+function typedChoice(slot: string, choice: ChoiceRow, j: number, number: number | undefined, flagged: ReadonlySet<string>): Html {
   const labelBox = `choice-addlabel-${slot}-${j}`;
   const keyBox = `choice-addkey-${slot}-${j}`;
-  return html`<p><label for="${labelBox}">Choice</label><br><input id="${labelBox}" name="${labelBox}" type="text" value="${choice.label}"${flag(flagged, labelBox)}></p>
+  return html`<p><label for="${labelBox}">Choice${number === undefined ? '' : ` ${number}`}</label><br><input id="${labelBox}" name="${labelBox}" type="text" value="${choice.label}"${flag(flagged, labelBox)}></p>
 <p><label for="${keyBox}">${choice.label.trim() === '' ? 'Key' : html`Key of ${choice.label}`}</label><br><input id="${keyBox}" name="${keyBox}" type="text" value="${choice.key}"${flag(flagged, keyBox)}></p>`;
 }
 
@@ -621,7 +624,7 @@ function notice(n: Notice | undefined, typeKey?: string, links: BoxLink[] = [], 
 <p${links.length > 0 ? html` id="refusal"` : html``}>${n.message}</p>
 ${links.length === 0 ? '' : html`<p>Go to:</p><ul>${links.map((link) => html`<li><a href="#${link.box}">${link.text}</a></li>`)}</ul>`}
 ${reload}
-${entriesLinked(n, typeKey, 'These entries are in the way:', false)}
+${entriesLinked(n, typeKey, 'These entries are in the way (each opens in a new tab):', true)}
 </div>`;
 }
 

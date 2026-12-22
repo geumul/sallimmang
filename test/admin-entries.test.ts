@@ -274,9 +274,9 @@ test('a type change refused for many entries names the first twenty by title and
     kind_cook_time: 'number',
   });
   assert.equal(res.statusCode, 422);
-  assert.equal([...res.body.matchAll(/<li><a href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+">/g)].length, 20);
+  assert.equal([...res.body.matchAll(/<li><a href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+" target="_blank" rel="noopener">/g)].length, 20);
   assert.match(res.body, />Dish 0<\/a>/);
-  assert.match(res.body, /and 3 more\. <a href="\/admin\/types\/recipe\/entries">See all the entries of this type<\/a>/);
+  assert.match(res.body, /and 3 more\. <a href="\/admin\/types\/recipe\/entries" target="_blank" rel="noopener">See all the entries of this type<\/a> \(opens in a new tab\)\./);
   assert.doesNotMatch(res.body, />[0-9a-f]{8}-[0-9a-f-]{27}<\/a>/, 'names, not ids');
 });
 

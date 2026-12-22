@@ -167,7 +167,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Required of "Minutes"
 >
-> These entries are in the way:
+> These entries are in the way (each opens in a new tab):
 >
 > \[the entries, by name, as links\]
 
@@ -179,7 +179,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Required of "Source"
 >
-> These entries are in the way:
+> These entries are in the way (each opens in a new tab):
 >
 > \[the entries, by name, as links\]
 
@@ -191,11 +191,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Required of "Minutes"
 >
-> These entries are in the way:
+> These entries are in the way (each opens in a new tab):
 >
 > \[the entries, by name, as links\]
 >
-> and 1 more. See all the entries of this type.
+> and 1 more. See all the entries of this type (opens in a new tab).
 
 **Bringing a removed field back as required**
 
@@ -205,7 +205,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Required of "Minutes"
 >
-> These entries are in the way:
+> These entries are in the way (each opens in a new tab):
 >
 > \[the entries, by name, as links\]
 
@@ -329,7 +329,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Minutes" can't be required yet: 1 entry has no value for it. Fill those entries in, then make it required.
 >
-> These entries are in the way:
+> These entries are in the way (each opens in a new tab):
 >
 > \[the entries, by name, as links\]
 

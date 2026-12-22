@@ -653,18 +653,18 @@ function savedChoicesFromForm(field: string, stored: readonly { key: string; lab
   });
 }
 
-// The choices typed in: one per line in the lines box, then any row a refusal turned a line into. A line with no name
+// The choices typed in: the rows a refusal turned a line into, then the lines box, so the order on the page is kept. A line with no name
 // is a blank row and is dropped.
 function typedChoicesFromForm(slot: string, sent: URLSearchParams): ChoiceRow[] {
   const rows: ChoiceRow[] = [];
-  for (const line of (sent.get(`choice-lines-${slot}`) ?? '').split(/\r?\n/)) {
-    if (line.trim() !== '') rows.push({ key: '', label: line.trim(), hidden: false, checked: true });
-  }
   for (const j of numbersAfter(sent, `choice-addlabel-${slot}-`)) {
     const label = sent.get(`choice-addlabel-${slot}-${j}`) ?? '';
     const key = sent.get(`choice-addkey-${slot}-${j}`) ?? '';
     if (label.trim() === '' && key.trim() === '') continue;
     rows.push({ key, label, hidden: false, checked: true });
+  }
+  for (const line of (sent.get(`choice-lines-${slot}`) ?? '').split(/\r?\n/)) {
+    if (line.trim() !== '') rows.push({ key: '', label: line.trim(), hidden: false, checked: true });
   }
   return rows;
 }
@@ -687,14 +687,14 @@ export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
     .map((row) => {
       const change: FieldChange = { label: row.label, key: row.key, kind: row.kind, required: row.required };
       if (row.from !== undefined) change.from = row.from;
-      // A choice field's list is sent whole, even an empty one (the rules refuse that). Other kinds only send one that has
-      // something in it, so the rules can say the choices can't go there.
+      // A choice field's list is sent whole, even an empty one (the rules refuse that). Other kinds send none: the choice
+      // lines and boxes are hidden for them, so whatever is in them is not for this field.
       const choices = (row.choices ?? []).filter(isSentChoice).map((choice) => ({
         label: choice.label,
         key: choice.key,
         ...(choice.from === undefined ? {} : { from: choice.from }),
       }));
-      if (row.kind === 'choice' || choices.length > 0) change.choices = choices;
+      if (row.kind === 'choice') change.choices = choices;
       return change;
     });
 }

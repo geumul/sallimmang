@@ -93,7 +93,7 @@ function wordsOn(page: string): string {
   const marked = part
     .replace(/<textarea[\s\S]*?<\/textarea>/g, ' [the typed text, in a box to copy from]')
     .replace(/<dl>[\s\S]*?<\/dl>/g, '<p>[each field and its saved value]</p>')
-    .replace(/<ul>(<li><a href="\/admin\/types\/[^/"]+\/entries\/[^"]+">[^<]*<\/a><\/li>)+<\/ul>/g, '<p>[the entries, by name, as links]</p>');
+    .replace(/<ul>(<li><a href="\/admin\/types\/[^/"]+\/entries\/[^"]+"(?: target="_blank" rel="noopener")?>[^<]*<\/a><\/li>)+<\/ul>/g, '<p>[the entries, by name, as links]</p>');
   return [...marked.matchAll(/<(h1|p|li)(?: [^>]*)?>([\s\S]*?)<\/\1>/g)]
     .map((m) => `${m[1] === 'li' ? '- ' : ''}${unescape(m[2]!.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()}`)
     .join('\n');

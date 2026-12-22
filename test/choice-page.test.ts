@@ -162,3 +162,125 @@ test('a removed choice comes back with its Bring back line', async (t) => {
     ],
   );
 });
+
+test('the Kind select carries the class the hiding rule looks for, and the choices are numbered', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createType({
+    key: 'meal',
+    label: 'Meal',
+    fields: [
+      {
+        key: 'course',
+        label: 'Course',
+        kind: 'choice',
+        required: false,
+        hidden: false,
+        choices: [
+          { key: 'soup', label: 'Soup', hidden: false },
+          { key: 'bread', label: 'Bread', hidden: true },
+          { key: 'rice', label: 'Rice', hidden: false },
+        ],
+      },
+    ],
+  });
+  const page = await send('GET', '/admin/types/meal');
+  assert.match(page.body, /<select class="kind" id="kind_course"/);
+  assert.match(page.body, /fieldset:has\(&gt; p &gt; select\.kind\)|fieldset:has\(> p > select\.kind\)/);
+  assert.match(page.body, /overflow-wrap: anywhere/);
+  assert.match(page.body, /<label for="choice-label-course-soup">Choice 1<\/label>/);
+  assert.match(page.body, /<label for="choice-label-course-rice">Choice 2<\/label>/);
+});
+
+test('a removed choice field comes back with its choices, so Bring this field back saves', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createType({
+    key: 'meal',
+    label: 'Meal',
+    fields: [
+      {
+        key: 'course',
+        label: 'Course',
+        kind: 'choice',
+        required: false,
+        hidden: true,
+        choices: [{ key: 'soup', label: 'Soup', hidden: false }],
+      },
+    ],
+  });
+  const page = await send('GET', '/admin/types/meal');
+  assert.match(page.body, /id="choices-course"/);
+
+  const back = await send('POST', '/admin/types/meal', {
+    version: String(store.getType('meal')!.version),
+    type_label: 'Meal',
+    back_course: 'on',
+    label_course: 'Course',
+    kind_course: 'choice',
+    'choice-label-course-soup': 'Soup',
+    'choice-keep-course-soup': 'on',
+  });
+  assert.equal(back.statusCode, 303, back.body);
+  const field = store.getType('meal')?.fields[0];
+  assert.equal(field?.hidden, false);
+  assert.deepEqual(field?.choices?.map((c) => [c.key, c.hidden]), [['soup', false]]);
+});
+
+test('Kind back to Text is saved with the lines box ignored, not refused', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createType({
+    key: 'meal',
+    label: 'Meal',
+    fields: [{ key: 'note', label: 'Note', kind: 'text', required: false, hidden: false }],
+  });
+  const saved = await send('POST', '/admin/types/meal', {
+    version: String(store.getType('meal')!.version),
+    type_label: 'Meal',
+    keep_note: 'on',
+    label_note: 'Note',
+    kind_note: 'text',
+    'choice-lines-note': 'Soup\nBread',
+  });
+  assert.equal(saved.statusCode, 303, saved.body);
+  assert.equal(store.getType('meal')?.fields[0]?.kind, 'text');
+  assert.equal(store.getType('meal')?.fields[0]?.choices, undefined);
+});
+
+test('typed rows from a refusal come before the lines box, so the order on the page is kept', async (t) => {
+  const { store, send } = await setUp(t);
+  const saved = await send('POST', '/admin/types', {
+    type_label: 'Meal',
+    new_label_0: 'Course',
+    new_kind_0: 'choice',
+    'choice-addlabel-new-0-0': 'Starter',
+    'choice-addkey-new-0-0': '',
+    'choice-addlabel-new-0-1': '밥',
+    'choice-addkey-new-0-1': 'rice',
+    'choice-addlabel-new-0-2': 'Dessert',
+    'choice-addkey-new-0-2': '',
+    'choice-lines-new-0': 'Coffee',
+  });
+  assert.equal(saved.statusCode, 303, saved.body);
+  const course = store.getType('meal')?.fields.find((f) => f.key === 'course');
+  assert.deepEqual(course?.choices?.map((c) => c.label), ['Starter', '밥', 'Dessert', 'Coffee']);
+});
+
+test('an entry link in a refusal opens in a new tab, and says so in words', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createType({
+    key: 'meal',
+    label: 'Meal',
+    fields: [{ key: 'note', label: 'Note', kind: 'text', required: false, hidden: false }],
+  });
+  assert.ok(createEntry(store, 'meal', {}).ok);
+  const refused = await send('POST', '/admin/types/meal', {
+    version: String(store.getType('meal')!.version),
+    type_label: 'Meal',
+    keep_note: 'on',
+    label_note: 'Note',
+    kind_note: 'text',
+    required_note: 'on',
+  });
+  assert.equal(refused.statusCode, 422);
+  assert.match(refused.body, /These entries are in the way \(each opens in a new tab\):/);
+  assert.match(refused.body, /<a href="\/admin\/types\/meal\/entries\/[^"]+" target="_blank" rel="noopener">/);
+});

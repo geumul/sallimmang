@@ -177,7 +177,7 @@ test('one refused type stops the whole file, and the page links the entries in t
   });
   const refused = await pick(file);
   assert.equal(refused.statusCode, 422);
-  assert.match(refused.body, new RegExp(`<a href="/admin/types/recipe/entries/${soup.id}">Soup</a>`));
+  assert.match(refused.body, new RegExp(`<a href="/admin/types/recipe/entries/${soup.id}" target="_blank" rel="noopener">Soup</a>`));
   assert.equal(store.getType('event'), undefined);
   assert.equal(store.getType('recipe')?.version, 1);
 });
