@@ -1,0 +1,288 @@
+// The admin: log in with the one password, describe types, make and revoke tokens. It's a set of HTML forms
+// that work without JavaScript. It writes through the same type rules and token code as the API, so the
+// admin gets no private door.
+//
+// Sessions live in memory: a restart logs everyone out, which is fine for one admin on one machine.
+
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  homePage,
+  loginPage,
+  notFoundPage,
+  refusedOriginPage,
+  tokensPage,
+  typeFormPage,
+  type FieldRow,
+  type Notice,
+  type TypeDraft,
+} from './admin-pages.ts';
+import type { Html } from './html.ts';
+import type { Store, TypeRecord } from './store.ts';
+import { issueToken } from './tokens.ts';
+import { changeType, createType, type FieldChange, type RuleResult } from './types.ts';
+
+const SESSION_COOKIE = 'sallimmang_admin';
+const LOGIN_PATH = '/admin/login';
+
+export type AdminOptions = {
+  store: Store;
+  password: string;
+  // A wrong password waits this many milliseconds times how many wrong ones in a row there have been,
+  // up to ten. Tests set it to 0.
+  wrongGuessDelayMs?: number;
+};
+
+export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
+  const { store } = options;
+  const expected = digest(options.password);
+  const guessDelayMs = options.wrongGuessDelayMs ?? 1000;
+  const sessions = new Set<string>();
+  let wrongInARow = 0;
+
+  // Forms are plain URL-encoded text, read into URLSearchParams.
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
+    done(null, new URLSearchParams(String(body)));
+  });
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    reply.header(
+      'content-security-policy',
+      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    );
+    reply.header('x-content-type-options', 'nosniff');
+
+    // A form posted from another site is refused before anything else looks at it.
+    if (request.method === 'POST' && !fromThisSite(request)) {
+      return sendHtml(reply, 403, refusedOriginPage());
+    }
+    if (pathOf(request) === LOGIN_PATH) return;
+    if (!sessionOf(request)) return reply.redirect(LOGIN_PATH, 303);
+  });
+
+  // Login
+
+  app.get('/login', async (request, reply) => {
+    if (sessionOf(request)) return reply.redirect('/admin', 303);
+    return sendHtml(reply, 200, loginPage());
+  });
+
+  app.post('/login', async (request, reply) => {
+    const given = formOf(request).get('password') ?? '';
+    if (!passwordMatches(given)) {
+      wrongInARow++;
+      await sleep(guessDelayMs * Math.min(wrongInARow, 10));
+      return sendHtml(reply, 401, loginPage("That password isn't right. Check it and try again."));
+    }
+    wrongInARow = 0;
+    const session = randomBytes(32).toString('base64url');
+    sessions.add(session);
+    reply.header('set-cookie', `${SESSION_COOKIE}=${session}; HttpOnly; SameSite=Lax; Path=/admin`);
+    return reply.redirect('/admin', 303);
+  });
+
+  app.post('/logout', async (request, reply) => {
+    const session = sessionOf(request);
+    if (session !== undefined) sessions.delete(session);
+    reply.header('set-cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0`);
+    return reply.redirect(LOGIN_PATH, 303);
+  });
+
+  function sessionOf(request: FastifyRequest): string | undefined {
+    for (const part of (request.headers.cookie ?? '').split(';')) {
+      const eq = part.indexOf('=');
+      if (eq === -1 || part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+      const value = part.slice(eq + 1).trim();
+      return sessions.has(value) ? value : undefined;
+    }
+    return undefined;
+  }
+
+  function passwordMatches(given: string): boolean {
+    return timingSafeEqual(digest(given), expected);
+  }
+
+  // Home and types
+
+  app.get('/', async (_request, reply) => sendHtml(reply, 200, homePage(store.listTypes())));
+
+  app.get('/new-type', async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew())));
+
+  app.post('/types', async (request, reply) => {
+    const sent = formOf(request);
+    const draft = draftFromForm(undefined, sent);
+    const result = createType(store, { key: sent.get('type_key') ?? undefined, label: draft.label, fields: changesOf(draft.rows) });
+    return showOutcome(reply, result, draft);
+  });
+
+  app.get<{ Params: { key: string }; Querystring: { saved?: string } }>('/types/:key', async (request, reply) => {
+    const current = store.getType(request.params.key);
+    if (!current) return sendHtml(reply, 404, notFoundPage());
+    return sendHtml(reply, 200, typeFormPage(draftOf(current), undefined, request.query.saved === '1'));
+  });
+
+  app.post<{ Params: { key: string } }>('/types/:key', async (request, reply) => {
+    const current = store.getType(request.params.key);
+    if (!current) return sendHtml(reply, 404, notFoundPage());
+    const sent = formOf(request);
+    const draft = draftFromForm(current, sent);
+    const result = changeType(store, current.key, {
+      version: draft.version,
+      // A type with entries has no key box, so its key is not sent and stays put.
+      key: current.hasEntries ? undefined : (sent.get('type_key') ?? undefined),
+      label: draft.label,
+      fields: changesOf(draft.rows),
+    });
+    return showOutcome(reply, result, draft);
+  });
+
+  // Turns a rule result into a page: the saved type, or the same form again with what was typed and why.
+  function showOutcome(reply: FastifyReply, result: RuleResult, draft: TypeDraft) {
+    if (result.ok) return reply.redirect(`/admin/types/${result.type.key}?saved=1`, 303);
+    const failure: Notice = { message: result.message, entries: result.entries };
+    return sendHtml(reply, 422, typeFormPage(draft, failure));
+  }
+
+  // Tokens
+
+  app.get('/tokens', async (_request, reply) => sendHtml(reply, 200, tokensPage(store.listTokens(), {})));
+
+  app.post('/tokens', async (request, reply) => {
+    const sent = formOf(request);
+    const name = (sent.get('name') ?? '').trim();
+    const access = sent.get('access');
+    if (name === '') {
+      const message = 'A token needs a name, so you can tell it apart later. Give it one, like recipe site.';
+      return sendHtml(reply, 422, tokensPage(store.listTokens(), { notice: { message } }));
+    }
+    if (access !== 'read' && access !== 'read+write') {
+      const message = 'Choose read or read and write for this token.';
+      return sendHtml(reply, 422, tokensPage(store.listTokens(), { notice: { message } }));
+    }
+    const { secret } = issueToken(store, { name, access });
+    return sendHtml(reply, 200, tokensPage(store.listTokens(), { created: { name, secret } }));
+  });
+
+  app.post<{ Params: { id: string } }>('/tokens/:id/revoke', async (request, reply) => {
+    const id = Number(request.params.id);
+    if (Number.isSafeInteger(id)) store.deleteToken(id);
+    return reply.redirect('/admin/tokens', 303);
+  });
+}
+
+// Requests
+
+function pathOf(request: FastifyRequest): string {
+  return request.url.split('?')[0] ?? '';
+}
+
+// A browser sends Origin on every form post; Sec-Fetch-Site is the fallback. Neither present means the
+// request didn't come from a browser form, so it's refused too.
+function fromThisSite(request: FastifyRequest): boolean {
+  const origin = request.headers.origin;
+  if (origin !== undefined) return origin === `${request.protocol}://${request.headers.host}`;
+  const site = request.headers['sec-fetch-site'];
+  return site === 'same-origin' || site === 'none';
+}
+
+function formOf(request: FastifyRequest): URLSearchParams {
+  return request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+}
+
+function sendHtml(reply: FastifyReply, status: number, page: Html) {
+  return reply.code(status).type('text/html; charset=utf-8').send(page.value);
+}
+
+function digest(text: string): Buffer {
+  return createHash('sha256').update(text).digest();
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Form reading
+
+// A new type's form: no rows yet.
+function draftOfNew(): TypeDraft {
+  return { typeKey: '', label: '', version: 0, rows: [] };
+}
+
+// The form as a person opens it: every field as it is stored, visible ones kept, removed ones not brought back.
+export function draftOf(current: TypeRecord): TypeDraft {
+  return {
+    current,
+    typeKey: current.key,
+    label: current.label,
+    version: current.version,
+    rows: current.fields.map((field) => ({
+      from: field.key,
+      key: field.key,
+      label: field.label,
+      kind: field.kind,
+      required: field.required,
+      hidden: field.hidden,
+      checked: !field.hidden,
+    })),
+  };
+}
+
+// The form as it was sent: what was ticked and typed, so a refused change comes back as the person left it.
+// Existing fields are read by their key. New fields come from the numbered `new_*` boxes; a new field with
+// nothing typed in it is a blank row and is dropped.
+export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchParams): TypeDraft {
+  const frozen = current?.hasEntries === true;
+  const rows: FieldRow[] = [];
+  for (const field of current?.fields ?? []) {
+    const k = field.key;
+    rows.push({
+      from: k,
+      key: frozen ? k : (sent.get(`key_${k}`) ?? k),
+      label: sent.get(`label_${k}`) ?? field.label,
+      kind: frozen ? field.kind : (sent.get(`kind_${k}`) ?? field.kind),
+      required: sent.has(`required_${k}`),
+      hidden: field.hidden,
+      checked: sent.has(field.hidden ? `back_${k}` : `keep_${k}`),
+    });
+  }
+  const numbers = new Set<number>();
+  for (const name of sent.keys()) {
+    const match = /^new_(?:label|key|kind|required)_(\d+)$/.exec(name);
+    if (match) numbers.add(Number(match[1]));
+  }
+  for (const n of [...numbers].sort((a, b) => a - b)) {
+    const label = sent.get(`new_label_${n}`) ?? '';
+    const key = sent.get(`new_key_${n}`) ?? '';
+    if (label.trim() === '' && key.trim() === '') continue;
+    rows.push({
+      key,
+      label,
+      kind: sent.get(`new_kind_${n}`) ?? 'text',
+      required: sent.has(`new_required_${n}`),
+      hidden: false,
+      checked: true,
+    });
+  }
+  // A version that isn't a number is kept as NaN: the type rules refuse it as stale, which is the safe answer.
+  const versionText = sent.get('version');
+  return {
+    current,
+    typeKey: sent.get('type_key') ?? current?.key ?? '',
+    label: sent.get('type_label') ?? current?.label ?? '',
+    version: versionText === null ? (current?.version ?? 0) : Number(versionText),
+    rows,
+  };
+}
+
+// The field list the type rules read: kept or brought-back fields in form order, then new ones.
+// A removed field is simply not listed.
+export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
+  return rows
+    .filter((row) => row.from === undefined || row.checked)
+    .map((row) => {
+      const change: FieldChange = { label: row.label, key: row.key, kind: row.kind, required: row.required };
+      if (row.from !== undefined) change.from = row.from;
+      return change;
+    });
+}

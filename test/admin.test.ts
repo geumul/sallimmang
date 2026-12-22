@@ -1,0 +1,290 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildApp } from '../src/app.ts';
+import { openStore, type FieldDef, type Store } from '../src/store.ts';
+import { createEntry } from '../src/entries.ts';
+
+const PASSWORD = 'correct horse';
+const HOST = 'localhost:3000';
+const ORIGIN = `http://${HOST}`;
+
+const fields: FieldDef[] = [
+  { key: 'title', label: 'Title', kind: 'text', required: true, hidden: false },
+  { key: 'steps', label: 'Steps', kind: 'long_text', required: false, hidden: false },
+  { key: 'cook_time', label: 'Cook time', kind: 'number', required: false, hidden: false },
+];
+
+async function setUp(t: TestContext, { withRecipe = true } = {}) {
+  const store: Store = openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-admin-')), 'data.sqlite'));
+  if (withRecipe) store.createType({ key: 'recipe', label: 'Recipe', fields });
+  const app = buildApp({ store, password: PASSWORD, wrongGuessDelayMs: 0 });
+  await app.ready();
+  t.after(async () => {
+    await app.close();
+    store.close();
+  });
+
+  let cookie = '';
+
+  async function send(method: string, url: string, options: { form?: Record<string, string>; origin?: string; cookie?: boolean; headers?: Record<string, string> } = {}) {
+    const headers: Record<string, string> = { host: HOST, origin: options.origin ?? ORIGIN, ...options.headers };
+    if (options.cookie !== false && cookie) headers.cookie = cookie;
+    let payload: string | undefined;
+    if (options.form) {
+      headers['content-type'] = 'application/x-www-form-urlencoded';
+      payload = new URLSearchParams(options.form).toString();
+    }
+    const res = await app.inject({ method: method as 'GET', url, headers, payload });
+    return res;
+  }
+
+  async function logIn(): Promise<void> {
+    const res = await send('POST', '/admin/login', { form: { password: PASSWORD }, cookie: false });
+    assert.equal(res.statusCode, 303);
+    const set = res.headers['set-cookie'];
+    const value = (Array.isArray(set) ? set[0] : set) ?? '';
+    cookie = value.split(';')[0] ?? '';
+    assert.match(cookie, /^sallimmang_admin=/);
+  }
+
+  return { app, store, send, logIn, setCookie: (value: string) => (cookie = value) };
+}
+
+test('pages send you to log in until you do', async (t) => {
+  const { send } = await setUp(t);
+  const res = await send('GET', '/admin', { cookie: false });
+  assert.equal(res.statusCode, 303);
+  assert.equal(res.headers.location, '/admin/login');
+});
+
+test('a wrong password is refused, and a right one gets an HttpOnly session', async (t) => {
+  const { send } = await setUp(t);
+  const wrong = await send('POST', '/admin/login', { form: { password: 'nope' }, cookie: false });
+  assert.equal(wrong.statusCode, 401);
+  assert.equal(wrong.headers['set-cookie'], undefined);
+  assert.match(wrong.body, /That password isn&#39;t right|That password isn't right/);
+
+  const right = await send('POST', '/admin/login', { form: { password: PASSWORD }, cookie: false });
+  assert.equal(right.statusCode, 303);
+  const set = String(right.headers['set-cookie']);
+  assert.match(set, /HttpOnly/);
+  assert.match(set, /SameSite=Lax/);
+});
+
+test('a form posted from another site is refused, and nothing is saved', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  const res = await send('POST', '/admin/tokens', { form: { name: 'sneaky', access: 'read+write' }, origin: 'https://evil.example' });
+  assert.equal(res.statusCode, 403);
+  assert.equal(store.listTokens().length, 0);
+});
+
+test('a form with no origin and no fetch-site header is refused too', async (t) => {
+  const { app, logIn } = await setUp(t);
+  await logIn();
+  const res = await app.inject({
+    method: 'POST',
+    url: '/admin/tokens',
+    headers: { host: HOST, cookie: '' , 'content-type': 'application/x-www-form-urlencoded' },
+    payload: 'name=x&access=read',
+  });
+  assert.equal(res.statusCode, 403);
+});
+
+test('a new type is made from the form, with its fields', async (t) => {
+  const { send, store, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  const res = await send('POST', '/admin/types', {
+    form: {
+      type_label: 'Recipe',
+      new_label_0: 'Title',
+      new_kind_0: 'text',
+      new_required_0: 'on',
+      new_label_1: 'Cook time',
+      new_kind_1: 'number',
+    },
+  });
+  assert.equal(res.statusCode, 303);
+  assert.equal(res.headers.location, '/admin/types/recipe?saved=1');
+  const type = store.getType('recipe');
+  assert.deepEqual(
+    type?.fields.map((f) => [f.key, f.kind, f.required]),
+    [
+      ['title', 'text', true],
+      ['cook_time', 'number', false],
+    ],
+  );
+});
+
+test('a refused new type comes back with what was typed, and the message says what to do', async (t) => {
+  const { send, store, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  const res = await send('POST', '/admin/types', {
+    form: { type_label: '<i>Soup</i>', new_label_0: '살림', new_kind_0: 'text' },
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /needs a key, and one can&#39;t be made from it|needs a key, and one can't be made from it/);
+  assert.match(res.body, /value="&lt;i&gt;Soup&lt;\/i&gt;"/);
+  assert.match(res.body, /value="살림"/);
+  assert.equal(res.body.includes('<i>Soup</i>'), false);
+  assert.equal(store.listTypes().length, 0);
+});
+
+test('a stale change is refused and nothing is written', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  const res = await send('POST', '/admin/types/recipe', {
+    form: {
+      version: '0',
+      type_label: 'Dinner',
+      keep_title: 'on',
+      label_title: 'Title',
+      kind_title: 'text',
+      required_title: 'on',
+      keep_steps: 'on',
+      label_steps: 'Steps',
+      kind_steps: 'long_text',
+      keep_cook_time: 'on',
+      label_cook_time: 'Cook time',
+      kind_cook_time: 'number',
+    },
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /changed since you opened it, so this change was not saved/);
+  assert.equal(store.getType('recipe')?.label, 'Recipe');
+  assert.equal(store.getType('recipe')?.version, 1);
+});
+
+test('a change from the form adds, relabels and removes, and removed values stay', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  store.transaction(() => createEntry(store, 'recipe', { title: 'Soup', steps: 'Boil' }));
+  await logIn();
+  const res = await send('POST', '/admin/types/recipe', {
+    form: {
+      version: '1',
+      type_label: 'Recipe',
+      keep_title: 'on',
+      label_title: 'Title',
+      kind_title: 'text',
+      required_title: 'on',
+      // steps is not kept: it is removed.
+      keep_cook_time: 'on',
+      label_cook_time: 'Cook minutes',
+      kind_cook_time: 'number',
+      new_label_0: 'Source',
+      new_kind_0: 'text',
+    },
+  });
+  assert.equal(res.statusCode, 303);
+  const type = store.getType('recipe');
+  assert.equal(type?.version, 2);
+  const visible = type?.fields.filter((f) => !f.hidden).map((f) => f.label);
+  assert.deepEqual(visible, ['Title', 'Cook minutes', 'Source']);
+  const steps = type?.fields.find((f) => f.key === 'steps');
+  assert.equal(steps?.hidden, true);
+  assert.equal(store.listEntries('recipe', { order: 'created' }).entries[0]?.data.steps, 'Boil');
+});
+
+test('a change that would break an entry is refused, names the entries, and keeps what was typed', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  const entry = store.transaction(() => createEntry(store, 'recipe', { title: 'Soup' }));
+  assert.equal(entry.ok, true);
+  await logIn();
+  const res = await send('POST', '/admin/types/recipe', {
+    form: {
+      version: '1',
+      type_label: 'Recipe',
+      keep_title: 'on',
+      label_title: 'Title',
+      kind_title: 'text',
+      required_title: 'on',
+      keep_steps: 'on',
+      label_steps: 'Steps',
+      kind_steps: 'long_text',
+      keep_cook_time: 'on',
+      label_cook_time: 'Cook time',
+      kind_cook_time: 'number',
+      required_cook_time: 'on',
+    },
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /Fill those entries in, then make it required/);
+  assert.match(res.body, /href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+"/);
+  assert.equal(store.getType('recipe')?.version, 1);
+});
+
+test('a type with entries shows its key as fixed, with no box to change it', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  store.transaction(() => createEntry(store, 'recipe', { title: 'Soup' }));
+  await logIn();
+  const res = await send('GET', '/admin/types/recipe');
+  assert.equal(res.statusCode, 200);
+  assert.match(res.body, /Fixed, because the type already has entries/);
+  assert.equal(res.body.includes('name="type_key"'), false);
+  assert.equal(res.body.includes('name="key_title"'), false);
+  assert.equal(res.body.includes('name="kind_title"'), false);
+});
+
+test('a removed field shows as one to bring back', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  store.updateType('recipe', { label: 'Recipe', fields: fields.map((f) => (f.key === 'steps' ? { ...f, hidden: true } : f)) });
+  await logIn();
+  const res = await send('GET', '/admin/types/recipe');
+  assert.match(res.body, /Removed\. Its values are kept/);
+  assert.match(res.body, /name="back_steps"/);
+});
+
+test('an unknown type is not found', async (t) => {
+  const { send, logIn } = await setUp(t);
+  await logIn();
+  const res = await send('GET', '/admin/types/nope');
+  assert.equal(res.statusCode, 404);
+});
+
+test('a page escapes what it shows', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  store.createType({ key: 'x', label: '<script>alert(1)</script>', fields: [] });
+  await logIn();
+  const res = await send('GET', '/admin');
+  assert.equal(res.body.includes('<script>alert(1)</script>'), false);
+  assert.match(res.body, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+});
+
+test('a token is made once, works on the API, and stops working when revoked', async (t) => {
+  const { app, send, store, logIn } = await setUp(t);
+  await logIn();
+
+  const blank = await send('POST', '/admin/tokens', { form: { name: '  ', access: 'read' } });
+  assert.equal(blank.statusCode, 422);
+  assert.equal(store.listTokens().length, 0);
+
+  const made = await send('POST', '/admin/tokens', { form: { name: 'recipe script', access: 'read+write' } });
+  assert.equal(made.statusCode, 200);
+  const secret = /slm_[A-Za-z0-9_-]+/.exec(made.body)?.[0];
+  assert.ok(secret, 'the page shows the secret');
+
+  const api = await app.inject({ method: 'GET', url: '/api/types', headers: { authorization: `Bearer ${secret}` } });
+  assert.equal(api.statusCode, 200);
+
+  const listed = await send('GET', '/admin/tokens');
+  assert.equal(listed.body.includes(secret), false, 'the list never shows the secret again');
+
+  const id = store.listTokens()[0]!.id;
+  const revoked = await send('POST', `/admin/tokens/${id}/revoke`, {});
+  assert.equal(revoked.statusCode, 303);
+  const after = await app.inject({ method: 'GET', url: '/api/types', headers: { authorization: `Bearer ${secret}` } });
+  assert.equal(after.statusCode, 401);
+});
+
+test('logging out ends the session', async (t) => {
+  const { send, logIn } = await setUp(t);
+  await logIn();
+  const out = await send('POST', '/admin/logout', {});
+  assert.equal(out.statusCode, 303);
+  const again = await send('GET', '/admin');
+  assert.equal(again.statusCode, 303);
+  assert.equal(again.headers.location, '/admin/login');
+});

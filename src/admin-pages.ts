@@ -1,0 +1,275 @@
+// The admin's pages. Every one is server-rendered through the html helper, so nothing typed by a person
+// reaches the page unescaped. Works without JavaScript; nothing here needs it.
+
+import { Html, html } from './html.ts';
+import type { Token, TypeRecord } from './store.ts';
+import { FIELD_KINDS } from './validate.ts';
+
+// One row of the type form: an existing field (visible or removed) or a new one.
+export type FieldRow = {
+  // The key the field has now. Absent for a new field.
+  from?: string;
+  key: string;
+  label: string;
+  kind: string;
+  required: boolean;
+  // Removed earlier: shown as a field to bring back, not one to keep.
+  hidden: boolean;
+  // Keep (a visible field) or bring back (a removed one). New fields are always listed.
+  checked: boolean;
+};
+
+export type TypeDraft = {
+  // The type being edited. Absent for a new type.
+  current?: TypeRecord;
+  typeKey: string;
+  label: string;
+  // The version the form was opened at. Sent back unchanged.
+  version: number;
+  rows: FieldRow[];
+};
+
+export type Notice = {
+  message: string;
+  // Entries that stop the change, linked from the message.
+  entries?: string[];
+};
+
+// The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
+const CSS = new Html(`
+body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 46rem; margin: 0 auto; padding: 1rem; }
+fieldset { margin: 1rem 0; }
+input, select, button { font: inherit; }
+input[type=text], input:not([type]), input[type=password], select { min-width: 16rem; }
+[role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
+[role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
+code { overflow-wrap: anywhere; }
+`);
+
+const KIND_NAMES: Record<string, string> = { text: 'Text', long_text: 'Long text', number: 'Number' };
+
+export function layout(title: string, body: Html, signedIn: boolean): Html {
+  return html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} · sallimmang admin</title>
+<style>${CSS}</style>
+</head>
+<body>
+<header>
+<p><a href="/admin">sallimmang admin</a></p>
+${signedIn ? nav() : ''}
+</header>
+<main>
+${body}
+</main>
+</body>
+</html>`;
+}
+
+function nav(): Html {
+  return html`<nav aria-label="Admin">
+<ul>
+<li><a href="/admin">Types</a></li>
+<li><a href="/admin/tokens">Tokens</a></li>
+<li>
+<form method="post" action="/admin/logout"><button>Log out</button></form>
+</li>
+</ul>
+</nav>`;
+}
+
+export function loginPage(message?: string): Html {
+  return layout(
+    'Log in',
+    html`<h1>Log in</h1>
+${notice(message === undefined ? undefined : { message })}
+<form method="post" action="/admin/login">
+<p><label for="password">Admin password</label><br><input id="password" name="password" type="password" autocomplete="current-password" required autofocus></p>
+<p><button>Log in</button></p>
+</form>`,
+    false,
+  );
+}
+
+export function homePage(types: TypeRecord[]): Html {
+  return layout(
+    'Types',
+    html`<h1>Types</h1>
+<p><a href="/admin/new-type">Make a type</a></p>
+${
+  types.length === 0
+    ? html`<p>No types yet.</p>`
+    : html`<ul>${types.map((type) => html`<li><a href="/admin/types/${type.key}">${type.label}</a> (<code>${type.key}</code>)</li>`)}</ul>`
+}`,
+    true,
+  );
+}
+
+// The form for a new type (draft.current absent) or for changing one.
+export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false): Html {
+  const current = draft.current;
+  const title = current ? current.label : 'New type';
+  const action = current ? `/admin/types/${current.key}` : '/admin/types';
+  const frozen = current?.hasEntries === true;
+  const existing = draft.rows.filter((row) => row.from !== undefined);
+  const added = draft.rows.filter((row) => row.from === undefined);
+  // Two blank new fields after whatever was typed in, so there is always room for one more.
+  const blanks: FieldRow[] = [
+    { key: '', label: '', kind: 'text', required: false, hidden: false, checked: true },
+    { key: '', label: '', kind: 'text', required: false, hidden: false, checked: true },
+  ];
+  return layout(
+    title,
+    html`<h1>${title}</h1>
+${saved ? status('Saved.') : ''}
+${notice(failure, current?.key)}
+<form method="post" action="${action}">
+${current ? html`<input type="hidden" name="version" value="${draft.version}">` : ''}
+<p><label for="type_label">Name</label><br><input id="type_label" name="type_label" type="text" value="${draft.label}" required></p>
+${typeKeyBox(draft, frozen)}
+<h2>Fields</h2>
+${existing.map((row) => fieldRow(row, frozen))}
+${[...added, ...blanks].map((row, i) => newFieldRow(i, row, frozen))}
+<p><button>${current ? 'Save changes' : 'Make type'}</button></p>
+</form>
+${current ? html`<p><a href="/admin">Back to types</a></p>` : ''}`,
+    true,
+  );
+}
+
+function typeKeyBox(draft: TypeDraft, frozen: boolean): Html {
+  if (draft.current === undefined) {
+    return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}">
+<br><span>Leave blank to make it from the name. Scripts use this name, so it's fixed once the type gets its first entry.</span></p>`;
+  }
+  if (frozen) {
+    return html`<p>Key: <code>${draft.current.key}</code>. Fixed, because the type already has entries.</p>`;
+  }
+  return html`<p><label for="type_key">Key</label><br><input id="type_key" name="type_key" type="text" value="${draft.typeKey}">
+<br><span>Scripts use this name. You can change it only until the type gets its first entry.</span></p>`;
+}
+
+function fieldRow(row: FieldRow, frozen: boolean): Html {
+  const from = row.from ?? '';
+  const name = (part: string) => `${part}_${from}`;
+  const legend = row.label.trim() === '' ? row.key : row.label;
+  const check = row.checked ? new Html('checked') : '';
+  return html`<fieldset>
+<legend>${legend}</legend>
+${
+  row.hidden
+    ? html`<p>Removed. Its values are kept, and its key stays taken.</p>
+<p><input type="checkbox" id="${name('back')}" name="${name('back')}" ${check}> <label for="${name('back')}">Bring this field back</label></p>`
+    : html`<p><input type="checkbox" id="${name('keep')}" name="${name('keep')}" ${check}> <label for="${name('keep')}">Keep this field. Untick it to remove the field; its values are kept.</label></p>`
+}
+${fieldInputs(row, frozen, name)}
+</fieldset>`;
+}
+
+function newFieldRow(n: number, row: FieldRow, frozen: boolean): Html {
+  const legend = row.label.trim() === '' ? 'New field' : row.label;
+  return html`<fieldset>
+<legend>${legend}</legend>
+${fieldInputs(row, frozen, (part) => `new_${part}_${n}`)}
+</fieldset>`;
+}
+
+function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => string): Html {
+  const isNew = row.from === undefined;
+  const keyBox =
+    frozen && !isNew
+      ? html`<p>Key: <code>${row.key}</code>. Fixed, because the type already has entries.</p>`
+      : html`<p><label for="${name('key')}">Key</label><br><input id="${name('key')}" name="${name('key')}" type="text" value="${row.key}">
+<br><span>${
+          isNew
+            ? "Leave blank to make it from the label. Scripts use this name, so it's fixed once the type gets its first entry."
+            : 'Scripts use this name. Change it only until the type gets its first entry.'
+        }</span></p>`;
+  const kindBox =
+    frozen && !isNew
+      ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
+      : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}">${FIELD_KINDS.map(
+          (kind) => html`<option value="${kind}"${kind === row.kind ? new Html(' selected') : ''}>${KIND_NAMES[kind]}</option>`,
+        )}</select></p>`;
+  return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"></p>
+${keyBox}
+${kindBox}
+<p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? new Html('checked') : ''}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
+}
+
+export function tokensPage(
+  tokens: Token[],
+  options: { notice?: Notice; created?: { name: string; secret: string } },
+): Html {
+  return layout(
+    'Tokens',
+    html`<h1>Tokens</h1>
+${options.created ? created(options.created) : ''}
+${notice(options.notice)}
+<h2>Make a token</h2>
+<form method="post" action="/admin/tokens">
+<p><label for="token_name">Name</label><br><input id="token_name" name="name" type="text" required></p>
+<fieldset>
+<legend>Access</legend>
+<p><input type="radio" id="access_read" name="access" value="read" checked> <label for="access_read">Read: list and get entries</label></p>
+<p><input type="radio" id="access_write" name="access" value="read+write"> <label for="access_write">Read and write: also create, change and delete entries</label></p>
+</fieldset>
+<p><button>Make token</button></p>
+</form>
+<h2>Existing tokens</h2>
+${
+  tokens.length === 0
+    ? html`<p>No tokens yet.</p>`
+    : html`<ul>${tokens.map(
+        (token) => html`<li>
+<p>${token.name}: ${token.access === 'read' ? 'read only' : 'read and write'}, made ${token.created}</p>
+<form method="post" action="/admin/tokens/${token.id}/revoke"><button>Revoke ${token.name}</button></form>
+</li>`,
+      )}</ul>`
+}`,
+    true,
+  );
+}
+
+function created(token: { name: string; secret: string }): Html {
+  return html`<div role="status">
+<p>Token "${token.name}" is made. It is shown only this once, so copy it now and keep it where your script can read it.</p>
+<p><code>${token.secret}</code></p>
+</div>`;
+}
+
+// An error page for a form that came from another site.
+export function refusedOriginPage(): Html {
+  return layout(
+    'Not saved',
+    html`<h1>Not saved</h1>
+${notice({ message: 'This form was sent from another site, so nothing was saved. Open the admin from its own address and try again.' })}`,
+    false,
+  );
+}
+
+export function notFoundPage(): Html {
+  return layout('Not found', html`<h1>Not found</h1><p>There is no such page here. Check the address.</p>`, false);
+}
+
+function notice(n: Notice | undefined, typeKey?: string): Html {
+  if (n === undefined) return html``;
+  const ids = n.entries ?? [];
+  return html`<div role="alert">
+<p>${n.message}</p>
+${
+  ids.length === 0
+    ? ''
+    : html`<p>These entries are in the way:</p><ul>${ids.map(
+        (id) => html`<li><a href="/admin/types/${typeKey ?? ''}/entries/${id}">${id}</a></li>`,
+      )}</ul>`
+}
+</div>`;
+}
+
+function status(message: string): Html {
+  return html`<div role="status"><p>${message}</p></div>`;
+}
