@@ -186,7 +186,8 @@ test('the Kind select carries the class the hiding rule looks for, and the choic
   const page = await send('GET', '/admin/types/meal');
   assert.match(page.body, /<select class="kind" id="kind_course"/);
   assert.match(page.body, /fieldset:has\(&gt; p &gt; select\.kind\)|fieldset:has\(> p > select\.kind\)/);
-  assert.match(page.body, /overflow-wrap: anywhere/);
+  assert.match(page.body, /fieldset, \[role=alert\] \{ overflow-wrap: anywhere; \}/);
+  assert.match(page.body, /fieldset:has\(&gt; p &gt; input\[name\^=back_\]:not\(:checked\)\) &gt; \.choices \{ display: none \}|fieldset:has\(> p > input\[name\^=back_\]:not\(:checked\)\) > \.choices \{ display: none \}/);
   assert.match(page.body, /<label for="choice-label-course-soup">Choice 1<\/label>/);
   assert.match(page.body, /<label for="choice-label-course-rice">Choice 2<\/label>/);
 });
