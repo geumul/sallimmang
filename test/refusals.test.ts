@@ -210,6 +210,7 @@ async function collect(t: TestContext): Promise<string> {
       await make({ new_label_0: 'Title', new_kind_0: 'text', new_label_1: 'title', new_kind_1: 'text' }),
     );
     say('A kind that is not on the menu (only a hand-made request can do this)', await make({ new_label_0: 'Colour', new_kind_0: 'colour' }));
+    say('A reference with nothing picked under Points at', await make({ new_label_0: 'Cook', new_kind_0: 'reference', new_target_0: '' }));
     withRecipe(store);
     say('A key another type has', await make({}));
   }
