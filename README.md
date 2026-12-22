@@ -119,4 +119,7 @@ Everything is in `sallimmang.sqlite`: types, entries, tokens. To back it up or m
 If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
 the copy can be broken.
 
+To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
+left next to a copy scrambles it, and nothing warns you.
+
 Built by [geumul](https://github.com/geumul/byeori).
