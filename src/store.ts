@@ -10,8 +10,6 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
-export const SCHEMA_VERSION = 1;
-
 export class StoreError extends Error {}
 
 export type FieldDef = {
@@ -22,6 +20,8 @@ export type FieldDef = {
   hidden: boolean;
   // A removed field whose values were taken out of every entry. Bringing the field back drops the mark.
   purged?: boolean;
+  // Kind `reference` only: the key of the type it points at.
+  target?: string;
 };
 
 export type TypeRecord = {
@@ -74,7 +74,7 @@ export type EntryPage = {
   next: number | null;
 };
 
-const SCHEMA = `
+const SCHEMA_1 = `
 CREATE TABLE type (
   key TEXT PRIMARY KEY,
   label TEXT NOT NULL,
@@ -108,6 +108,24 @@ CREATE TABLE counter (
 );
 INSERT INTO counter (name, value) VALUES ('save', 0);
 `;
+
+// Which entry points at which, so the database itself refuses an id that isn't there and the delete of one that's
+// pointed at. `data` is what everybody reads; these rows can be made again from it. NO ACTION rather than RESTRICT:
+// with RESTRICT an entry that points at itself could never be deleted.
+const SCHEMA_2 = `
+CREATE TABLE ref (
+  source TEXT NOT NULL REFERENCES entry(id) ON DELETE CASCADE,
+  field TEXT NOT NULL,
+  target TEXT NOT NULL REFERENCES entry(id) ON DELETE NO ACTION,
+  PRIMARY KEY (source, field)
+) WITHOUT ROWID;
+CREATE INDEX ref_target ON ref (target);
+`;
+
+// Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
+// has been released is never edited.
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2];
+export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
 type EntryRow = {
@@ -248,9 +266,12 @@ export class Store {
   // happen is the type rules' call.
   removeValues(type: string, field: string): void {
     const path = `$."${field}"`;
-    this.#db
-      .prepare('UPDATE entry SET data = json_remove(data, ?) WHERE type = ? AND json_type(data, ?) IS NOT NULL')
-      .run(path, type, path);
+    this.transaction(() => {
+      this.#db
+        .prepare('UPDATE entry SET data = json_remove(data, ?) WHERE type = ? AND json_type(data, ?) IS NOT NULL')
+        .run(path, type, path);
+      this.#db.prepare('DELETE FROM ref WHERE field = ? AND source IN (SELECT id FROM entry WHERE type = ?)').run(field, type);
+    });
   }
 
   getEntry(type: string, id: string): Entry | undefined {
@@ -276,6 +297,7 @@ export class Store {
             'VALUES (?, ?, 1, ?, ?, ?, ?, ?)',
         )
         .run(id, type, seq, seq, JSON.stringify(data), stamp, stamp);
+      this.#writeRefs(record, id, data);
       if (!record.hasEntries) {
         this.#db.prepare('UPDATE type SET has_entries = 1 WHERE key = ?').run(type);
       }
@@ -296,10 +318,12 @@ export class Store {
             'WHERE type = ? AND id = ? AND version = ?',
         )
         .run(this.#nextSeq(), JSON.stringify(data), now(), type, id, expectedVersion);
+      this.#writeRefs(this.getType(type)!, id, data);
       return { ok: true, entry: this.getEntry(type, id)! };
     });
   }
 
+  // Throws, and deletes nothing, while another entry points at this one.
   deleteEntry(type: string, id: string, expectedVersion: number): DeleteResult {
     return this.transaction((): DeleteResult => {
       const current = this.#versionOf(type, id);
@@ -394,6 +418,19 @@ export class Store {
     return row.value;
   }
 
+  // Makes an entry's rows in `ref` again from what was just saved, so every write of `data` ends here. Removed fields
+  // count too: their values are kept, so what they point at has to stay.
+  #writeRefs(type: TypeRecord, id: string, data: Data): void {
+    this.#db.prepare('DELETE FROM ref WHERE source = ?').run(id);
+    const insert = this.#db.prepare('INSERT INTO ref (source, field, target) VALUES (?, ?, ?)');
+    for (const { key, kind } of type.fields) {
+      // `hasOwn`, because `constructor` is a legal key.
+      if (kind !== 'reference' || !Object.hasOwn(data, key)) continue;
+      const target = data[key];
+      if (target !== null && target !== undefined) insert.run(id, key, String(target));
+    }
+  }
+
   #versionOf(type: string, id: string): number | undefined {
     const row = this.#db
       .prepare('SELECT version FROM entry WHERE type = ? AND id = ?')
@@ -445,7 +482,7 @@ export function openStore(path: string): Store {
         `${path} was written by a newer sallimmang (schema ${version}); this one understands schema ${SCHEMA_VERSION}. ` +
           'Start the newer version on this file, or point SALLIMMANG_DB at a different file.',
       );
-    } else if (version !== SCHEMA_VERSION) {
+    } else if (version < 0) {
       throw new StoreError(`${path} has schema ${version}, which this version cannot open`);
     }
 
@@ -453,9 +490,11 @@ export function openStore(path: string): Store {
     if (mode.journal_mode !== 'delete') {
       throw new StoreError(`could not switch ${path} to rollback-journal mode (it is ${mode.journal_mode})`);
     }
-    if (version === 0) {
+    if (version < SCHEMA_VERSION) {
+      // One transaction, so a start that dies halfway leaves the file as it was.
       db.exec(
-        `BEGIN IMMEDIATE;${SCHEMA}PRAGMA application_id = ${APPLICATION_ID};PRAGMA user_version = ${SCHEMA_VERSION};COMMIT;`,
+        `BEGIN IMMEDIATE;${MIGRATIONS.slice(version).join('')}` +
+          `PRAGMA application_id = ${APPLICATION_ID};PRAGMA user_version = ${SCHEMA_VERSION};COMMIT;`,
       );
     }
     return new Store(db);
