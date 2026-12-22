@@ -478,6 +478,8 @@ test('after adding an entry the keyboard starts in the first box, whatever its k
     const tied = kind === 'date' ? 'added field-0-format' : 'added';
     assert.match(next, new RegExp(`<(input|select|textarea) id="field-0"[^>]* aria-describedby="${tied}" autofocus>`), kind);
     assert.equal(next.match(/ autofocus/g)?.length, 1, kind);
+    // An iPhone's number pads have no minus and no hyphen (#59), so every box gets the full keyboard.
+    assert.doesNotMatch(next, /inputmode/, kind);
     // The form as it's first opened has no line to tie to, and starts where a page starts.
     const blank = (await send('GET', '/admin/types/recipe/entries/new')).body;
     assert.doesNotMatch(blank, / autofocus|describedby="added/, kind);
