@@ -45,7 +45,7 @@ import {
   type Lost,
 } from './admin-entries.ts';
 import { createEntry, deleteEntry, updateEntry } from './entries.ts';
-import { entryName, namesOf } from './entry-name.ts';
+import { entryName, listNames } from './entry-name.ts';
 import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
@@ -369,7 +369,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
       const page = store.listEntries(type.key, { limit: LIST_SHOWN, before: safe });
       const notes = { deleted: request.query.deleted === '1' };
-      const names = namesOf(store, type, page.entries).map(([name = 'Untitled entry']) => name);
+      const names = listNames(store, type, page.entries);
       return sendHtml(reply, 200, entryListPage(type, page, names, store.countEntries(type.key), notes));
     },
   );
@@ -778,7 +778,7 @@ function namedEntries(store: Store, current: TypeRecord | undefined, ids: string
   const type = current ? store.getType(current.key) : undefined;
   const listed = ids.slice(0, NOTICE_ENTRIES);
   const found = type ? listed.flatMap((id) => store.getEntry(type.key, id) ?? []) : [];
-  const names = new Map(type ? namesOf(store, type, found).map(([name = 'Untitled entry'], i) => [found[i]!.id, name]) : []);
+  const names = new Map(type ? listNames(store, type, found).map((name, i) => [found[i]!.id, name]) : []);
   const shown = listed.map((id) => ({ id, name: names.get(id) ?? id }));
   return { entries: shown, moreEntries: Math.max(0, ids.length - shown.length) };
 }
