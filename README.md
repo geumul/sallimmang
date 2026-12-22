@@ -38,7 +38,7 @@ $env:SALLIMMANG_PASSWORD='pick-one'; npm start
 ```
 
 It's up when it says `Server listening at http://127.0.0.1:3000`. Leave it running. If it stops instead, the last lines say
-what to change.
+what to change. Same place if a page ever says something went wrong on the server: the last lines there say what it was.
 
 **4. Make a type.** Open <http://127.0.0.1:3000/admin>, log in, and choose **Make a type**. Name it `Recipe` and give it
 these fields. Leave every Key box empty.
