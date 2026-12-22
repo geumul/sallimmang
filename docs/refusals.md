@@ -93,11 +93,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Day" has the kind "date", which isn't one of text, long text, number, or yes/no.
+> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, or date.
 >
 > Go to:
 >
-> - Kind of "Day"
+> - Kind of "Colour"
 
 **A key another type has**
 
@@ -233,7 +233,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 2.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 3.
 
 **Changed by hand: no list of types**
 
@@ -273,11 +273,15 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, or yes/no.
+> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, or date.
 
 **A yes or no in a file that says version 1 (changed by hand)**
 
 > Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is yes/no, which a file saved as version 1 can't hold. If you wrote it by hand, change "sallimmang" at the top to 2 and load it again. Otherwise, save the file again from a sallimmang that has this kind, or change the field.
+
+**A date in a file that says version 2 (changed by hand)**
+
+> Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is date, which a file saved as version 2 can't hold. If you wrote it by hand, change "sallimmang" at the top to 3 and load it again. Otherwise, save the file again from a sallimmang that has this kind, or change the field.
 
 **Asks for something the entries here don't meet**
 
@@ -305,6 +309,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not saved: 1 field needs fixing.
 >
 > - Minutes is too big to keep exactly. The largest whole number, above or below zero, is 9007199254740991. Keep longer ones, like serial numbers, in a text field.
+
+**A date that is not a real day**
+
+> Not saved: 1 field needs fixing.
+>
+> - Day has to be a real date, written year-month-day like 2026-12-24, not "2026-02-31".
 
 **Saving an entry somebody else saved in the meantime**
 

@@ -13,10 +13,10 @@ import { changeType, createType, kindName, type RuleResult } from './types.ts';
 // Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
 // is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
 // plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
-export const FILE_VERSION = 2;
+export const FILE_VERSION = 3;
 
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
-const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2 };
+const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3 };
 
 function versionFor(types: readonly TypeRecord[]): number {
   let version = 1;

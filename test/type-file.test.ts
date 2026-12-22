@@ -367,13 +367,33 @@ test('a version 1 file with a yes or no field is refused, and says which field a
 test('a kind nobody has is left to the type rules to refuse, not called a version problem', () => {
   const file = JSON.stringify({
     sallimmang: 1,
-    types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'day', label: 'Day', kind: 'date', required: false }] }],
+    types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'day', label: 'Day', kind: 'colour', required: false }] }],
   });
   assert.ok(readTypeFile(file).ok);
+});
+
+test('a version 2 file with a date field is refused, and says to change the number to 3', () => {
+  const file = JSON.stringify({
+    sallimmang: 2,
+    types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'day', label: 'Day', kind: 'date', required: false }] }],
+  });
+  const result = readTypeFile(file);
+  assert.ok(!result.ok);
+  assert.match(result.message, /Field "day" of "recipe" is date, which a file saved as version 2 can't hold\. If you wrote it by hand, change "sallimmang" at the top to 3/);
 });
 
 test('a file from a newer sallimmang is refused before anything else', () => {
   const result = readTypeFile(JSON.stringify({ sallimmang: FILE_VERSION + 1, types: [] }));
   assert.ok(!result.ok);
   assert.match(result.message, /newer sallimmang/);
+});
+
+test('a file that has a date field is version 3, and a yes or no file stays at 2', () => {
+  const plain: FieldDef[] = [{ key: 'title', label: 'Title', kind: 'text', required: true, hidden: false }];
+  const withDate: FieldDef[] = [...plain, { key: 'day', label: 'Day', kind: 'date', required: false, hidden: false }];
+  const withYesNo: FieldDef[] = [...plain, { key: 'vegetarian', label: 'Vegetarian', kind: 'yes_no', required: false, hidden: false }];
+  const type = (fields: FieldDef[]) => ({ key: 'recipe', label: 'Recipe', fields, version: 1, hasEntries: false, created: '2026-12-22' });
+  assert.equal(JSON.parse(writeTypeFile([type(withDate)])).sallimmang, 3);
+  assert.equal(JSON.parse(writeTypeFile([type(withYesNo)])).sallimmang, 2);
+  assert.ok(readTypeFile(writeTypeFile([type(withDate)])).ok);
 });

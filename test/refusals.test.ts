@@ -209,7 +209,7 @@ async function collect(t: TestContext): Promise<string> {
       'Two fields with one key',
       await make({ new_label_0: 'Title', new_kind_0: 'text', new_label_1: 'title', new_kind_1: 'text' }),
     );
-    say('A kind that is not on the menu (only a hand-made request can do this)', await make({ new_label_0: 'Day', new_kind_0: 'date' }));
+    say('A kind that is not on the menu (only a hand-made request can do this)', await make({ new_label_0: 'Colour', new_kind_0: 'colour' }));
     withRecipe(store);
     say('A key another type has', await make({}));
   }
@@ -280,6 +280,7 @@ async function collect(t: TestContext): Promise<string> {
     say('Changed by hand: the same key twice', await load(recipe({ fields: [1, 2].map(() => ({ key: 'title', label: 'Title', kind: 'text' })) })));
     say('Asks for something the type rules refuse', await load(field({ kind: 'colour' })));
     say('A yes or no in a file that says version 1 (changed by hand)', await load(field({ kind: 'yes_no' })));
+    say('A date in a file that says version 2 (changed by hand)', await load('{ "sallimmang": 2, "types": [{ "key": "recipe", "label": "Recipe", "fields": [{ "key": "title", "label": "Title", "kind": "date", "required": false }] }] }'));
 
     withRecipe(store);
     addRecipe(store);
@@ -295,6 +296,8 @@ async function collect(t: TestContext): Promise<string> {
     const add = (form: Form) => admin('POST', '/admin/types/recipe/entries', { form });
     say('A required box left empty, and a number box with words in it', await add({ f_title: '', f_minutes: 'ten' }));
     say('A whole number too big to keep exactly', await add({ f_title: 'Soup', f_minutes: '9007199254740993' }));
+    assert.ok(createType(store, { label: 'Diary', fields: [{ label: 'Day', kind: 'date', required: false }] }).ok);
+    say('A date that is not a real day', await admin('POST', '/admin/types/diary/entries', { form: { f_day: '2026-02-31' } }));
 
     const entry = addRecipe(store);
     const url = `/admin/types/recipe/entries/${entry.id}`;
