@@ -256,6 +256,36 @@ async function collect(t: TestContext): Promise<string> {
     say('Bringing a removed field back as required', await admin('POST', '/admin/types/recipe', { form }));
   }
 
+  section('Admin: loading types from a file');
+  {
+    const { store, admin } = await world(t);
+    const load = (file: string) => admin('POST', '/admin/load-types', { form: { file } });
+    const recipe = (more: object) => JSON.stringify({ sallimmang: 1, types: [{ key: 'recipe', label: 'Recipe', fields: [], ...more }] });
+    const field = (more: object) => recipe({ fields: [{ key: 'title', label: 'Title', kind: 'text', ...more }] });
+    say('No file picked, or an empty one', await load(''));
+    say('Not JSON', await load('{ "sallimmang": 1, '));
+    say('Some other file', await load('{ "name": "sallimmang" }'));
+    say('Not UTF-8', await load(recipe({ label: 'Caf\uFFFD' })));
+    say('From a newer sallimmang', await load('{ "sallimmang": 2, "types": [] }'));
+    say('Changed by hand: the number at the top', await load('{ "sallimmang": "1", "types": [] }'));
+    say('Changed by hand: no list of types', await load('{ "sallimmang": 1 }'));
+    say('Changed by hand: an empty list', await load('{ "sallimmang": 1, "types": [] }'));
+    say('Changed by hand: a type that is not an object', await load('{ "sallimmang": 1, "types": ["recipe"] }'));
+    say('Changed by hand: a type with no fields list', await load(recipe({ fields: null })));
+    say('Changed by hand: a field that is not an object', await load(recipe({ fields: ['title'] })));
+    say('Changed by hand: a misspelled name', await load(field({ requierd: true })));
+    say('Changed by hand: something missing', await load(field({ label: undefined })));
+    say('Changed by hand: "true" in quotes', await load(field({ required: 'true' })));
+    say('Changed by hand: the same key twice', await load(recipe({ fields: [1, 2].map(() => ({ key: 'title', label: 'Title', kind: 'text' })) })));
+    say('Asks for something the type rules refuse', await load(field({ kind: 'colour' })));
+
+    withRecipe(store);
+    addRecipe(store);
+    const required = recipe({ fields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'minutes', label: 'Minutes', kind: 'number', required: true }] });
+    say('Asks for something the entries here don\'t meet', await load(required));
+    say('The type here changed after the preview', await admin('POST', '/admin/load-types/yes', { form: { file: field({}), seen: '{"recipe":0}' } }));
+  }
+
   section('Admin: entries');
   {
     const { admin, store } = await world(t);

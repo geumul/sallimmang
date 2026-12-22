@@ -149,6 +149,84 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > \[the entries, by name, as links\]
 
+## Admin: loading types from a file
+
+**No file picked, or an empty one**
+
+> No file was picked, or it was empty. Pick one, then press the button again.
+
+**Not JSON**
+
+> Nothing was loaded, because this file can't be read as types. It isn't JSON. If you changed it by hand, check the quotes and commas.
+
+**Some other file**
+
+> Nothing was loaded, because this file can't be read as types. There is no "sallimmang" at the top, so it's some other file. Pick one that was saved from a sallimmang.
+
+**Not UTF-8**
+
+> Nothing was loaded, because this file can't be read as types. Some letters in it can't be read. Save it as UTF-8 and load it again.
+
+**From a newer sallimmang**
+
+> Nothing was loaded, because this file can't be read as types. It was saved by a newer sallimmang. Update this one, then load the file again.
+
+**Changed by hand: the number at the top**
+
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be 1.
+
+**Changed by hand: no list of types**
+
+> Nothing was loaded, because this file can't be read as types. "types" has to be a list.
+
+**Changed by hand: an empty list**
+
+> Nothing was loaded, because this file can't be read as types. There are no types in it.
+
+**Changed by hand: a type that is not an object**
+
+> Nothing was loaded, because this file can't be read as types. Type 1 has to be an object, in { }.
+
+**Changed by hand: a type with no fields list**
+
+> Nothing was loaded, because this file can't be read as types. Type 1 ("recipe") needs "fields", a list.
+
+**Changed by hand: a field that is not an object**
+
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has to be an object, in { }.
+
+**Changed by hand: a misspelled name**
+
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed.
+
+**Changed by hand: something missing**
+
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" needs a "label", as text in quotes.
+
+**Changed by hand: "true" in quotes**
+
+> Nothing was loaded, because this file can't be read as types. "required" in field 1 of "recipe" has to be true or false, without quotes.
+
+**Changed by hand: the same key twice**
+
+> Nothing was loaded, because this file can't be read as types. "recipe" has the key "title" twice. Take one out.
+
+**Asks for something the type rules refuse**
+
+> "Title" has the kind "colour", which isn't one of text, long text or number.
+
+**Asks for something the entries here don't meet**
+
+> "Minutes" can't be required yet: 1 entry has no value for it. Fill those entries in, then make it required.
+>
+> These entries are in the way:
+>
+> \[the entries, by name, as links\]
+
+**The type here changed after the preview**
+
+> A type here changed after you opened this page, so nothing was loaded. Below is what the file changes now. Read it again, then load.
+
 ## Admin: entries
 
 **A required box left empty, and a number box with words in it**

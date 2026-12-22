@@ -10,6 +10,9 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import {
   brokenPage,
   homePage,
+  loadTypesPage,
+  loadTypesPreviewPage,
+  loadTypesRefusedPage,
   loggedOutPage,
   loginPage,
   notFoundPage,
@@ -39,11 +42,13 @@ import { createEntry, deleteEntry, updateEntry } from './entries.ts';
 import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
+import { loadTypes, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { changeType, createType, type FieldChange, type RuleResult } from './types.ts';
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
 const LOGOUT_PATH = '/admin/logout';
+const LOAD_PATH = '/admin/load-types';
 
 export type AdminOptions = {
   store: Store;
@@ -64,6 +69,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Forms are plain URL-encoded text, read into URLSearchParams.
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
     done(null, new URLSearchParams(String(body)));
+  });
+
+  // The one form with a file in it. It becomes an ordinary form with the file's text in the box, so everything that
+  // handles forms handles this one, being logged out halfway included.
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, async (request: FastifyRequest, body: Buffer) => {
+    if (pathOf(request) !== LOAD_PATH) return new URLSearchParams();
+    return fileForm(request.headers['content-type'] ?? '', body);
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -154,7 +166,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Home and types
 
-  app.get('/', async (_request, reply) => sendHtml(reply, 200, homePage(store.listTypes())));
+  app.get<{ Querystring: { loaded?: string } }>('/', async (request, reply) =>
+    sendHtml(reply, 200, homePage(store.listTypes(), request.query.loaded === '1')),
+  );
 
   app.get('/new-type', async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew())));
 
@@ -193,6 +207,58 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const stale = draft.current !== undefined && draft.version !== draft.current.version;
     const failure: Notice = { message: result.message, stale, ...namedEntries(store, draft.current, result.entries) };
     return sendHtml(reply, 422, typeFormPage(draft, failure));
+  }
+
+  // Types as a file, to take to another sallimmang. See type-file.ts.
+
+  app.get<{ Querystring: { type?: string } }>('/type-file', async (request, reply) => {
+    const key = request.query.type;
+    const types = key === undefined ? store.listTypes() : [store.getType(String(key))].filter((type) => type !== undefined);
+    if (types.length === 0) return sendHtml(reply, 404, notFoundPage());
+    // A type's key is only letters, numbers and underscores, so it's safe in a file name.
+    const name = key === undefined ? 'types' : types[0]!.key;
+    return reply
+      .type('application/json; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${name}.sallimmang.json"`)
+      .send(writeTypeFile(types));
+  });
+
+  app.get('/load-types', async (_request, reply) => sendHtml(reply, 200, loadTypesPage()));
+
+  app.post('/load-types', async (request, reply) => {
+    const text = formOf(request).get('file') ?? '';
+    if (text.trim() === '') return sendHtml(reply, 422, loadTypesPage('No file was picked, or it was empty. Pick one, then press the button again.'));
+    const file = readTypeFile(text);
+    if (!file.ok) return sendHtml(reply, 422, loadTypesPage(file.message));
+    return showLoad(reply, 200, text, tryTypes(store, file.types));
+  });
+
+  app.post('/load-types/yes', async (request, reply) => {
+    const sent = formOf(request);
+    const text = sent.get('file') ?? '';
+    const file = readTypeFile(text);
+    if (!file.ok) return sendHtml(reply, 422, loadTypesPage(file.message));
+    const result = loadTypes(store, file.types, seenIn(sent.get('seen')));
+    if (result.ok) return reply.redirect('/admin?loaded=1', 303);
+    if (result.reason === 'stale') return showLoad(reply, 422, text, tryTypes(store, file.types), true);
+    return showLoad(reply, 422, text, result);
+  });
+
+  // What a file would do, or why it can't.
+  function showLoad(reply: FastifyReply, status: number, text: string, result: LoadResult, stale = false) {
+    if (result.ok) return sendHtml(reply, status, loadTypesPreviewPage(text, JSON.stringify(result.seen), result.types, stale));
+    const refused = result.reason === 'refused' ? result.refused : [];
+    return sendHtml(
+      reply,
+      422,
+      loadTypesRefusedPage(
+        refused.map((type) => ({
+          typeKey: type.key,
+          label: type.label,
+          notice: { message: type.message, ...namedEntries(store, store.getType(type.key), type.entries) },
+        })),
+      ),
+    );
   }
 
   // Entries. Each write goes through entries.ts, the same code the API uses.
@@ -337,6 +403,28 @@ function fromThisSite(request: FastifyRequest): boolean {
 
 function formOf(request: FastifyRequest): URLSearchParams {
   return request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+}
+
+// The text of the file in an upload, as a form with one box. Anything we can't read comes out as an empty box, and the
+// page asks for a file again. Response is Node's own multipart reader, so there's no package for it.
+async function fileForm(contentType: string, body: Buffer): Promise<URLSearchParams> {
+  try {
+    const form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData();
+    const file = form.get('file');
+    return new URLSearchParams({ file: typeof file === 'string' ? file : ((await file?.text()) ?? '') });
+  } catch {
+    return new URLSearchParams();
+  }
+}
+
+// What the preview page noted about the types here. Anything else is nothing seen, which is refused as stale.
+function seenIn(text: string | null): Seen {
+  try {
+    const seen: unknown = JSON.parse(text ?? '');
+    return typeof seen === 'object' && seen !== null ? (seen as Seen) : {};
+  } catch {
+    return {};
+  }
 }
 
 function sendHtml(reply: FastifyReply, status: number, page: Html) {

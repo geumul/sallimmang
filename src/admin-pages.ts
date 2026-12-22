@@ -3,6 +3,7 @@
 
 import { html, type Html } from './html.ts';
 import type { Token, TypeRecord } from './store.ts';
+import type { LoadedType } from './type-file.ts';
 import { FIELD_KINDS } from './validate.ts';
 
 // One row of the type form: an existing field (visible or removed) or a new one.
@@ -99,17 +100,19 @@ ${notice(message === undefined ? undefined : { message })}
 }
 
 // A type's name opens its entries: that's what most visits are for. Changing the type is the link beside it.
-export function homePage(types: TypeRecord[]): Html {
+export function homePage(types: TypeRecord[], loaded = false): Html {
   return layout(
     'Types',
     html`<h1>Types</h1>
-<p><a href="/admin/new-type">Make a type</a></p>
+${loaded ? status('Loaded.') : ''}
+<p><a href="/admin/new-type">Make a type</a> · <a href="/admin/load-types">Load types from a file</a></p>
 ${
   types.length === 0
     ? html`<p>No types yet.</p>`
     : html`<ul>${types.map(
         (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> (<code>${type.key}</code>) · <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
-      )}</ul>`
+      )}</ul>
+<p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`
 }`,
     true,
   );
@@ -153,7 +156,12 @@ ${existing.map((row) => fieldRow(row, frozen))}
 ${[...added, ...blanks].map((row, i) => newFieldRow(i, row, frozen))}
 <p><button>${current ? 'Save changes' : 'Make type'}</button></p>
 </form>
-${current ? html`<p><a href="/admin">Back to types</a></p>` : ''}`,
+${
+  current
+    ? html`<p><a href="/admin/type-file?type=${current.key}">Save this type to a file</a>, to load it into another sallimmang. Entries aren't in it.</p>
+<p><a href="/admin">Back to types</a></p>`
+    : ''
+}`,
     true,
   );
 }
@@ -216,6 +224,66 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
 ${keyBox}
 ${kindBox}
 <p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
+}
+
+// Picking a file of types. The next page says what it would do; nothing is loaded from here.
+export function loadTypesPage(message?: string): Html {
+  return layout(
+    'Load types from a file',
+    html`<h1>Load types from a file</h1>
+${notice(message === undefined ? undefined : { message })}
+<p>Pick a file that was saved from a sallimmang. You'll see what it changes here before anything happens.</p>
+<form method="post" action="/admin/load-types" enctype="multipart/form-data">
+<p><label for="file">File</label><br><input id="file" name="file" type="file" accept=".json,application/json" required></p>
+<p><button>See what it changes</button></p>
+</form>
+<p><a href="/admin">Back to types</a></p>`,
+    true,
+  );
+}
+
+// What a file would do, before it does it. The file and what was seen go along in the form.
+export function loadTypesPreviewPage(file: string, seen: string, types: LoadedType[], stale = false): Html {
+  const nothing = types.every((type) => type.what === 'same');
+  return layout(
+    'Load these types?',
+    html`<h1>${nothing ? 'Nothing to load' : 'Load these types?'}</h1>
+${
+  stale
+    ? notice({ message: 'A type here changed after you opened this page, so nothing was loaded. Below is what the file changes now. Read it again, then load.' })
+    : ''
+}
+<p>${nothing ? 'Everything in this file is already the same here.' : 'Nothing has changed yet. This is what the file does here:'}</p>
+${types.map(
+  (type) => html`<h2>${type.label} (<code>${type.key}</code>)</h2>
+<p>${type.what === 'new' ? 'A new type.' : type.what === 'changed' ? 'This type is here already, and changes:' : 'Already the same here.'}</p>
+${type.changes.length === 0 ? '' : html`<ul>${type.changes.map((change) => html`<li>${change}</li>`)}</ul>`}`,
+)}
+${
+  nothing
+    ? ''
+    : html`<form method="post" action="/admin/load-types/yes">
+<input type="hidden" name="file" value="${file}">
+<input type="hidden" name="seen" value="${seen}">
+<p><button>Load</button></p>
+</form>`
+}
+<p><a href="/admin">${nothing ? 'Back to types' : 'Cancel, change nothing'}</a></p>`,
+    true,
+  );
+}
+
+// The rules said no to at least one type, so none of them were loaded. Every one that was refused is listed.
+export function loadTypesRefusedPage(refused: { typeKey: string; label: string; notice: Notice }[]): Html {
+  return layout(
+    'Not loaded',
+    html`<h1>Not loaded</h1>
+<p>Nothing was loaded and nothing changed, because the file asks for something that can't be done here.</p>
+${refused.map((type) => html`<h2>${type.label}</h2>${notice(type.notice, type.typeKey)}`)}
+<p>Once that's put right, <a href="/admin/load-types">load the file again</a>.</p>
+<p><a href="/admin">Back to types</a></p>`,
+    true,
+  );
 }
 
 export function tokensPage(
