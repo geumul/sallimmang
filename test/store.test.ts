@@ -105,6 +105,34 @@ test('entries are listed newest saved first, an update moves one to the top, and
   store.close();
 });
 
+test('entries can also be listed by when they were created, which an update does not move', () => {
+  const { store } = fresh();
+  const ids = ['a', 'b', 'c'].map((name) => store.createEntry('recipe', { name }).id);
+  const a = store.getEntry('recipe', ids[0]!)!;
+  store.updateEntry('recipe', ids[0]!, a.version, { name: 'a2' });
+
+  const byCreated = store.listEntries('recipe', { order: 'created' });
+  assert.deepEqual(byCreated.entries.map((x) => x.data.name), ['c', 'b', 'a2']);
+  const first = store.listEntries('recipe', { order: 'created', limit: 1 });
+  assert.deepEqual(first.entries.map((x) => x.data.name), ['c']);
+  const second = store.listEntries('recipe', { order: 'created', limit: 1, before: first.next! });
+  assert.deepEqual(second.entries.map((x) => x.data.name), ['b']);
+  assert.deepEqual(store.listEntries('recipe').entries.map((x) => x.data.name), ['a2', 'c', 'b']);
+  store.close();
+});
+
+test('a failed transaction reports its own error, not a rollback complaint', () => {
+  const { store } = fresh();
+  assert.throws(
+    () =>
+      store.transaction(() => {
+        throw new StoreError('boom');
+      }),
+    { message: 'boom' },
+  );
+  store.close();
+});
+
 test('tokens store only the hash they are given, and can be found and revoked', () => {
   const { store } = fresh();
   const token = store.createToken({ name: 'price script', hash: 'abc123', access: 'read' });

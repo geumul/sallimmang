@@ -82,11 +82,13 @@ CREATE TABLE entry (
   type TEXT NOT NULL REFERENCES type(key) ON DELETE RESTRICT,
   version INTEGER NOT NULL,
   seq INTEGER NOT NULL UNIQUE,
+  created_seq INTEGER NOT NULL UNIQUE,
   data TEXT NOT NULL,
   created TEXT NOT NULL,
   updated TEXT NOT NULL
 );
 CREATE INDEX entry_type_seq ON entry (type, seq);
+CREATE INDEX entry_type_created_seq ON entry (type, created_seq);
 CREATE TABLE token (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
@@ -107,6 +109,7 @@ type EntryRow = {
   type: string;
   version: number;
   seq: number;
+  created_seq: number;
   data: string;
   created: string;
   updated: string;
@@ -166,7 +169,9 @@ export class Store {
       this.#db.exec('COMMIT');
       return result;
     } catch (error) {
-      this.#db.exec('ROLLBACK');
+      // SQLite may have rolled back already (a full disk does that). Only roll back what is still open,
+      // so the real error is the one that gets thrown.
+      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
       throw error;
     } finally {
       this.#depth = 0;
@@ -220,11 +225,14 @@ export class Store {
       if (!record) throw new StoreError(`no type "${type}"`);
       const id = randomUUID();
       const stamp = now();
+      // A new entry is both the newest saved and the newest created, so one counter value serves both.
+      const seq = this.#nextSeq();
       this.#db
         .prepare(
-          'INSERT INTO entry (id, type, version, seq, data, created, updated) VALUES (?, ?, 1, ?, ?, ?, ?)',
+          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated) ' +
+            'VALUES (?, ?, 1, ?, ?, ?, ?, ?)',
         )
-        .run(id, type, this.#nextSeq(), JSON.stringify(data), stamp, stamp);
+        .run(id, type, seq, seq, JSON.stringify(data), stamp, stamp);
       if (!record.hasEntries) {
         this.#db.prepare('UPDATE type SET has_entries = 1 WHERE key = ?').run(type);
       }
@@ -259,25 +267,31 @@ export class Store {
     });
   }
 
-  // Newest saved first. `before` is the `next` of the previous page; limit is capped at 200.
-  // A limit or cursor that is not a whole number is refused, not guessed at.
-  listEntries(type: string, options: { limit?: number; before?: number } = {}): EntryPage {
+  // Newest first, by the order given: 'saved' (the last save; the default) or 'created'. `before` is
+  // the `next` of the previous page and only means something in the order it came from; limit is
+  // capped at 200. A limit or cursor that is not a whole number is refused, not guessed at.
+  listEntries(
+    type: string,
+    options: { limit?: number; before?: number; order?: 'saved' | 'created' } = {},
+  ): EntryPage {
     const requested = options.limit ?? 50;
     if (!Number.isInteger(requested)) throw new StoreError('limit must be a whole number');
     if (options.before !== undefined && !Number.isInteger(options.before)) {
       throw new StoreError('before must be a whole number, the next value from a previous page');
     }
+    const byCreated = options.order === 'created';
+    const column = byCreated ? 'created_seq' : 'seq';
     const limit = Math.min(Math.max(1, requested), 200);
     const rows = this.#db
       .prepare(
-        'SELECT * FROM entry WHERE type = ? AND (? IS NULL OR seq < ?) ORDER BY seq DESC LIMIT ?',
+        `SELECT * FROM entry WHERE type = ? AND (? IS NULL OR ${column} < ?) ORDER BY ${column} DESC LIMIT ?`,
       )
       .all(type, options.before ?? null, options.before ?? null, limit + 1) as EntryRow[];
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {
       entries: page.map(toEntry),
-      next: rows.length > limit && last ? last.seq : null,
+      next: rows.length > limit && last ? (byCreated ? last.created_seq : last.seq) : null,
     };
   }
 
@@ -314,7 +328,7 @@ export class Store {
   // Internals
 
   // A counter that only goes up, so the order of saves is never reused, even after a delete.
-  // A gap left by a refused write is harmless.
+  // Callers check the version first, so a refused write does not take a number.
   #nextSeq(): number {
     const row = this.#db
       .prepare("UPDATE counter SET value = value + 1 WHERE name = 'save' RETURNING value")
@@ -344,7 +358,8 @@ const APPLICATION_ID = 0x534c4d47;
 export function openStore(path: string): Store {
   let db: DatabaseSync;
   try {
-    db = new DatabaseSync(path);
+    // Waits out a reader (a backup script, a SQLite viewer) instead of failing with "database is locked".
+    db = new DatabaseSync(path, { timeout: 2000 });
   } catch (error) {
     throw new StoreError(`could not open ${path}: ${messageOf(error)}`);
   }
