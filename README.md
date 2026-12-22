@@ -51,7 +51,8 @@ these fields. Leave every Key box empty.
 
 Press **Make type**. Each field now has a key: `title`, `cook_time`, `method`. Scripts use the keys, people see the labels.
 
-**5. Add a recipe.** <!-- after #8: the exact clicks -->
+**5. Add a recipe.** On the page you're on, choose **Entries of this type**, then **Add an entry**. Fill in the title and
+the cook time, in minutes, just the number. Press **Add entry**.
 
 **6. Make a token.** Choose **Tokens**, name it `my script`, keep **Read**, press **Make token**. Copy it now, it's shown
 once.
