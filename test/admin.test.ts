@@ -672,7 +672,7 @@ test('the key line is closed until a refusal is about it, and then it is open', 
   await logIn();
   const blank = await send('GET', '/admin/new-type');
   assert.equal(blank.body.includes('<details>'), true);
-  assert.equal(blank.body.includes('<details open>'), false);
+  assert.doesNotMatch(blank.body, /<details\b[^>]*\sopen\b/);
   const refused = await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: '밥', new_kind_0: 'text' } });
   assert.equal(refused.statusCode, 422);
   assert.equal(refused.body.split('<details open>').length, 2);
