@@ -3,7 +3,7 @@
 A person runs this on a real screen reader, with the admin open in a browser, and writes down what they hear.
 Nothing here is automated. The tests check the markup; this checks what a person hears and finds. #36 asks for it.
 
-Run it before a release that changes an admin page, and once more before the admin is called done.
+Run it once before the admin is called done.
 
 ## What you need
 
@@ -35,7 +35,7 @@ Each one ends with a question. Write down the answer, and where it went wrong.
 
 ### 2. Make a type with a refusal
 
-1. From the types page, choose **Make a type**. Name it `Recipe`. Add two fields: `Title` (text) and `Minutes` (number). Tick **Required** on `Minutes` and leave its label empty.
+1. From the types page, choose **Make a type**. Name it `Recipe`. Add two fields, both called `Title`: the first one text, the second one number. Tick **Required** on the second one.
 2. Press **Make type**.
 3. **Listen:** is the refusal read out? Is it said which box is wrong, and is the box itself said to be invalid?
 4. Use the **Go to** link in the message. **Listen:** does the cursor land in the box it names?
@@ -56,11 +56,14 @@ Known gap: a message that is already on the page when it loads (`role="status"`,
 
 ### 5. Save and load a type file
 
+This task needs the type file feature (#46) merged first.
+
 1. From the types page, choose **Save all types to a file**, then go back.
-2. Choose **Load types from a file**. Pick the file.
-3. **Listen:** the page is called "Load these types?". Is the list of changes read in order? Do you know the links open in a new tab before you press one? (They say so in the sentence above the list.)
-4. Press **Cancel, change nothing**. Then load the same file again and press **Load**.
-5. **Listen:** is "Loaded." read out on the types page?
+2. Add a field `Servings` to `Recipe`, and fill it in on one entry. Save the type.
+3. Choose **Load types from a file**. Pick the file from step 1. The file has no `Servings`, so the page has a removal in it, with a link to the entry that has a value in it.
+4. **Listen:** the page is called "Load these types?". Is the list of changes read in order? Is the removal said, and do you know the links open in a new tab before you press one? (They say so in the sentence above the list.)
+5. Press **Cancel, change nothing**. Then load the same file again and press **Load**.
+6. **Listen:** is "Loaded." read out on the types page?
 
 ### 6. Make a token
 
