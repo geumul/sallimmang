@@ -136,6 +136,7 @@ export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false):
   return layout(
     title,
     html`<h1>${title}</h1>
+${current ? html`<p><a href="/admin/types/${current.key}/entries">Entries of this type</a></p>` : ''}
 ${saved ? status('Saved.') : ''}
 ${notice(failure, current?.key)}
 <form method="post" action="${action}">
@@ -290,6 +291,6 @@ ${
 </div>`;
 }
 
-function status(message: string): Html {
+export function status(message: string): Html {
   return html`<div role="status"><p>${message}</p></div>`;
 }

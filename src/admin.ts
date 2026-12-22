@@ -17,6 +17,19 @@ import {
   type Notice,
   type TypeDraft,
 } from './admin-pages.ts';
+import {
+  LIST_SHOWN,
+  blankValues,
+  entryDeletePage,
+  entryFormPage,
+  entryGonePage,
+  entryListPage,
+  readEntryForm,
+  valuesOf,
+  versionSent,
+  type EntryFailure,
+} from './admin-entries.ts';
+import { createEntry, deleteEntry, updateEntry } from './entries.ts';
 import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
@@ -151,6 +164,84 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const failure: Notice = { message: result.message, entries: result.entries, stale };
     return sendHtml(reply, 422, typeFormPage(draft, failure));
   }
+
+  // Entries. Each write goes through entries.ts, the same code the API uses.
+
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string } }>('/types/:key/entries', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const page = store.listEntries(type.key, { limit: LIST_SHOWN });
+    const notes = { deleted: request.query.deleted === '1' };
+    return sendHtml(reply, 200, entryListPage(type, page.entries, store.countEntries(type.key), notes));
+  });
+
+  app.get<{ Params: { key: string } }>('/types/:key/entries/new', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    return sendHtml(reply, 200, entryFormPage({ type, values: blankValues(type), version: 0 }));
+  });
+
+  app.post<{ Params: { key: string } }>('/types/:key/entries', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const { values, data } = readEntryForm(type, formOf(request));
+    const result = createEntry(store, type.key, data);
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
+    if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
+    const failure = { message: result.message, fields: result.fields };
+    return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure }));
+  });
+
+  app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string } }>(
+    '/types/:key/entries/:id',
+    async (request, reply) => {
+      const type = store.getType(request.params.key);
+      if (!type) return sendHtml(reply, 404, notFoundPage());
+      const entry = store.getEntry(type.key, request.params.id);
+      if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
+      const form = { type, entry, values: valuesOf(type, entry), version: entry.version, saved: request.query.saved === '1' };
+      return sendHtml(reply, 200, entryFormPage(form));
+    },
+  );
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const sent = formOf(request);
+    const { values, data } = readEntryForm(type, sent);
+    const version = versionSent(sent);
+    const result = updateEntry(store, type.key, request.params.id, version, data);
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
+    if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
+    if (result.reason === 'no-entry') return sendHtml(reply, 404, entryGonePage(type.key));
+    // The entry as it is now, so a stale form can show what someone else saved.
+    const entry = store.getEntry(type.key, request.params.id);
+    const failure: EntryFailure =
+      result.reason === 'stale'
+        ? { message: '', fields: [], stale: true, current: entry }
+        : { message: result.message, fields: result.fields };
+    return sendHtml(reply, 422, entryFormPage({ type, entry, values, version, failure }));
+  });
+
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const entry = store.getEntry(type.key, request.params.id);
+    if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
+    return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, false));
+  });
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const version = versionSent(formOf(request));
+    const result = deleteEntry(store, type.key, request.params.id, version);
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?deleted=1`, 303);
+    if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
+    const entry = store.getEntry(type.key, request.params.id);
+    if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, entryGonePage(type.key));
+    return sendHtml(reply, 422, entryDeletePage(type, entry, version, true));
+  });
 
   // Tokens
 

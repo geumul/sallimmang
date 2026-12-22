@@ -317,6 +317,12 @@ export class Store {
     };
   }
 
+  // How many entries a type has, so a list can say how many it isn't showing.
+  countEntries(type: string): number {
+    const row = this.#db.prepare('SELECT COUNT(*) AS n FROM entry WHERE type = ?').get(type) as { n: number };
+    return row.n;
+  }
+
   // Tokens. The caller makes the secret and passes its hash; only the hash is stored.
 
   createToken(token: { name: string; hash: string; access: TokenAccess }): Token {
