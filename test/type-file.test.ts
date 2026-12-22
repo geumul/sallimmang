@@ -116,7 +116,7 @@ test('loading the same file again changes nothing, not even the version', async 
   make(store);
   const preview = await pick(writeTypeFile(store.listTypes()));
   assert.match(preview.body, /Nothing to load/);
-  assert.doesNotMatch(preview.body, /<button>Load<\/button>/);
+  assert.doesNotMatch(preview.body, /<button class="main">Load<\/button>/);
   assert.equal(store.getType('recipe')?.version, 1);
 });
 

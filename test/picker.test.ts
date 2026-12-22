@@ -135,7 +135,7 @@ test('updating the lists keeps what was typed, shows who was added since, and sa
   const { store, send, add } = await kitchen(t);
   const before = await send('GET', NEW);
   // After the main button, so Enter still adds.
-  assert.match(before.body, /<button>Add entry<\/button> <button name="lists" value="update">Update the lists<\/button>/);
+  assert.match(before.body, /<button class="main">Add entry<\/button> <button name="lists" value="update">Update the lists<\/button>/);
   add('person', { name: 'Ana' });
   const res = await send('POST', ADD, { f_title: 'Soup', f_cook: '', lists: 'update' });
   assert.equal(res.statusCode, 200);

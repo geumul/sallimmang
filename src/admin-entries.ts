@@ -273,7 +273,7 @@ ${
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
     : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), field === landing ? line : undefined, form.pickers.get(field.key)))
 }
-<p><button>${entry ? 'Save entry' : 'Add entry'}</button>${
+<p><button class="main">${entry ? 'Save entry' : 'Add entry'}</button>${
       // After the main button, so that Enter in a box still saves.
       form.pickers.size === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
     }</p>

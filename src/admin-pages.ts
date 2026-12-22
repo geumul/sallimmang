@@ -62,12 +62,15 @@ const PART_NAMES: Record<FieldPart, string> = {
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
 const CSS = html`
-body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 46rem; margin: 0 auto; padding: 1rem; }
-fieldset { margin: 1rem 0; }
+body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 40rem; margin: 0 auto; padding: 1rem; }
+fieldset { margin: 1rem 0; min-width: 0; }
+nav ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
+nav form { margin: 0; }
 input, select, textarea, button { font: inherit; }
-input[type=text], input:not([type]), input[type=password], select { min-width: 16rem; }
-/* A dropdown grows to its longest option, and one long name would push the page wider than a phone. */
-select { max-width: 100%; }
+input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; }
+button { min-height: 2.75rem; padding: 0 1rem; border: 2px solid #1c3f94; border-radius: 4px; background: #fff; color: #1c3f94; cursor: pointer; }
+button.main { background: #1c3f94; color: #fff; }
+button:focus-visible { outline: 3px solid #1c3f94; outline-offset: 2px; }
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 [tabindex]:focus { outline-offset: 2px; }
@@ -124,7 +127,7 @@ export function loginPage(message?: string): Html {
 ${notice(message === undefined ? undefined : { message }, undefined, [], false)}
 <form method="post" action="/admin/login">
 <p><label for="password">Admin password</label><br><input id="password" name="password" type="password" autocomplete="current-password" required autofocus></p>
-<p><button>Log in</button></p>
+<p><button class="main">Log in</button></p>
 </form>`,
     false,
   );
@@ -188,7 +191,7 @@ ${typeKeyBox(draft, frozen, flagged)}
 <h2>Fields</h2>
 ${existing.map((row) => fieldRow(row, frozen, flagged, draft))}
 ${[...added, ...blanks].map((row, i) => newFieldRow(i, row, frozen, flagged))}
-<p><button>${current ? 'Save changes' : 'Make type'}</button></p>
+<p><button class="main">${current ? 'Save changes' : 'Make type'}</button></p>
 </form>
 ${
   current
@@ -299,7 +302,7 @@ ${notice(message === undefined ? undefined : { message })}
 <p>Pick a file that was saved from a sallimmang. You'll see what it changes here before anything happens.</p>
 <form method="post" action="/admin/load-types" enctype="multipart/form-data">
 <p><label for="file">File</label><br><input id="file" name="file" type="file" accept=".json,application/json" required></p>
-<p><button>See what it changes</button></p>
+<p><button class="main">See what it changes</button></p>
 </form>
 <p><a href="/admin">Back to types</a></p>`,
     true,
@@ -331,7 +334,7 @@ ${
     : html`<form method="post" action="/admin/load-types/yes">
 <input type="hidden" name="file" value="${file}">
 <input type="hidden" name="seen" value="${seen}">
-<p><button>Load</button></p>
+<p><button class="main">Load</button></p>
 </form>`
 }
 <p><a href="/admin">${nothing ? 'Back to types' : 'Cancel, change nothing'}</a></p>`,
@@ -418,7 +421,7 @@ ${notice(options.notice)}
 <p><input type="radio" id="access_read" name="access" value="read" checked> <label for="access_read">Read: list and get entries</label></p>
 <p><input type="radio" id="access_write" name="access" value="read+write"> <label for="access_write">Read and write: also create, change and delete entries</label></p>
 </fieldset>
-<p><button>Make token</button></p>
+<p><button class="main">Make token</button></p>
 </form>
 <h2>Existing tokens</h2>
 ${
@@ -472,7 +475,7 @@ ${sendAgain(action, sent)}`,
 function sendAgain(action: string, sent: string): Html {
   return html`<form method="post" action="${action}">
 <input type="hidden" name="again" value="${Buffer.from(sent).toString('base64url')}">
-<p><button>Send again</button></p>
+<p><button class="main">Send again</button></p>
 </form>`;
 }
 
