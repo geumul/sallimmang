@@ -93,7 +93,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, or date.
+> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, or choice.
 >
 > Go to:
 >
@@ -243,7 +243,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 3.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 4.
 
 **Changed by hand: no list of types**
 
@@ -267,7 +267,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: a misspelled name**
 
-> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed.
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, choices.
 
 **Changed by hand: something missing**
 
@@ -283,7 +283,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, or date.
+> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, or choice.
 
 **A yes or no in a file that says version 1 (changed by hand)**
 
@@ -292,6 +292,18 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **A date in a file that says version 2 (changed by hand)**
 
 > Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is date, which a file saved as version 2 can't hold. If you wrote it by hand, change "sallimmang" at the top to 3 and load it again. Otherwise, save the file again from a sallimmang that has this kind, or change the field.
+
+**A choice field with no choices in the file**
+
+> "Title" is a choice field with no choices. Add at least one, or remove the field.
+
+**A choice with no name in the file**
+
+> Nothing was loaded, because this file can't be read as types. Choice 1 of field 1 of "recipe" needs a "label", as text in quotes.
+
+**A choice key that is not a key, in the file**
+
+> "Soup Bowl" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, and are 64 characters at most, like cook\_time.
 
 **Asks for something the entries here don't meet**
 
@@ -449,6 +461,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not saved: 1 field needs fixing.
 >
 > - Done has to be true or false, not "maybe".
+
+**A choice that is not on the list (the answer names the keys)**
+
+> Not saved: 1 field needs fixing.
+>
+> - Course has to be one of the choices: "soup" (Soup). "Soup" isn't one of them.
 
 **A change without the version**
 

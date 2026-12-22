@@ -22,6 +22,16 @@ export type FieldDef = {
   purged?: boolean;
   // Kind `reference` only: the key of the type it points at.
   target?: string;
+  // Only a choice field has these. Absent on every other kind, and on stored types from before choices.
+  choices?: ChoiceDef[];
+};
+
+// One of the choices a choice field offers. An entry stores the key, never the label. A removed choice is hidden and
+// keeps its key, as a removed field does.
+export type ChoiceDef = {
+  key: string;
+  label: string;
+  hidden: boolean;
 };
 
 export type TypeRecord = {
