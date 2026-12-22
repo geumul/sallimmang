@@ -50,7 +50,7 @@ import type { Html } from './html.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
-import { changeType, createType, purgeField, type FieldChange, type Pointer, type RuleResult } from './types.ts';
+import { changeType, createType, purgeField, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
@@ -201,7 +201,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     sendHtml(reply, 200, homePage(store.listTypes(), request.query.loaded === '1')),
   );
 
-  app.get('/new-type', async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew())));
+  app.get('/new-type', async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
 
   app.post('/types', async (request, reply) => {
     const sent = formOf(request);
@@ -214,7 +214,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const current = store.getType(request.params.key);
     if (!current) return sendHtml(reply, 404, notFoundPage());
     const notes = { saved: request.query.saved === '1', purged: request.query.purged === '1' };
-    return sendHtml(reply, 200, typeFormPage(withFilled(draftOf(current)), undefined, notes));
+    return sendHtml(reply, 200, typeFormPage(withFilled(draftOf(current)), store.listTypes(), undefined, notes));
   });
 
   app.post<{ Params: { key: string } }>('/types/:key', async (request, reply) => {
@@ -238,15 +238,23 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (result.ok) return reply.redirect(`/admin/types/${result.type.key}?saved=1`, 303);
     const stale = draft.current !== undefined && draft.version !== draft.current.version;
     const fields = boxesOf(draft, result.pointers);
+    const rowsAt = (part: FieldPart) => fields.flatMap((box) => (box.part === part && box.row !== undefined ? [draft.rows[box.row]!] : []));
     // A new field with no Label may be one nobody meant to add, so the way out is said too.
-    const unnamed = fields.some((box) => box.part === 'label' && box.row !== undefined && draft.rows[box.row]!.from === undefined && draft.rows[box.row]!.label.trim() === '');
+    const unnamed = rowsAt('label').some((row) => row.from === undefined && row.label.trim() === '');
+    // The rules say how a program names the type to point at. On this page it's a list to pick from.
+    const unpicked = rowsAt('target').find((row) => !row.target);
+    const message = unnamed
+      ? 'A new field is filled in but has no Label. Give it one, or set it back to an empty Text field.'
+      : unpicked
+        ? `"${unpicked.label.trim()}" needs a type to point at. Pick one under Points at.`
+        : result.message;
     const failure: Notice = {
-      message: unnamed ? 'A new field is filled in but has no Label. Give it one, or set it back to an empty Text field.' : result.message,
+      message,
       stale,
       fields,
       ...namedEntries(store, draft.current, result.entries),
     };
-    return sendHtml(reply, 422, typeFormPage(withFilled(draft), failure));
+    return sendHtml(reply, 422, typeFormPage(withFilled(draft), store.listTypes(), failure));
   }
 
   // Which removed fields still have values, so the form can offer to remove them.
@@ -592,6 +600,7 @@ export function draftOf(current: TypeRecord): TypeDraft {
       hidden: field.hidden,
       purged: field.purged,
       checked: !field.hidden,
+      target: field.target,
       choices: (field.choices ?? []).map((choice) => ({
         from: choice.key,
         key: choice.key,
@@ -620,6 +629,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
       hidden: field.hidden,
       purged: field.purged,
       checked: sent.has(field.hidden ? `back_${k}` : `keep_${k}`),
+      target: sent.get(`target_${k}`) ?? field.target,
       choices: [...savedChoicesFromForm(k, field.choices ?? [], sent), ...typedChoicesFromForm(k, sent)],
     });
   }
@@ -642,6 +652,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
       required,
       hidden: false,
       checked: true,
+      target: sent.get(`new_target_${n}`) ?? undefined,
       choices: typedChoicesFromForm(`new-${n}`, sent),
     });
   }
@@ -713,6 +724,8 @@ export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
         ...(choice.from === undefined ? {} : { from: choice.from }),
       }));
       if (row.kind === 'choice') change.choices = choices;
+      // Likewise the Points at list: only a reference has one.
+      if (row.kind === 'reference' && row.target) change.target = row.target;
       return change;
     });
 }

@@ -211,6 +211,7 @@ async function collect(t: TestContext): Promise<string> {
       await make({ new_label_0: 'Title', new_kind_0: 'text', new_label_1: 'title', new_kind_1: 'text' }),
     );
     say('A kind that is not on the menu (only a hand-made request can do this)', await make({ new_label_0: 'Colour', new_kind_0: 'colour' }));
+    say('A reference with nothing picked under Points at', await make({ new_label_0: 'Cook', new_kind_0: 'reference', new_target_0: '' }));
     withRecipe(store);
     say('A key another type has', await make({}));
   }
@@ -429,9 +430,20 @@ async function collect(t: TestContext): Promise<string> {
     const back = changeType(store, 'lunch', { version: store.getType('lunch')!.version, label: 'Lunch', fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'soup', label: 'Soup' }, { label: 'Bread' }] }] });
     assert.equal(back.ok, false);
     say('A choice typed with the name of one taken off the list', back.ok ? '' : back.message);
+    // Two choices taken off that entries still hold: each is named, with its own count and its own link.
+    assert.ok(createType(store, { label: 'Dinner', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Bread', key: 'bread' }, { label: 'Rice', key: 'rice' }] }] }).ok);
+    assert.ok(createEntry(store, 'dinner', { course: 'soup' }).ok);
+    assert.ok(createEntry(store, 'dinner', { course: 'soup' }).ok);
+    assert.ok(createEntry(store, 'dinner', { course: 'bread' }).ok);
+    const twoInUse = changeType(store, 'dinner', { version: store.getType('dinner')!.version, label: 'Dinner', fields: [{ from: 'course', label: 'Course', kind: 'choice', required: false, choices: [{ from: 'rice', label: 'Rice' }] }] });
+    assert.equal(twoInUse.ok, false);
+    say('Two choices taken off that entries still hold', twoInUse.ok ? '' : twoInUse.message);
     const twice = createType(store, { label: 'Lunch 2', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup', key: 'soup' }, { label: 'Soup' }] }] });
     assert.equal(twice.ok, false);
     say('A name on the list twice', twice.ok ? '' : twice.message);
+    const cleared = createType(store, { label: 'Snack', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: ' ' }] }] });
+    assert.equal(cleared.ok, false);
+    say('A choice with its name cleared', cleared.ok ? '' : cleared.message);
     say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
     say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
     say('A delete without the version', await api('DELETE', one));

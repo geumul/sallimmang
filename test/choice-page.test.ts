@@ -101,7 +101,7 @@ test('a saved choice field shows its choices, and taking one off that an entry h
   assert.match(page.body, /name="choice-keep-course-soup"/);
   assert.match(page.body, /value="Soup"/);
 
-  // Soup is in use: taking it off is refused, and the message points at the choices of Course.
+  // Soup is in use: taking it off is refused, and the message links to its Keep box.
   const refused = await send('POST', '/admin/types/meal', {
     version: String(store.getType('meal')!.version),
     type_label: 'Meal',
@@ -113,9 +113,48 @@ test('a saved choice field shows its choices, and taking one off that an entry h
     'choice-label-course-bread': 'Bread',
   });
   assert.equal(refused.statusCode, 422);
-  assert.match(refused.body, /href="#choices-course"/);
-  assert.match(refused.body, /id="choices-course"/);
+  assert.match(refused.body, /1 entry has it\. Pick something else on those entries, then remove it\./);
+  assert.match(refused.body, /href="#choice-keep-course-soup"/);
+  assert.match(refused.body, /id="choice-keep-course-soup"/);
   assert.equal(store.getType('meal')?.fields[0]?.choices?.filter((c) => !c.hidden).length, 2);
+});
+
+test('a cleared name on a choice in use is refused, and the link and the Keep box use its key', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createType({
+    key: 'meal',
+    label: 'Meal',
+    fields: [
+      {
+        key: 'course',
+        label: 'Course',
+        kind: 'choice',
+        required: false,
+        hidden: false,
+        choices: [
+          { key: 'soup', label: 'Soup', hidden: false },
+          { key: 'bread', label: 'Bread', hidden: false },
+        ],
+      },
+    ],
+  });
+  assert.ok(createEntry(store, 'meal', { course: 'soup' }).ok);
+
+  // Soup's name is cleared and its Keep is unticked: the refusal names it by its key, and links to the Keep box.
+  const refused = await send('POST', '/admin/types/meal', {
+    version: String(store.getType('meal')!.version),
+    type_label: 'Meal',
+    keep_course: 'on',
+    label_course: 'Course',
+    kind_course: 'choice',
+    'choice-label-course-soup': '',
+    'choice-keep-course-bread': 'on',
+    'choice-label-course-bread': 'Bread',
+  });
+  assert.equal(refused.statusCode, 422);
+  assert.match(refused.body, /href="#choice-keep-course-soup"/);
+  assert.match(refused.body, /<a href="#choice-keep-course-soup">Choice &quot;soup&quot; of &quot;Course&quot;<\/a>/);
+  assert.match(refused.body, /<label for="choice-keep-course-soup">Keep soup<\/label>/);
 });
 
 test('a removed choice comes back with its Bring back line', async (t) => {
@@ -187,7 +226,7 @@ test('the Kind select carries the class the hiding rule looks for, and the choic
   assert.match(page.body, /<select class="kind" id="kind_course"/);
   assert.match(page.body, /fieldset:has\(&gt; p &gt; select\.kind\)|fieldset:has\(> p > select\.kind\)/);
   assert.match(page.body, /fieldset, \[role=alert\] \{ overflow-wrap: anywhere; \}/);
-  assert.match(page.body, /fieldset:has\(&gt; p &gt; input\[name\^=back_\]:not\(:checked\)\) &gt; \.choices \{ display: none \}|fieldset:has\(> p > input\[name\^=back_\]:not\(:checked\)\) > \.choices \{ display: none \}/);
+  assert.match(page.body, /fieldset:has\(&gt; p &gt; input\[name\^=back_\]:not\(:checked\)\) &gt; :is\(\.choices, \.points-at\) \{ display: none \}|fieldset:has\(> p > input\[name\^=back_\]:not\(:checked\)\) > :is\(\.choices, \.points-at\) \{ display: none \}/);
   assert.match(page.body, /<label for="choice-label-course-soup">Choice 1<\/label>/);
   assert.match(page.body, /<label for="choice-label-course-rice">Choice 2<\/label>/);
 });
