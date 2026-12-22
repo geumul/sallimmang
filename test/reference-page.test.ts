@@ -195,3 +195,31 @@ test('two entries with one name are told apart in the list and in a refused type
   assert.match(refused.body, />Ana, Seoul<\/a>/);
   assert.match(refused.body, />Bo<\/a>/);
 });
+
+test('the delete page shows what the entry holds, not only its name, and a stale one says nothing will go', async (t) => {
+  const { store, get, post } = await setUp(t);
+  const fields = [
+    { label: 'Name', kind: 'text' as const, required: true },
+    { label: 'Town', kind: 'text' as const, required: false },
+    { label: 'Regular', kind: 'yes_no' as const, required: false },
+    { label: 'Note', kind: 'long_text' as const, required: false },
+  ];
+  assert.ok(createType(store, { label: 'Person', fields }).ok);
+  const busan = createEntry(store, 'person', { name: 'Ana', town: 'Busan', regular: false, note: 'x'.repeat(100) });
+  assert.ok(busan.ok);
+  assert.ok(createType(store, { label: 'Visit', fields: [{ label: 'Who', kind: 'reference', target: 'person', required: true }] }).ok);
+  const visit = createEntry(store, 'visit', { who: busan.entry.id });
+  assert.ok(visit.ok);
+
+  const url = `/admin/types/person/entries/${busan.entry.id}/delete`;
+  const { body } = await get(url);
+  assert.match(body, /<p>"Ana" will be gone for good\./);
+  assert.match(body, /<dt>Town<\/dt><dd>Busan<\/dd><dt>Regular<\/dt><dd>No<\/dd><dt>Note<\/dt><dd>x{80}…<\/dd><dt>Saved<\/dt><dd>\d+ \w{3} \d{4}, \d\d:\d\d UTC<\/dd><\/dl>/);
+  // A reference is shown by name, never by its id.
+  assert.match((await get(`/admin/types/visit/entries/${visit.entry.id}/delete`)).body, /<dt>Who<\/dt><dd>Ana<\/dd>/);
+
+  const stale = await post(url, { version: '0' });
+  assert.equal(stale.statusCode, 422);
+  assert.match(stale.body, /so nothing was deleted/);
+  assert.doesNotMatch(stale.body, /will be gone for good|<dl>|<button>Delete entry/);
+});
