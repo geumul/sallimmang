@@ -76,7 +76,12 @@ export function readEntryForm(
   const shown = entry ? valuesOf(type, entry) : undefined;
   for (const field of visibleFieldsOf(type)) {
     const name = `f_${field.key}`;
-    if (!sent.has(name)) continue;
+    // No box was on the form: the field was added or brought back since it was opened. If the form is shown
+    // again, its box holds what is stored, so that saving from that page doesn't clear it.
+    if (!sent.has(name)) {
+      if (shown) values.set(field.key, shown.get(field.key) ?? '');
+      continue;
+    }
     const text = sent.get(name) ?? '';
     values.set(field.key, text);
     if (shown && lineEndings(text) === lineEndings(shown.get(field.key) ?? '')) continue;
