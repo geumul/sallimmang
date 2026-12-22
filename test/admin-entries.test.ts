@@ -268,6 +268,9 @@ test('an entry deleted while its form was open keeps the typed text on the page'
   assert.equal(res.statusCode, 422);
   assert.match(res.body, /This entry was deleted while you were editing it, so nothing was saved/);
   assert.match(res.body, /value="Soup, from my form"/);
+  assert.match(res.body, /To keep it, press Add entry: it(&#39;|')s saved as a new entry\./);
+  assert.match(res.body, /<button>Add entry<\/button>/);
+  assert.doesNotMatch(res.body, /Add a new entry/);
 });
 
 test('the delete page that was opened before a save has no delete button, only a way back', async (t) => {

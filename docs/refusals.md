@@ -162,7 +162,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - Minutes is too big to keep exactly. The largest whole number is 9007199254740991, above or below zero. Keep longer ones, like serial numbers, in a text field.
+> - Minutes is too big to keep exactly. The largest whole number, above or below zero, is 9007199254740991. Keep longer ones, like serial numbers, in a text field.
 
 **Saving an entry somebody else saved in the meantime**
 
@@ -188,7 +188,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Saving an entry somebody deleted in the meantime**
 
-> This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. Copy it if you want to keep it, or add it as a new entry.
+> This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it's saved as a new entry.
 
 **Opening an entry that was deleted**
 
@@ -280,7 +280,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - Minutes is too big to keep exactly. The largest whole number is 9007199254740991, above or below zero. Keep longer ones, like serial numbers, in a text field.
+> - Minutes is too big to keep exactly. The largest whole number, above or below zero, is 9007199254740991. Keep longer ones, like serial numbers, in a text field.
 
 **A change without the version**
 
