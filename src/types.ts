@@ -36,12 +36,22 @@ const KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 // "Cook time" becomes cook_time. Returns undefined when that cannot be made, e.g. "살림" or "2 eggs",
 // and the person has to type a key.
 export function keyFromLabel(label: string): string | undefined {
-  const key = label
+  // Accents come off ("Café" is cafe). Any other letter left over ("살림", "Smørbrød") means we'd be guessing
+  // at a key, so we give up and ask for one.
+  const plain = label.normalize('NFKD').replace(/\p{M}/gu, '');
+  if (/(?![a-z])\p{L}/iu.test(plain)) return undefined;
+  const key = plain
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
   return KEY_PATTERN.test(key) ? key : undefined;
+}
+
+// A key box left empty arrives as "" from a form. That is the same as no key given, so the key is made from
+// the label instead of refusing `"" can't be a key`.
+function givenKey(key: string | undefined): string | undefined {
+  return key === undefined || key.trim() === '' ? undefined : key.trim();
 }
 
 function keyProblem(key: string): string | undefined {
@@ -59,7 +69,7 @@ export function createType(
   return store.transaction((): RuleResult => {
     const label = input.label.trim();
     if (label === '') return refuse('A type needs a name. Give it one, like Recipe.');
-    const key = input.key ?? keyFromLabel(label);
+    const key = givenKey(input.key) ?? keyFromLabel(label);
     if (key === undefined) return refuse(needKey(label));
     const problem = keyProblem(key);
     if (problem) return refuse(problem);
@@ -82,19 +92,20 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
     if (label === '') return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`);
 
     let newKey = key;
-    if (change.key !== undefined && change.key !== key) {
+    const wantedKey = givenKey(change.key);
+    if (wantedKey !== undefined && wantedKey !== key) {
       if (current.hasEntries) {
         return refuse(
           `The key of "${current.label}" is "${key}" and is frozen, because the type already has entries. ` +
             'Keys can be changed only until a type gets its first entry. Keep the key and change the label instead.',
         );
       }
-      const problem = keyProblem(change.key);
+      const problem = keyProblem(wantedKey);
       if (problem) return refuse(problem);
-      if (store.getType(change.key)) {
-        return refuse(`There's already a type with the key "${change.key}". Pick another key.`);
+      if (store.getType(wantedKey)) {
+        return refuse(`There's already a type with the key "${wantedKey}". Pick another key.`);
       }
-      newKey = change.key;
+      newKey = wantedKey;
     }
 
     const planned = planFields(current.fields, current.hasEntries, change.fields);
@@ -136,7 +147,7 @@ function planFields(existing: readonly FieldDef[], hasEntries: boolean, changes:
       fromSeen.add(change.from);
     }
 
-    const key = change.key ?? change.from ?? keyFromLabel(label);
+    const key = givenKey(change.key) ?? change.from ?? keyFromLabel(label);
     if (key === undefined) return refuse(needKey(label));
     const problem = keyProblem(key);
     if (problem) return refuse(problem);
@@ -217,7 +228,7 @@ function entriesBlocking(
   const sentences: string[] = [];
   const ids = new Set<string>();
   for (const [fieldKey, found] of failing) {
-    const change = changes.find((c) => (c.key ?? c.from ?? keyFromLabel(c.label)) === fieldKey);
+    const change = changes.find((c) => (givenKey(c.key) ?? c.from ?? keyFromLabel(c.label)) === fieldKey);
     const before = change?.from === undefined ? undefined : existing.find((f) => f.key === change.from);
     const label = change?.label.trim() ?? fieldKey;
     const count = new Set(found.ids).size;
@@ -227,10 +238,14 @@ function entriesBlocking(
     const newlyRequired = change?.required === true && (before === undefined || before.hidden || !before.required);
     if (newlyRequired && found.messages.every((message) => message === `${label} is required. Fill it in.`)) {
       const verb = count === 1 ? 'has' : 'have';
-      sentences.push(
-        `"${label}" can't be required yet: ${entriesPhrase} ${verb} no value for it. ` +
-          'Add it as optional, fill those entries in, then make it required.',
-      );
+      // Only a field that is new or hidden can be added as optional first. An existing optional one is already there.
+      const how =
+        before === undefined
+          ? 'Add it as optional, fill those entries in, then make it required.'
+          : before.hidden
+            ? 'Bring it back as optional, fill those entries in, then make it required.'
+            : 'Fill those entries in, then make it required.';
+      sentences.push(`"${label}" can't be required yet: ${entriesPhrase} ${verb} no value for it. ${how}`);
     } else if (before?.hidden) {
       const verb = count === 1 ? 'holds' : 'hold';
       sentences.push(

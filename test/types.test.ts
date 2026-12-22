@@ -41,6 +41,11 @@ test('keys come from the label, and a label with no usable letters asks for one'
   assert.equal(keyFromLabel('  Cook time! '), 'cook_time');
   assert.equal(keyFromLabel('살림'), undefined);
   assert.equal(keyFromLabel('2 eggs'), undefined);
+  assert.equal(keyFromLabel('Café'), 'cafe');
+  assert.equal(keyFromLabel('Crème brûlée'), 'creme_brulee');
+  assert.equal(keyFromLabel('Smørbrød'), undefined, 'ø has no accent to strip, so no guessing');
+  assert.equal(keyFromLabel('살림 v2'), undefined);
+  assert.equal(keyFromLabel('요리 시간 (min)'), undefined);
 
   const store = fresh();
   const result = refused(createType(store, { label: 'Recipe', fields: [{ label: '살림', kind: 'text', required: false }] }));
@@ -189,7 +194,8 @@ test('making a field required is refused when entries lack it, and names how man
     changeType(store, 'recipe', { label: 'Recipe', fields: [title, { ...steps, required: true }, cook] }),
   );
   assert.match(result.message, /"Steps" can't be required yet: 2 entries have no value for it/);
-  assert.match(result.message, /Add it as optional, fill those entries in, then make it required/);
+  assert.match(result.message, /Steps" can't be required yet: 2 entries have no value for it. Fill those entries in, then make it required\./);
+  assert.ok(!/Add it as optional/.test(result.message), 'an existing field is already there, so nothing to add');
   assert.deepEqual(result.entries.sort(), [a.id, c.id].sort());
   assert.ok(!result.entries.includes(b.id));
   assert.deepEqual(store.getType('recipe'), before, 'a refused change writes nothing');
@@ -278,4 +284,10 @@ test('a field that does not exist is refused, and a change to an unknown type is
   assert.match(missing.message, /There's no field "nope" on this type to change/);
   const unknown = refused(changeType(store, 'soup', { label: 'Soup', fields: [] }));
   assert.match(unknown.message, /There's no type with the key "soup"/);
+});
+
+test('an empty key box is treated as no key, so the key comes from the label', () => {
+  const store = fresh();
+  const made = ok(createType(store, { key: '', label: 'Cook time', fields: [] }));
+  assert.equal(made.key, 'cook_time');
 });
