@@ -277,7 +277,7 @@ export function entryDeletePage(type: TypeRecord, entry: Entry, version: number,
     html`<h1>Delete this entry?</h1>
 ${
   stale
-    ? html`<div role="alert">
+    ? html`<div role="alert" tabindex="-1" autofocus>
 <p>Someone saved this entry after you opened this page, so nothing was deleted.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then decide again there.</p>
 </div>`

@@ -417,6 +417,7 @@ test('a logged-out page holds one box, so it stays close to the size of what was
     const payload = box.repeat(Math.floor(1_000_000 / box.length));
     const res = await app.inject(raw(payload));
     assert.equal(res.statusCode, 401, box);
+    assert.match(res.body, /<div role="alert" tabindex="-1" autofocus>/);
     assert.ok(res.body.length < 1_400_000, `${box}: ${res.body.length}`);
   }
 });
@@ -490,6 +491,7 @@ test('a form the server could not save says so, keeps what was typed, and sends 
   const res = await send('POST', '/admin/types/recipe/entries', { form: typed });
   assert.equal(res.statusCode, 500);
   assert.match(res.body, /Something went wrong on the server, so nothing was saved or changed/);
+  assert.match(res.body, /<div role="alert" tabindex="-1" autofocus>/);
   assert.doesNotMatch(res.body, /disk is full/, 'the reason is for the log');
   const { action, form } = sendAgainForm(res.body);
   assert.equal(action, '/admin/types/recipe/entries');

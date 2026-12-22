@@ -268,7 +268,7 @@ export function purgePage(type: TypeRecord, field: FieldDef, count: number, refu
 </form>
 <p><a href="${back}">Cancel, keep them</a></p>`
       : html`<h1>${title}</h1>
-<div role="alert"><p>${refusal}</p></div>
+<div role="alert" tabindex="-1" autofocus><p>${refusal}</p></div>
 <p><a href="${back}">Back to the type, to look again</a></p>`,
     true,
   );
@@ -440,7 +440,7 @@ export function loggedOutPage(action: string, sent: string): Html {
   return layout(
     'Not saved yet',
     html`<h1>Not saved yet</h1>
-<div role="alert">
+<div role="alert" tabindex="-1" autofocus>
 <p>You were logged out, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
 <p><a href="/admin/login" target="_blank" rel="noopener">Log in (opens in a new tab)</a>, then come back here and press Send again.</p>
 </div>
@@ -463,7 +463,7 @@ export function brokenPage(signedIn: boolean, again?: { action: string; sent: st
   return layout(
     'Something went wrong',
     html`<h1>Something went wrong</h1>
-<div role="alert">
+<div role="alert" tabindex="-1" autofocus>
 ${
   again
     ? html`<p>Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>

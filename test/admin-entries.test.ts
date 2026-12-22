@@ -351,6 +351,7 @@ test('a delete from a page opened before a save is refused, and nothing is delet
   const res = await send('POST', `/admin/types/recipe/entries/${made.id}/delete`, { version: '1' });
   assert.equal(res.statusCode, 422);
   assert.match(res.body, /nothing was deleted/);
+  assert.match(res.body, /<div role="alert" tabindex="-1" autofocus>/);
   assert.ok(store.getEntry('recipe', made.id));
 });
 
