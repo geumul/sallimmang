@@ -66,6 +66,7 @@ input, select, button { font: inherit; }
 input[type=text], input:not([type]), input[type=password], select { min-width: 16rem; }
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
+[tabindex]:focus { outline-offset: 2px; }
 code { overflow-wrap: anywhere; }
 `;
 
@@ -108,7 +109,7 @@ export function loginPage(message?: string): Html {
   return layout(
     'Log in',
     html`<h1>Log in</h1>
-${notice(message === undefined ? undefined : { message })}
+${notice(message === undefined ? undefined : { message }, undefined, [], false)}
 <form method="post" action="/admin/login">
 <p><label for="password">Admin password</label><br><input id="password" name="password" type="password" autocomplete="current-password" required autofocus></p>
 <p><button>Log in</button></p>
@@ -267,7 +268,7 @@ export function purgePage(type: TypeRecord, field: FieldDef, count: number, refu
 </form>
 <p><a href="${back}">Cancel, keep them</a></p>`
       : html`<h1>${title}</h1>
-<div role="alert"><p>${refusal}</p></div>
+<div role="alert" tabindex="-1" autofocus><p>${refusal}</p></div>
 <p><a href="${back}">Back to the type, to look again</a></p>`,
     true,
   );
@@ -417,7 +418,7 @@ ${
 }
 
 function created(token: { name: string; secret: string }): Html {
-  return html`<div role="status">
+  return html`<div role="status" tabindex="-1" autofocus>
 <p>Token "${token.name}" is made. It is shown only this once, so copy it now and keep it where your script can read it.</p>
 <p><code>${token.secret}</code></p>
 </div>`;
@@ -439,7 +440,7 @@ export function loggedOutPage(action: string, sent: string): Html {
   return layout(
     'Not saved yet',
     html`<h1>Not saved yet</h1>
-<div role="alert">
+<div role="alert" tabindex="-1" autofocus>
 <p>You were logged out, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
 <p><a href="/admin/login" target="_blank" rel="noopener">Log in (opens in a new tab)</a>, then come back here and press Send again.</p>
 </div>
@@ -462,7 +463,7 @@ export function brokenPage(signedIn: boolean, again?: { action: string; sent: st
   return layout(
     'Something went wrong',
     html`<h1>Something went wrong</h1>
-<div role="alert">
+<div role="alert" tabindex="-1" autofocus>
 ${
   again
     ? html`<p>Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
@@ -490,7 +491,7 @@ export function notFoundPage(): Html {
 
 export const NOTICE_ENTRIES = 20;
 
-function notice(n: Notice | undefined, typeKey?: string, links: BoxLink[] = []): Html {
+function notice(n: Notice | undefined, typeKey?: string, links: BoxLink[] = [], focus = true): Html {
   if (n === undefined) return html``;
   // A stale form stays stale: reloading a refused POST sends it again. So the way out is a link to the type as it is
   // now, in a new tab: what was typed stays in this one, and the new tab says so for people using a screen reader.
@@ -499,7 +500,7 @@ function notice(n: Notice | undefined, typeKey?: string, links: BoxLink[] = []):
     !n.stale || typeKey === undefined
       ? ''
       : html`<p><a href="/admin/types/${typeKey}" target="_blank" rel="noopener">Open the type as it is now (opens in a new tab)</a>, then make the change again there.</p>`;
-  return html`<div role="alert">
+  return html`<div role="alert"${focus ? html` tabindex="-1" autofocus` : ''}>
 <p${links.length > 0 ? html` id="refusal"` : html``}>${n.message}</p>
 ${links.length === 0 ? '' : html`<p>Go to:</p><ul>${links.map((link) => html`<li><a href="#${link.box}">${link.text}</a></li>`)}</ul>`}
 ${reload}
@@ -523,6 +524,7 @@ ${
 }`;
 }
 
+// The keyboard starts on it: a page that loads with a status in it is not announced, a focused one is read (#36).
 export function status(message: string | Html): Html {
-  return html`<div role="status"><p>${message}</p></div>`;
+  return html`<div role="status" tabindex="-1" autofocus><p>${message}</p></div>`;
 }

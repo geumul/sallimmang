@@ -89,7 +89,7 @@ async function world(t: TestContext) {
 // What the page says about the refusal: the paragraphs and field messages of its alert, or of the whole page
 // when it has none. What is shown of the data (entry names, saved values, typed text) is only marked, in brackets.
 function wordsOn(page: string): string {
-  const part = page.match(/<div role="alert">([\s\S]*?)<\/div>/)?.[1] ?? page.match(/<main>([\s\S]*?)<\/main>/)![1]!;
+  const part = page.match(/<div role="alert"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? page.match(/<main>([\s\S]*?)<\/main>/)![1]!;
   const marked = part
     .replace(/<textarea[\s\S]*?<\/textarea>/g, ' [the typed text, in a box to copy from]')
     .replace(/<dl>[\s\S]*?<\/dl>/g, '<p>[each field and its saved value]</p>')

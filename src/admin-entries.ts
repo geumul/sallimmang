@@ -190,7 +190,7 @@ ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : '
 ${
   fields.length === 0
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
-    : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key)))
+    : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), form.added !== undefined && i === 0))
 }
 <p><button>${entry ? 'Save entry' : 'Add entry'}</button></p>
 </form>
@@ -200,7 +200,7 @@ ${
 }
 
 function addedLine(type: TypeRecord, entry: Entry): Html {
-  return status(html`Added ${entryName(type, entry)}. <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a>`);
+  return html`<div role="status" id="added"><p>Added ${entryName(type, entry)}. <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
 
 // The refusal, above the form. Each field message links to its box; a message about no one field is only text.
@@ -233,26 +233,29 @@ ${(failure.lost ?? []).map(
 
 // One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
 // inside its label and carries the attribute, so a screen reader announces it on the box.
-function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined): Html {
+function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, next: boolean): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
   // A date's format is said in words beside the box, and the box is tied to it, so a screen reader reads it too.
   const formatId = `${id}-format`;
-  const described = [field.kind === 'date' ? formatId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+  // `next`: an entry was just added and this is the first box for the next one. The keyboard starts here, and the
+  // "Added" line is tied to it, because a line that's on the page when it loads is not announced (#36).
+  const start = next ? html` autofocus` : html``;
+  const described = [next ? 'added' : '', field.kind === 'date' ? formatId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
   if (field.kind === 'yes_no') {
     // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
     const choices: [string, string][] = [['', 'No answer yet'], ['true', 'Yes'], ['false', 'No']];
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}>${choices.map(
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}>${choices.map(
       ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>`;
   }
   if (field.kind === 'date') {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">Write it year-month-day, like 2026-12-24.</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}>${
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">Write it year-month-day, like 2026-12-24.</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
       error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
     }</p>`;
   }
@@ -260,8 +263,8 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   // so one is added after the tag to keep a value that starts with one.
   const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}${invalid}>\n${value}</textarea>`
-    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}>`;
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
+    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }</p>`;
@@ -274,7 +277,7 @@ export function entryDeletePage(type: TypeRecord, entry: Entry, version: number,
     html`<h1>Delete this entry?</h1>
 ${
   stale
-    ? html`<div role="alert">
+    ? html`<div role="alert" tabindex="-1" autofocus>
 <p>Someone saved this entry after you opened this page, so nothing was deleted.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then decide again there.</p>
 </div>`
