@@ -165,6 +165,11 @@ test('after updating the lists the keyboard is on the first dropdown with no ans
   assert.equal(await landsOn({ f_title: '', f_cook: '', f_helper: '' }), 'cook');
   assert.equal(await landsOn({ f_title: '', f_cook: ana.id, f_helper: ana.id }), 'cook');
 
+  // A pick that was deleted comes before an earlier box with no answer, or it might never be heard.
+  const ben = add('person', { name: 'Ben' });
+  store.deleteEntry('person', ben.id, 1);
+  assert.equal(await landsOn({ f_title: '', f_cook: '', f_helper: ben.id }), 'helper');
+
   // Both fields removed while the form was open: no dropdown left, so the line takes the keyboard itself.
   assert.ok(changeType(store, 'recipe', { version: 2, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
   const bare = await send('POST', ADD, { f_title: 'Soup', f_cook: '', f_helper: '', lists: 'update' });

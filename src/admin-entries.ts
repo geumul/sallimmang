@@ -250,14 +250,14 @@ export function entryFormPage(form: EntryForm): Html {
   const refused = failure && { ...failure, fields: failure.fields.map((error) => ({ ...error, message: gone.get(error.key) ?? error.message })) };
   const errorOf = new Map([...(refused?.fields ?? []).map((error): [string, string] => [error.key, error.message]), ...gone]);
   // Where the keyboard starts, and the line at the top that's tied to that box, because a line that's on the page
-  // when it loads is not announced (#36). After an add it's the first box. After updating the lists it's the first
-  // dropdown still at no answer, or the first one: picking somebody is what the button was pressed for.
+  // when it loads is not announced (#36). After an add it's the first box. After updating the lists it's a dropdown
+  // whose pick is gone, else the first one still at no answer, else the first one.
   const dropdowns = fields.filter((field) => form.pickers.has(field.key));
   const unpicked = dropdowns.find((field) => {
     const value = form.values.get(field.key)?.trim();
     return !form.pickers.get(field.key)!.options.some((option) => option.id === value);
   });
-  const landing = form.updated ? (unpicked ?? dropdowns[0]) : form.added ? fields[0] : undefined;
+  const landing = form.updated ? (dropdowns.find((field) => gone.has(field.key)) ?? unpicked ?? dropdowns[0]) : form.added ? fields[0] : undefined;
   const line = form.updated ? 'updated' : 'added';
   return layout(
     heading,
@@ -287,8 +287,8 @@ function addedLine(type: TypeRecord, entry: Entry): Html {
   return html`<div role="status" id="added"><p>Added ${entryName(type, entry)}. <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
 
-// Says the button did something. The keyboard goes to a dropdown, which carries the first sentence; a pick that's
-// gone is under its own box already. With no dropdown left on the form, the line takes the keyboard itself.
+// Says the button did something. The keyboard goes to a dropdown, which carries the first sentence only: a pick
+// that's gone is under its own box already, and would be read twice. With no dropdown left on the form, the line takes the keyboard itself.
 function updatedLine(gone: string[], tied: boolean): Html {
   const focus = tied ? '' : html` tabindex="-1" autofocus`;
   return html`<div role="status"${focus}><p id="updated">Lists updated. Nothing is saved yet.</p>${gone.map((sentence) => html`<p>${sentence}</p>`)}</div>`;
