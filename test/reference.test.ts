@@ -168,7 +168,7 @@ test('a script gives a recipe a cook, reads it, and can not delete that person',
 
   const refused = await call('DELETE', `/types/person/entries/${ana.id}?version=1`);
   assert.equal(refused.status, 409);
-  assert.equal(refused.body.error.message, 'Not deleted: 2 entries point at "Ana" through "Cook": Soup, Bread. Change those first, then delete.');
+  assert.equal(refused.body.error.message, 'Not deleted: 2 entries point at "Ana" through "Cook". Change them first, then delete. They are: Soup, Bread.');
   assert.ok(store.getEntry('person', ana.id));
   // A stale delete says stale, whatever points at the entry.
   assert.match((await call('DELETE', `/types/person/entries/${ana.id}?version=9`)).body.error.message, /changed since you read it/);
@@ -215,14 +215,15 @@ test('the delete page names and links what is in the way, and offers to remove t
   const live = await remove();
   assert.equal(live.status, 422);
   assert.match(live.page, /<div role="alert" tabindex="-1" autofocus>/);
-  assert.ok(live.page.includes(`<a href="/admin/types/recipe/entries/${soup.id}">Soup &lt;1&gt;</a>. Change that first`), live.page);
+  assert.ok(live.page.includes(`Change it first, then delete. It is: <a href="/admin/types/recipe/entries/${soup.id}">Soup &lt;1&gt;</a>.</p>`), live.page);
   assert.doesNotMatch(live.page, /<button>Delete entry|will be gone for good/);
 
   assert.ok(change(store, 'recipe', [{ from: 'title', label: 'Title', kind: 'text', required: false }]).ok);
   const removed = await remove();
-  assert.match(removed.page, /1 entry points at &quot;Ana&quot; through &quot;Cook&quot;, a removed field: /);
-  assert.match(removed.page, /Remove the values of &quot;Cook&quot;, then delete\./);
-  assert.ok(removed.page.includes('<a href="/admin/types/recipe/fields/cook/purge">Remove its values</a>'), removed.page);
+  assert.match(removed.page, /1 entry points at &quot;Ana&quot; through &quot;Cook&quot;, a removed field\. Remove the values of &quot;Cook&quot;, then delete\./);
+  // The way out comes before the names.
+  const link = removed.page.indexOf('<a href="/admin/types/recipe/fields/cook/purge">Remove its values</a>');
+  assert.ok(link > 0 && link < removed.page.indexOf(`It is: <a href="/admin/types/recipe/entries/${soup.id}">`), removed.page);
 
   assert.ok(purgeField(store, 'recipe', 'cook', store.getType('recipe')!.version).ok);
   assert.equal((await remove()).status, 303);
