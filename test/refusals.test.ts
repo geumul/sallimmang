@@ -265,7 +265,7 @@ async function collect(t: TestContext): Promise<string> {
     say('No file picked, or an empty one', await load(''));
     say('Not JSON', await load('{ "sallimmang": 1, '));
     say('Some other file', await load('{ "name": "sallimmang" }'));
-    say('Not UTF-8', await load(recipe({ label: 'Caf\uFFFD' })));
+    say('Not UTF-8', await admin('POST', '/admin/load-types', { form: { not_utf8: '1' } }));
     say('From a newer sallimmang', await load('{ "sallimmang": 2, "types": [] }'));
     say('Changed by hand: the number at the top', await load('{ "sallimmang": "1", "types": [] }'));
     say('Changed by hand: no list of types', await load('{ "sallimmang": 1 }'));

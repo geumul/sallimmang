@@ -32,22 +32,23 @@ async function box(t: TestContext) {
   const login = await post('/admin/login', { password: 'pw' });
   const cookie = String(login.headers['set-cookie']).split(';')[0]!;
 
-  async function pick(file: string | Buffer, signedIn = true, cutOff = 0) {
+  const pick = (file: string | Buffer, signedIn = true, cutOff = 0) => upload('/admin/load-types', file, signedIn, cutOff);
+  async function upload(url: string, file: string | Buffer, signedIn = true, cutOff = 0) {
     const form = new FormData();
     form.set('file', new Blob([new Uint8Array(Buffer.from(file))], { type: 'application/json' }), 'recipe.sallimmang.json');
-    const upload = new Response(form);
-    const body = Buffer.from(await upload.arrayBuffer());
+    const sent = new Response(form);
+    const body = Buffer.from(await sent.arrayBuffer());
     return app.inject({
       method: 'POST',
-      url: '/admin/load-types',
-      headers: { ...common, cookie: signedIn ? cookie : '', 'content-type': upload.headers.get('content-type')! },
+      url,
+      headers: { ...common, cookie: signedIn ? cookie : '', 'content-type': sent.headers.get('content-type')! },
       payload: body.subarray(0, body.length - cutOff),
     });
   }
   // Presses Load on a preview page: sends back exactly the hidden boxes it holds.
   const load = (page: string) => post('/admin/load-types/yes', hiddenIn(page), cookie);
   const save = (url: string) => app.inject({ method: 'GET', url, headers: { ...common, cookie } });
-  return { store, pick, load, save, post: (url: string, form: Record<string, string>) => post(url, form, cookie) };
+  return { store, pick, upload, load, save, post: (url: string, form: Record<string, string>) => post(url, form, cookie) };
 }
 
 function unescape(text: string): string {
@@ -240,6 +241,44 @@ test('a removed field with values in many entries names 20 of them and counts th
   assert.match(body, /and 5 more/);
 });
 
+test('a label with a U+FFFD in it is saved to a file that loads', async (t) => {
+  const [staging, prod] = [await box(t), await box(t)];
+  make(staging.store, [{ ...title, label: 'Caf\uFFFD' }]);
+  await prod.load((await prod.pick((await staging.save('/admin/type-file')).body)).body);
+  assert.equal(prod.store.getType('recipe')?.fields[0]?.label, 'Caf\uFFFD');
+});
+
+test('a removed field keyed "constructor" counts only the entries that have one', async (t) => {
+  const { store, pick } = await box(t);
+  make(store, [title]);
+  const file = writeTypeFile(store.listTypes());
+  const constructor: FieldChange = { label: 'Constructor', key: 'constructor', kind: 'text', required: false };
+  change(store, [from('title', title), constructor]);
+  add(store, { title: 'Monza' });
+  assert.match((await pick(file)).body, /&quot;Constructor&quot; is removed\. No entry has anything in it\./);
+  add(store, { title: 'Spa', constructor: 'Ferrari' });
+  assert.match((await pick(file)).body, /&quot;Constructor&quot; is removed\. 1 entry has something in it\./);
+});
+
+test('pressing Load twice does not say nothing was loaded', async (t) => {
+  const { store, pick, load } = await box(t);
+  make(store);
+  const preview = await pick(writeTypeFile(store.listTypes()).replace('"Cook time"', '"Minutes"'));
+  assert.equal((await load(preview.body)).statusCode, 303);
+  const second = await load(preview.body);
+  assert.equal(second.statusCode, 200);
+  assert.match(second.body, /Nothing to load/);
+  assert.doesNotMatch(second.body, /nothing was loaded/);
+  assert.equal(store.getType('recipe')?.version, 2);
+});
+
+test('only the page for loading types takes an upload', async (t) => {
+  const { store, upload } = await box(t);
+  make(store, [{ ...title, required: false }]);
+  assert.equal((await upload('/admin/types/recipe/entries', '{}')).statusCode, 415);
+  assert.equal(store.countEntries('recipe'), 0);
+});
+
 test('an upload that is cut off or not an upload at all asks for a file', async (t) => {
   const { store, pick, post } = await box(t);
   make(store);
@@ -249,7 +288,39 @@ test('an upload that is cut off or not an upload at all asks for a file', async 
   }
 });
 
-// Other people keep these files. If this fails, old files stop loading or new ones look different: raise FILE_VERSION.
+// A file somebody saved with version 1. NEVER EDIT THIS TEXT. If it stops loading, fix the reader, not the file: people
+// have these in git and in chats, and rule 10 in CLAUDE.md says they load in every later version. A new version gets a
+// text of its own next to this one.
+const SAVED_BY_VERSION_1 = `{
+  "sallimmang": 1,
+  "types": [
+    {
+      "key": "recipe",
+      "label": "Recipe",
+      "fields": [
+        { "key": "title", "label": "Title", "kind": "text", "required": true },
+        { "key": "steps", "label": "Steps", "kind": "long_text", "required": false },
+        { "key": "servings", "label": "Servings", "kind": "number" },
+        { "key": "cook_time", "label": "Cook time", "kind": "number", "required": false, "removed": true }
+      ]
+    }
+  ]
+}
+`;
+
+test('a file saved by version 1 loads', async (t) => {
+  const { store, pick, load } = await box(t);
+  assert.equal((await load((await pick(SAVED_BY_VERSION_1)).body)).statusCode, 303);
+  assert.equal(store.getType('recipe')?.label, 'Recipe');
+  assert.deepEqual(store.getType('recipe')?.fields, [
+    { key: 'title', label: 'Title', kind: 'text', required: true, hidden: false },
+    { key: 'steps', label: 'Steps', kind: 'long_text', required: false, hidden: false },
+    { key: 'servings', label: 'Servings', kind: 'number', required: false, hidden: false },
+    { key: 'cook_time', label: 'Cook time', kind: 'number', required: false, hidden: true },
+  ]);
+});
+
+// What is written today. If this fails, new files look different: see FILE_VERSION for what that takes.
 test('the file looks like this', () => {
   const fields: FieldDef[] = [
     { key: 'title', label: 'Title', kind: 'text', required: true, hidden: false },

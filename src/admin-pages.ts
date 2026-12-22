@@ -488,7 +488,7 @@ function entriesLinked(n: Notice, typeKey: string | undefined, intro: string, ne
 ${
   more === 0
     ? ''
-    : html`<p>and ${more} more. <a href="/admin/types/${typeKey ?? ''}/entries"${target}>See all the entries of this type</a>.</p>`
+    : html`<p>and ${more} more. <a href="/admin/types/${typeKey ?? ''}/entries"${target}>See all the entries of this type</a>${newTab ? ' (opens in a new tab)' : ''}.</p>`
 }`;
 }
 

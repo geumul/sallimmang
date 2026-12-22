@@ -5,11 +5,14 @@
 // hides it and keeps its values. All of the file is loaded or none of it.
 //
 // People have these files in git and in chats, so an old one has to stay readable. What a file may hold is only
-// changed together with FILE_VERSION.
+// changed together with FILE_VERSION, below.
 
 import type { FieldDef, Store, TypeRecord } from './store.ts';
 import { changeType, createType, kindName, type RuleResult } from './types.ts';
 
+// Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
+// is wrong instead of "update this one". Once there is a 2, `writeTypeFile` puts the lowest version that covers what is
+// in the file, so a plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads them all.
 export const FILE_VERSION = 1;
 
 export type FileField = { key: string; label: string; kind: string; required: boolean; removed: boolean };
@@ -62,9 +65,10 @@ class NotReadable extends Error {}
 
 // Strict on purpose. People edit these by hand, and a misspelled "required" that was skipped would load as a field that
 // can be left empty.
+//
+// Whether the bytes are UTF-8 is for whoever has the bytes to check, before this (see notUtf8). The text can't tell: a
+// label may really have a U+FFFD in it.
 export function readTypeFile(text: string): TypeFile {
-  // What a letter turns into when the file isn't UTF-8. Loaded like that, the letter would be gone.
-  if (text.includes('\uFFFD')) return unreadable("Some letters in it can't be read. Save it as UTF-8 and load it again.");
   let file: unknown;
   try {
     file = JSON.parse(text.replace(/^﻿/, ''));
@@ -89,6 +93,11 @@ export function readTypeFile(text: string): TypeFile {
     if (error instanceof NotReadable) return unreadable(error.message);
     throw error;
   }
+}
+
+// The answer for a file in another encoding. Loaded anyway, its letters would be gone.
+export function notUtf8(): { ok: false; message: string } {
+  return unreadable("Some letters in it can't be read. Save it as UTF-8 and load it again.");
 }
 
 function unreadable(why: string): { ok: false; message: string } {
@@ -266,7 +275,8 @@ function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoa
   if (gone.length > 0) {
     for (const entry of store.allEntries(after.key)) {
       for (const { key } of gone) {
-        if ((entry.data[key] ?? null) !== null) filled.get(key)!.push(entry.id);
+        // hasOwn, because every object has a "constructor", and that's a fine key for a field.
+        if (Object.hasOwn(entry.data, key) && entry.data[key] !== null) filled.get(key)!.push(entry.id);
       }
     }
   }
