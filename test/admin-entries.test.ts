@@ -43,6 +43,12 @@ async function setUp(t: TestContext, typeFields: FieldDef[] = fields) {
     return app.inject({ method, url, headers, payload });
   }
 
+  // A blank entry form, as a browser gets to it: the bare address sends it on to one with an id.
+  async function open(url: string) {
+    const res = await send('GET', url);
+    return res.statusCode === 303 ? send('GET', String(res.headers.location)) : res;
+  }
+
   const login = await app.inject({
     method: 'POST',
     url: '/admin/login',
@@ -53,7 +59,7 @@ async function setUp(t: TestContext, typeFields: FieldDef[] = fields) {
   cookie = ((Array.isArray(set) ? set[0] : set) ?? '').split(';')[0] ?? '';
   assert.match(cookie, /^sallimmang_admin=/);
 
-  return { store, send };
+  return { store, send, open };
 }
 
 test('the list shows the newest saved first, twenty at a time, with a link to the older ones', async (t) => {
@@ -90,8 +96,8 @@ test('a list cursor that is not a number shows the newest page, not an error', a
 });
 
 test('a new entry form has a box for each visible field and none for a removed one', async (t) => {
-  const { send } = await setUp(t, [...fields, { key: 'old', label: 'Old', kind: 'text', required: false, hidden: true }]);
-  const res = await send('GET', '/admin/types/recipe/entries/new');
+  const { open } = await setUp(t, [...fields, { key: 'old', label: 'Old', kind: 'text', required: false, hidden: true }]);
+  const res = await open('/admin/types/recipe/entries/new');
   assert.equal(res.statusCode, 200);
   assert.match(res.body, /name="f_title"/);
   assert.match(res.body, /name="f_steps"/);
@@ -104,7 +110,7 @@ test('adding an entry saves it and gives a blank form for the next one, naming w
   const res = await send('POST', '/admin/types/recipe/entries', { f_title: 'Soup', f_steps: '1. Boil', f_cook_time: ' 12 ' });
   assert.equal(res.statusCode, 303);
   const entry = store.listEntries('recipe').entries[0]!;
-  assert.equal(res.headers.location, `/admin/types/recipe/entries/new?added=${entry.id}`);
+  assert.equal(addedAt(res), entry.id);
   assert.deepEqual(entry.data, { title: 'Soup', steps: '1. Boil', cook_time: 12 });
   assert.equal(store.getType('recipe')?.hasEntries, true);
   const next = await send('GET', String(res.headers.location));
@@ -118,8 +124,8 @@ test('adding an entry saves it and gives a blank form for the next one, naming w
 });
 
 test('the line naming an added entry is left out when there is no such entry', async (t) => {
-  const { send } = await setUp(t);
-  const res = await send('GET', '/admin/types/recipe/entries/new?added=nothing');
+  const { open } = await setUp(t);
+  const res = await open('/admin/types/recipe/entries/new?added=nothing');
   assert.equal(res.statusCode, 200);
   assert.doesNotMatch(res.body, /Added /);
 });
@@ -418,8 +424,8 @@ test('the whole entry line is the link, so the date is in its name too', async (
 
 test('a yes or no is a dropdown that saves true, false, or nothing, and an entry is never named after it', async (t) => {
   const yesNo: FieldDef = { key: 'vegetarian', label: 'Vegetarian', kind: 'yes_no', required: false, hidden: false };
-  const { store, send } = await setUp(t, [yesNo, ...fields]);
-  const blank = await send('GET', '/admin/types/recipe/entries/new');
+  const { store, send, open } = await setUp(t, [yesNo, ...fields]);
+  const blank = await open('/admin/types/recipe/entries/new');
   assert.match(blank.body, /<select id="field-0" name="f_vegetarian">/);
   assert.match(blank.body, /<option value="true">Yes<\/option>/);
 
@@ -463,8 +469,8 @@ test('a choice is a dropdown of its labels that saves the key, and the list and 
       { key: 'old', label: 'Old', hidden: true },
     ],
   };
-  const { store, send } = await setUp(t, [course, ...fields]);
-  const blank = await send('GET', '/admin/types/recipe/entries/new');
+  const { store, send, open } = await setUp(t, [course, ...fields]);
+  const blank = await open('/admin/types/recipe/entries/new');
   assert.match(blank.body, /<select id="field-0" name="f_course">/);
   assert.match(blank.body, /<option value="soup">Soup<\/option>/);
   assert.doesNotMatch(blank.body, /value="old"/);
@@ -510,8 +516,8 @@ test('an entry with only a choice filled is named by the choice label, and an em
 
 test('a date is a plain text box with the format beside it; a wrong day is refused with what was typed still in the box', async (t) => {
   const day: FieldDef = { key: 'day', label: 'Day', kind: 'date', required: false, hidden: false };
-  const { store, send } = await setUp(t, [day, ...fields]);
-  const blank = await send('GET', '/admin/types/recipe/entries/new');
+  const { store, send, open } = await setUp(t, [day, ...fields]);
+  const blank = await open('/admin/types/recipe/entries/new');
   assert.doesNotMatch(blank.body, /type="date"/);
   assert.match(blank.body, /<span id="field-0-format">Write it year-month-day, like 2026-12-24\.<\/span>/);
   assert.match(blank.body, /<input id="field-0" name="f_day" type="text" value="" aria-describedby="field-0-format">/);
@@ -529,13 +535,13 @@ test('a date is a plain text box with the format beside it; a wrong day is refus
 
 test('after adding an entry the keyboard starts in the first box, whatever its kind, and the box is tied to the "Added" line', async (t) => {
   for (const kind of ['text', 'long_text', 'number', 'yes_no', 'date'] as const) {
-    const { store, send } = await setUp(t, [
+    const { store, send, open } = await setUp(t, [
       { key: 'first', label: 'First', kind, required: false, hidden: false },
       { key: 'second', label: 'Second', kind: 'text', required: false, hidden: false },
     ]);
     await send('POST', '/admin/types/recipe/entries', { f_second: 'Soup' });
     const { id } = store.listEntries('recipe').entries[0]!;
-    const next = (await send('GET', `/admin/types/recipe/entries/new?added=${id}`)).body;
+    const next = (await open(`/admin/types/recipe/entries/new?added=${id}`)).body;
     assert.match(next, /<div role="status" id="added"><p>Added Soup\./, kind);
     const tied = kind === 'date' ? 'added field-0-format' : 'added';
     assert.match(next, new RegExp(`<(input|select|textarea) id="field-0"[^>]* aria-describedby="${tied}" autofocus>`), kind);
@@ -543,7 +549,7 @@ test('after adding an entry the keyboard starts in the first box, whatever its k
     // An iPhone's number pads have no minus and no hyphen (#59), so every box gets the full keyboard.
     assert.doesNotMatch(next, /inputmode/, kind);
     // The form as it's first opened has no line to tie to, and starts where a page starts.
-    const blank = (await send('GET', '/admin/types/recipe/entries/new')).body;
+    const blank = (await open('/admin/types/recipe/entries/new')).body;
     assert.doesNotMatch(blank, / autofocus|describedby="added/, kind);
   }
 });
@@ -563,6 +569,17 @@ test('a field brought back while the form was open shows what is stored on the r
   assert.equal(store.getEntry('recipe', entry.id)!.data['steps'], 'Chop and boil.');
 });
 
+const NEW = '/admin/types/recipe/entries/new';
+const ADD = '/admin/types/recipe/entries';
+
+// The entry an add says it saved, from where it sends the browser: the next blank form, with an id of its own.
+function addedAt(res: { headers: Record<string, unknown> }): string {
+  const found = String(res.headers['location']).match(new RegExp(`^${NEW}\\?added=([0-9a-f-]{36})&id=([0-9a-f-]{36})$`));
+  assert.ok(found, `on to a blank form, not ${res.headers['location']}`);
+  assert.notEqual(found[2], found[1]);
+  return found[1]!;
+}
+
 // The id the blank form carries for the entry it will add.
 function formId(body: string): string {
   const found = body.match(/<input type="hidden" name="id" value="([^"]*)">/);
@@ -570,44 +587,41 @@ function formId(body: string): string {
   return found[1]!;
 }
 
-const NEW = '/admin/types/recipe/entries/new';
-const ADD = '/admin/types/recipe/entries';
-
 test('Add pressed twice on one form saves one entry, and both presses get the same answer', async (t) => {
-  const { store, send } = await setUp(t);
-  const id = formId((await send('GET', NEW)).body);
-  assert.notEqual(formId((await send('GET', NEW)).body), id, 'each form as it is opened has its own');
+  const { store, send, open } = await setUp(t);
+  const id = formId((await open(NEW)).body);
+  assert.notEqual(formId((await open(NEW)).body), id, 'each form as it is opened has its own');
   const typed = { id, f_title: 'Dal', f_steps: 'Soak.\r\nBoil.', f_cook_time: '-0' };
   const first = await send('POST', ADD, typed);
   const second = await send('POST', ADD, typed);
   assert.equal(first.statusCode, 303);
   assert.equal(second.statusCode, 303);
-  assert.equal(first.headers.location, `${NEW}?added=${id}`);
-  assert.equal(second.headers.location, first.headers.location);
+  assert.equal(addedAt(first), id);
+  assert.equal(addedAt(second), id);
   assert.equal(store.countEntries('recipe'), 1);
   assert.equal(store.getEntry('recipe', id)?.version, 1);
 });
 
 test('something else typed over a form that was already added is saved as well', async (t) => {
-  const { store, send } = await setUp(t);
-  const id = formId((await send('GET', NEW)).body);
+  const { store, send, open } = await setUp(t);
+  const id = formId((await open(NEW)).body);
   await send('POST', ADD, { id, f_title: 'Dal' });
   // Back brings the form up again with its old id.
   const res = await send('POST', ADD, { id, f_title: 'Kimchi stew' });
   assert.equal(res.statusCode, 303);
-  assert.notEqual(res.headers.location, `${NEW}?added=${id}`);
+  assert.notEqual(addedAt(res), id);
   assert.deepEqual([...store.allEntries('recipe')].map((e) => e.data.title).sort(), ['Dal', 'Kimchi stew']);
   assert.equal(store.getEntry('recipe', id)?.data.title, 'Dal');
 });
 
 test('a form that is refused comes back with the same id, and only a new entry has one', async (t) => {
-  const { store, send } = await setUp(t);
-  const id = formId((await send('GET', NEW)).body);
+  const { store, send, open } = await setUp(t);
+  const id = formId((await open(NEW)).body);
   const refused = await send('POST', ADD, { id, f_title: '', f_steps: 'Boil.' });
   assert.equal(refused.statusCode, 422);
   assert.equal(formId(refused.body), id);
   const done = await send('POST', ADD, { id, f_title: 'Dal', f_steps: 'Boil.' });
-  assert.equal(done.headers.location, `${NEW}?added=${id}`);
+  assert.equal(addedAt(done), id);
   assert.doesNotMatch((await send('GET', `${ADD}/${id}`)).body, /name="id"/);
   assert.equal(store.countEntries('recipe'), 1);
 });
@@ -619,8 +633,37 @@ test('an id we could not have made, or one in use by another type, gets a fresh 
   for (const id of ['1', '', note.id]) {
     const res = await send('POST', ADD, { id, f_title: 'Dal' });
     assert.equal(res.statusCode, 303, `id "${id}"`);
-    assert.notEqual(res.headers.location, `${NEW}?added=${id}`);
+    assert.notEqual(addedAt(res), id);
   }
   assert.equal(store.countEntries('recipe'), 3);
   assert.equal(store.countEntries('note'), 1);
+});
+
+test('a blank form keeps its id in its address, so fetching it again after Back saves the same entry once', async (t) => {
+  const { store, send } = await setUp(t);
+  const bare = await send('GET', NEW);
+  assert.equal(bare.statusCode, 303);
+  const address = String(bare.headers.location);
+  const id = formId((await send('GET', address)).body);
+  assert.equal(address, `${NEW}?id=${id}`);
+  const typed = { id, f_title: 'Dal' };
+  await send('POST', ADD, typed);
+  // Back: the address is fetched again, and the browser types the old words into what comes.
+  const again = await send('GET', address);
+  assert.equal(again.statusCode, 200);
+  assert.equal(formId(again.body), id);
+  assert.equal(addedAt(await send('POST', ADD, { ...typed, id: formId(again.body) })), id);
+  assert.equal(store.countEntries('recipe'), 1);
+});
+
+test('an address with no id we could have made goes to a blank form with a fresh one, still naming what was added', async (t) => {
+  const { store, send } = await setUp(t);
+  const entry = store.createEntry('recipe', { title: 'Soup' });
+  for (const query of ['?id=1', '?id=', `?id=${entry.id}&id=${entry.id}`, '?id=%22%3E%3Cscript%3E']) {
+    const res = await send('GET', `${NEW}${query}`);
+    assert.equal(res.statusCode, 303, query);
+    assert.match(String(res.headers.location), new RegExp(`^${NEW}\\?id=[0-9a-f-]{36}$`), query);
+  }
+  const res = await send('GET', `${NEW}?added=${entry.id}`);
+  assert.match(String(res.headers.location), new RegExp(`^${NEW}\\?added=${entry.id}&id=[0-9a-f-]{36}$`));
 });

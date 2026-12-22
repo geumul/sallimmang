@@ -33,7 +33,7 @@ import {
   entryFormPage,
   entryGonePage,
   entryListPage,
-  idSent,
+  ourId,
   pickersOf,
   readEntryForm,
   valuesOf,
@@ -360,12 +360,24 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  app.get<{ Params: { key: string }; Querystring: { added?: string } }>('/types/:key/entries/new', async (request, reply) => {
-    const type = store.getType(request.params.key);
-    if (!type) return sendHtml(reply, 404, notFoundPage());
-    const added = request.query.added ? store.getEntry(type.key, String(request.query.added)) : undefined;
-    return sendForm(reply, 200, { type, values: blankValues(type), version: 0, added, count: store.countEntries(type.key) });
-  });
+  // A blank form's address carries the id its entry will get. After Back a browser can fetch the form again and put the
+  // old typing into it, and the same address makes it the same form, so pressing Add saves nothing twice (#70).
+  const blankForm = (typeKey: string, added?: string) =>
+    `/admin/types/${typeKey}/entries/new?${new URLSearchParams({ ...(added !== undefined && { added }), id: randomUUID() })}`;
+
+  app.get<{ Params: { key: string }; Querystring: { added?: string; id?: string } }>(
+    '/types/:key/entries/new',
+    async (request, reply) => {
+      const type = store.getType(request.params.key);
+      if (!type) return sendHtml(reply, 404, notFoundPage());
+      const text = request.query.added === undefined ? undefined : String(request.query.added);
+      const newId = ourId(request.query.id);
+      if (newId === undefined) return reply.redirect(blankForm(type.key, text), 303);
+      const added = text ? store.getEntry(type.key, text) : undefined;
+      const count = store.countEntries(type.key);
+      return sendForm(reply, 200, { type, values: blankValues(type), version: 0, newId, added, count });
+    },
+  );
 
   app.post<{ Params: { key: string } }>('/types/:key/entries', async (request, reply) => {
     const type = store.getType(request.params.key);
@@ -373,13 +385,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const sent = formOf(request);
     const { values, data, lost } = readEntryForm(type, sent);
     // The form keeps its id however often it comes back.
-    const newId = idSent(sent);
+    const newId = ourId(sent.get('id'));
     const form = { type, values, version: 0, newId };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
     if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
     const result = createEntry(store, type.key, data, newId);
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
-    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/new?added=${result.entry.id}`, 303);
+    if (result.ok) return reply.redirect(blankForm(type.key, result.entry.id), 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
     const failure = { message: result.message, fields: result.fields };
     return sendForm(reply, 422, { ...form, failure });

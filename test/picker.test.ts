@@ -37,6 +37,10 @@ async function kitchen(t: TestContext) {
     if (form) headers['content-type'] = 'application/x-www-form-urlencoded';
     return app.inject({ method, url, headers, payload: form && new URLSearchParams(form).toString() });
   }
+  // A blank entry form, as a browser gets to it: the bare address sends it on to one with an id.
+  async function blank(url: string) {
+    return send('GET', String((await send('GET', url)).headers.location));
+  }
   const login = await send('POST', '/admin/login', { password: 'correct horse' });
   cookie = String(login.headers['set-cookie']).split(';')[0]!;
 
@@ -45,7 +49,7 @@ async function kitchen(t: TestContext) {
     assert.ok(saved.ok, saved.ok ? '' : JSON.stringify(saved));
     return saved.entry;
   }
-  return { store, send, add };
+  return { store, send, blank, add };
 }
 
 // The dropdown for Cook, as [value, words, selected].
@@ -62,11 +66,11 @@ const ADD = '/admin/types/recipe/entries';
 const GONE = 'The one you picked for &quot;Cook&quot; isn&#39;t in &quot;People&quot; any more. Pick another.';
 
 test('the box offers no answer and then every person by name, and saves the one picked', async (t) => {
-  const { store, send, add } = await kitchen(t);
+  const { store, send, add, blank } = await kitchen(t);
   add('person', { name: 'Minji' });
   const ana = add('person', { name: 'ana' });
   add('person', { name: '하늘' });
-  const form = await send('GET', NEW);
+  const form = await blank(NEW);
   assert.deepEqual(words(form.body), ['No answer yet', 'ana', 'Minji', '하늘']);
   const saved = await send('POST', ADD, { f_title: 'Soup', f_cook: ana.id });
   assert.equal(saved.statusCode, 303);
@@ -116,8 +120,8 @@ test('only people with the same name get more: the next filled field, or else wh
 });
 
 test('an empty list says so, and the box links to where one is added, in a new tab', async (t) => {
-  const { send, add } = await kitchen(t);
-  const empty = await send('GET', NEW);
+  const { send, add, blank } = await kitchen(t);
+  const empty = await blank(NEW);
   assert.deepEqual(words(empty.body), ['No answer yet']);
   assert.match(empty.body, /<select [^>]*aria-describedby="field-1-empty"/);
   assert.match(empty.body, /<span id="field-1-empty">Nothing in "People" yet\.<\/span>/);
@@ -126,14 +130,14 @@ test('an empty list says so, and the box links to where one is added, in a new t
     /<a href="\/admin\/types\/person\/entries\/new" target="_blank" rel="noopener">Add to People \(opens in a new tab\)<\/a>/,
   );
   add('person', { name: 'Ana' });
-  const filled = await send('GET', NEW);
+  const filled = await blank(NEW);
   assert.doesNotMatch(filled.body, /Nothing in/);
   assert.match(filled.body, /Add to People/);
 });
 
 test('updating the lists keeps what was typed, shows who was added since, and saves nothing', async (t) => {
-  const { store, send, add } = await kitchen(t);
-  const before = await send('GET', NEW);
+  const { store, send, add, blank } = await kitchen(t);
+  const before = await blank(NEW);
   // After the main button, so Enter still adds.
   assert.match(before.body, /<button class="main">Add entry<\/button> <button name="lists" value="update">Update the lists<\/button>/);
   add('person', { name: 'Ana' });
@@ -149,7 +153,7 @@ test('updating the lists keeps what was typed, shows who was added since, and sa
   assert.deepEqual(words(res.body), ['No answer yet', 'Ana']);
   assert.equal(store.countEntries('recipe'), 0);
   // A type with no reference has no lists to update.
-  assert.doesNotMatch((await send('GET', '/admin/types/person/entries/new')).body, /Update the lists/);
+  assert.doesNotMatch((await blank('/admin/types/person/entries/new')).body, /Update the lists/);
 });
 
 test('after updating the lists the keyboard is on the first dropdown with no answer, or else the first one', async (t) => {
