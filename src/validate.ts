@@ -1,0 +1,95 @@
+// The one validator. Every write goes through here, form or API, and the type rules run their
+// "would every entry still pass" check through it too. No database: it takes values and returns values.
+
+import type { Data, FieldDef } from './store.ts';
+
+export const FIELD_KINDS = ['text', 'long_text', 'number'] as const;
+
+export type FieldKind = (typeof FIELD_KINDS)[number];
+
+export type FieldError = { key: string; message: string };
+
+export type Validation =
+  // `data` is the whole entry to store: what was there, with what was sent on top.
+  | { ok: true; data: Data }
+  // `fields` is empty when the problem isn't about one field.
+  | { ok: false; message: string; fields: FieldError[] };
+
+// `sent` holds only the fields being changed; the rest keep their stored value, hidden ones included,
+// and `null` clears one. `stored` is empty for a new entry.
+//
+// Every visible field of the result is checked, not only the sent ones. So to ask whether a saved entry
+// would pass a changed field list: validateEntry(wouldBeFields, {}, entry.data).
+//
+// Nothing is converted. A form turns its text into numbers before calling this.
+export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored: Data = {}): Validation {
+  if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) {
+    return { ok: false, message: 'Not saved: send the fields as an object, like { "title": "Soup" }.', fields: [] };
+  }
+
+  const visible = fields.filter((field) => !field.hidden);
+  // Maps, so a field keyed "constructor" or "__proto__" is an ordinary field.
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+  const data = new Map(Object.entries(stored));
+  const refused: FieldError[] = [];
+
+  for (const [key, value] of Object.entries(sent)) {
+    if (value === undefined) continue;
+    const field = byKey.get(key);
+    if (!field) {
+      refused.push({ key, message: unknownField(key, visible) });
+    } else if (field.hidden) {
+      refused.push({ key, message: `"${key}" was removed from this type. Stop sending it, or bring the field back first.` });
+    } else {
+      data.set(key, isBlank(value) ? null : value);
+    }
+  }
+
+  const invalid: FieldError[] = [];
+  for (const field of visible) {
+    const message = problemWith(field, data.get(field.key) ?? null);
+    if (message) invalid.push({ key: field.key, message });
+  }
+
+  const errors = [...invalid, ...refused];
+  if (errors.length > 0) {
+    const count = errors.length === 1 ? '1 field needs' : `${errors.length} fields need`;
+    return { ok: false, message: `Not saved: ${count} fixing.`, fields: errors };
+  }
+  return { ok: true, data: Object.fromEntries(data) };
+}
+
+// One kind of empty: blank text is stored as null.
+function isBlank(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() === '';
+}
+
+function problemWith(field: FieldDef, value: unknown): string | undefined {
+  if (value === null || isBlank(value)) {
+    return field.required ? `${field.label} is required. Fill it in.` : undefined;
+  }
+  switch (field.kind) {
+    case 'text':
+    case 'long_text':
+      return typeof value === 'string' ? undefined : `${field.label} has to be text. A script has to send it in quotes.`;
+    case 'number':
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return `${field.label} has to be a number, like 12 or 2.5.`;
+      }
+      // JSON has already rounded a whole number this big, so storing it would store the wrong one.
+      if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+        return (
+          `${field.label} is too big to keep exactly. Numbers can have about 15 digits. ` +
+          'Keep longer ones, like serial numbers, in a text field.'
+        );
+      }
+      return undefined;
+    default:
+      throw new Error(`field "${field.key}" has a kind this version doesn't know: "${field.kind}"`);
+  }
+}
+
+function unknownField(key: string, visible: readonly FieldDef[]): string {
+  const known = visible.length > 0 ? `The fields are: ${visible.map((f) => f.key).join(', ')}.` : 'This type has no fields.';
+  return `There is no field "${key}". Check the spelling. ${known}`;
+}
