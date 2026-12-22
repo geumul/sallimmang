@@ -1,7 +1,7 @@
 // The admin's pages. Every one is server-rendered through the html helper, so nothing typed by a person
 // reaches the page unescaped. Works without JavaScript; nothing here needs it.
 
-import { Html, html } from './html.ts';
+import { html, type Html } from './html.ts';
 import type { Token, TypeRecord } from './store.ts';
 import { FIELD_KINDS } from './validate.ts';
 
@@ -36,7 +36,7 @@ export type Notice = {
 };
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
-const CSS = new Html(`
+const CSS = html`
 body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 46rem; margin: 0 auto; padding: 1rem; }
 fieldset { margin: 1rem 0; }
 input, select, button { font: inherit; }
@@ -44,7 +44,7 @@ input[type=text], input:not([type]), input[type=password], select { min-width: 1
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 code { overflow-wrap: anywhere; }
-`);
+`;
 
 const KIND_NAMES: Record<string, string> = { text: 'Text', long_text: 'Long text', number: 'Number' };
 
@@ -114,13 +114,23 @@ export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false):
   const title = current ? current.label : 'New type';
   const action = current ? `/admin/types/${current.key}` : '/admin/types';
   const frozen = current?.hasEntries === true;
-  const existing = draft.rows.filter((row) => row.from !== undefined);
+  // A frozen type shows its stored key and kind, not whatever was typed into a form that was opened earlier.
+  const existing = draft.rows
+    .filter((row) => row.from !== undefined)
+    .map((row) => {
+      const stored = frozen ? current?.fields.find((field) => field.key === row.from) : undefined;
+      return stored ? { ...row, key: stored.key, kind: stored.kind } : row;
+    });
   const added = draft.rows.filter((row) => row.from === undefined);
-  // Two blank new fields after whatever was typed in, so there is always room for one more.
-  const blanks: FieldRow[] = [
-    { key: '', label: '', kind: 'text', required: false, hidden: false, checked: true },
-    { key: '', label: '', kind: 'text', required: false, hidden: false, checked: true },
-  ];
+  // Five blank new fields after whatever was typed in. A new type has four fields in it, so this is enough to make one in one go.
+  const blanks: FieldRow[] = Array.from({ length: 5 }, () => ({
+    key: '',
+    label: '',
+    kind: 'text',
+    required: false,
+    hidden: false,
+    checked: true,
+  }));
   return layout(
     title,
     html`<h1>${title}</h1>
@@ -156,7 +166,7 @@ function fieldRow(row: FieldRow, frozen: boolean): Html {
   const from = row.from ?? '';
   const name = (part: string) => `${part}_${from}`;
   const legend = row.label.trim() === '' ? row.key : row.label;
-  const check = row.checked ? new Html('checked') : '';
+  const check = row.checked ? html`checked` : '';
   return html`<fieldset>
 <legend>${legend}</legend>
 ${
@@ -192,12 +202,12 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
       : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}">${FIELD_KINDS.map(
-          (kind) => html`<option value="${kind}"${kind === row.kind ? new Html(' selected') : ''}>${KIND_NAMES[kind]}</option>`,
+          (kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`,
         )}</select></p>`;
   return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"></p>
 ${keyBox}
 ${kindBox}
-<p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? new Html('checked') : ''}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
+<p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}> <label for="${name('required')}">Required: every entry needs a value here</label></p>`;
 }
 
 export function tokensPage(

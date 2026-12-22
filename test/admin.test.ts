@@ -17,10 +17,10 @@ const fields: FieldDef[] = [
   { key: 'cook_time', label: 'Cook time', kind: 'number', required: false, hidden: false },
 ];
 
-async function setUp(t: TestContext, { withRecipe = true } = {}) {
+async function setUp(t: TestContext, { withRecipe = true, wrongGuessDelayMs = 0 } = {}) {
   const store: Store = openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-admin-')), 'data.sqlite'));
   if (withRecipe) store.createType({ key: 'recipe', label: 'Recipe', fields });
-  const app = buildApp({ store, password: PASSWORD, wrongGuessDelayMs: 0 });
+  const app = buildApp({ store, password: PASSWORD, wrongGuessDelayMs });
   await app.ready();
   t.after(async () => {
     await app.close();
@@ -287,4 +287,56 @@ test('logging out ends the session', async (t) => {
   const again = await send('GET', '/admin');
   assert.equal(again.statusCode, 303);
   assert.equal(again.headers.location, '/admin/login');
+});
+
+test('after a wrong password, the right one is refused until the wait is over', async (t) => {
+  const { send } = await setUp(t, { wrongGuessDelayMs: 60_000 });
+  const wrong = await send('POST', '/admin/login', { form: { password: 'nope' }, cookie: false });
+  assert.equal(wrong.statusCode, 401);
+  const right = await send('POST', '/admin/login', { form: { password: PASSWORD }, cookie: false });
+  assert.equal(right.statusCode, 429);
+  assert.match(right.body, /Wait a few seconds and try again/);
+  assert.equal(right.headers['set-cookie'], undefined);
+});
+
+test('a change with no version is refused as stale, not taken as current', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  const res = await send('POST', '/admin/types/recipe', {
+    form: { type_label: 'Dinner', keep_title: 'on', label_title: 'Title', kind_title: 'text', required_title: 'on' },
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /changed since you opened it/);
+  assert.equal(store.getType('recipe')?.label, 'Recipe');
+  assert.equal(store.getType('recipe')?.fields.length, 3);
+});
+
+test('a key change sent from a form opened before the first entry is refused, not saved', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  // The form was opened with no entries, so the key box was there. A script then writes the first entry.
+  store.transaction(() => createEntry(store, 'recipe', { title: 'Soup' }));
+  const res = await send('POST', '/admin/types/recipe', {
+    form: {
+      version: '1',
+      type_key: 'dinner',
+      type_label: 'Recipe',
+      keep_title: 'on',
+      label_title: 'Title',
+      key_title: 'name',
+      kind_title: 'text',
+      required_title: 'on',
+      keep_steps: 'on',
+      label_steps: 'Steps',
+      kind_steps: 'long_text',
+      keep_cook_time: 'on',
+      label_cook_time: 'Cook time',
+      kind_cook_time: 'number',
+    },
+  });
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /is frozen, because the type already has entries/);
+  assert.equal(res.headers.location, undefined);
+  assert.equal(store.getType('recipe')?.fields.find((f) => f.key === 'title')?.key, 'title');
+  assert.match(res.body, /<code>title<\/code>/);
 });

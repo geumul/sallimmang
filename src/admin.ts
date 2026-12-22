@@ -28,8 +28,8 @@ const LOGIN_PATH = '/admin/login';
 export type AdminOptions = {
   store: Store;
   password: string;
-  // A wrong password waits this many milliseconds times how many wrong ones in a row there have been,
-  // up to ten. Tests set it to 0.
+  // After a wrong password, every login attempt is refused without being checked for this many milliseconds
+  // times how many wrong ones in a row there have been, up to ten. Tests set it to 0.
   wrongGuessDelayMs?: number;
 };
 
@@ -39,6 +39,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   const guessDelayMs = options.wrongGuessDelayMs ?? 1000;
   const sessions = new Set<string>();
   let wrongInARow = 0;
+  let lockedUntil = 0;
 
   // Forms are plain URL-encoded text, read into URLSearchParams.
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
@@ -69,13 +70,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   });
 
   app.post('/login', async (request, reply) => {
+    // While the wait after a wrong password runs, nothing is checked. A guesser gets one try per wait.
+    if (Date.now() < lockedUntil) {
+      return sendHtml(reply, 429, loginPage('Too many wrong passwords. Wait a few seconds and try again.'));
+    }
     const given = formOf(request).get('password') ?? '';
     if (!passwordMatches(given)) {
       wrongInARow++;
-      await sleep(guessDelayMs * Math.min(wrongInARow, 10));
+      lockedUntil = Date.now() + guessDelayMs * Math.min(wrongInARow, 10);
       return sendHtml(reply, 401, loginPage("That password isn't right. Check it and try again."));
     }
     wrongInARow = 0;
+    lockedUntil = 0;
     const session = randomBytes(32).toString('base64url');
     sessions.add(session);
     reply.header('set-cookie', `${SESSION_COOKIE}=${session}; HttpOnly; SameSite=Lax; Path=/admin`);
@@ -129,8 +135,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const draft = draftFromForm(current, sent);
     const result = changeType(store, current.key, {
       version: draft.version,
-      // A type with entries has no key box, so its key is not sent and stays put.
-      key: current.hasEntries ? undefined : (sent.get('type_key') ?? undefined),
+      // A frozen type's form doesn't send its key, so this is undefined and the key stays put. If the form was
+      // opened before the first entry, the typed key is sent and the rules refuse it.
+      key: sent.get('type_key') ?? undefined,
       label: draft.label,
       fields: changesOf(draft.rows),
     });
@@ -198,10 +205,6 @@ function digest(text: string): Buffer {
   return createHash('sha256').update(text).digest();
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 // Form reading
 
 // A new type's form: no rows yet.
@@ -232,15 +235,15 @@ export function draftOf(current: TypeRecord): TypeDraft {
 // Existing fields are read by their key. New fields come from the numbered `new_*` boxes; a new field with
 // nothing typed in it is a blank row and is dropped.
 export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchParams): TypeDraft {
-  const frozen = current?.hasEntries === true;
   const rows: FieldRow[] = [];
   for (const field of current?.fields ?? []) {
     const k = field.key;
+    // What was typed, whatever the type is now. The rules refuse a key or kind change on a frozen type.
     rows.push({
       from: k,
-      key: frozen ? k : (sent.get(`key_${k}`) ?? k),
+      key: sent.get(`key_${k}`) ?? k,
       label: sent.get(`label_${k}`) ?? field.label,
-      kind: frozen ? field.kind : (sent.get(`kind_${k}`) ?? field.kind),
+      kind: sent.get(`kind_${k}`) ?? field.kind,
       required: sent.has(`required_${k}`),
       hidden: field.hidden,
       checked: sent.has(field.hidden ? `back_${k}` : `keep_${k}`),
@@ -264,13 +267,13 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
       checked: true,
     });
   }
-  // A version that isn't a number is kept as NaN: the type rules refuse it as stale, which is the safe answer.
+  // A version that is missing or isn't a number is NaN: the type rules refuse it as stale, which is the safe answer.
   const versionText = sent.get('version');
   return {
     current,
     typeKey: sent.get('type_key') ?? current?.key ?? '',
     label: sent.get('type_label') ?? current?.label ?? '',
-    version: versionText === null ? (current?.version ?? 0) : Number(versionText),
+    version: current === undefined ? 0 : versionText === null ? Number.NaN : Number(versionText),
     rows,
   };
 }
