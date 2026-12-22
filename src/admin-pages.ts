@@ -66,6 +66,8 @@ body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 46rem; m
 fieldset { margin: 1rem 0; }
 input, select, button { font: inherit; }
 input[type=text], input:not([type]), input[type=password], select { min-width: 16rem; }
+/* A dropdown grows to its longest option, and one long name would push the page wider than a phone. */
+select { max-width: 100%; }
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 [tabindex]:focus { outline-offset: 2px; }

@@ -249,19 +249,29 @@ export function entryFormPage(form: EntryForm): Html {
   );
   const refused = failure && { ...failure, fields: failure.fields.map((error) => ({ ...error, message: gone.get(error.key) ?? error.message })) };
   const errorOf = new Map([...(refused?.fields ?? []).map((error): [string, string] => [error.key, error.message]), ...gone]);
+  // Where the keyboard starts, and the line at the top that's tied to that box, because a line that's on the page
+  // when it loads is not announced (#36). After an add it's the first box. After updating the lists it's the first
+  // dropdown still at no answer, or the first one: picking somebody is what the button was pressed for.
+  const dropdowns = fields.filter((field) => form.pickers.has(field.key));
+  const unpicked = dropdowns.find((field) => {
+    const value = form.values.get(field.key)?.trim();
+    return !form.pickers.get(field.key)!.options.some((option) => option.id === value);
+  });
+  const landing = form.updated ? (unpicked ?? dropdowns[0]) : form.added ? fields[0] : undefined;
+  const line = form.updated ? 'updated' : 'added';
   return layout(
     heading,
     html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
 ${form.added ? addedLine(type, form.added) : ''}
-${form.updated ? status(['Lists updated. Nothing is saved yet.', ...gone.values()].join(' ')) : ''}
+${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(type, entry, refused, form.pickers) : ''}
 <form method="post" action="${action}" novalidate>
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : ''}
 ${
   fields.length === 0
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
-    : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), form.added !== undefined && i === 0, form.pickers.get(field.key)))
+    : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), field === landing ? line : undefined, form.pickers.get(field.key)))
 }
 <p><button>${entry ? 'Save entry' : 'Add entry'}</button>${
       // After the main button, so that Enter in a box still saves.
@@ -275,6 +285,13 @@ ${
 
 function addedLine(type: TypeRecord, entry: Entry): Html {
   return html`<div role="status" id="added"><p>Added ${entryName(type, entry)}. <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
+}
+
+// Says the button did something. The keyboard goes to a dropdown, which carries the first sentence; a pick that's
+// gone is under its own box already. With no dropdown left on the form, the line takes the keyboard itself.
+function updatedLine(gone: string[], tied: boolean): Html {
+  const focus = tied ? '' : html` tabindex="-1" autofocus`;
+  return html`<div role="status"${focus}><p id="updated">Lists updated. Nothing is saved yet.</p>${gone.map((sentence) => html`<p>${sentence}</p>`)}</div>`;
 }
 
 // The refusal, above the form. Each field message links to its box; a message about no one field is only text.
@@ -311,18 +328,17 @@ ${(failure.lost ?? []).map(
 
 // One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
 // inside its label and carries the attribute, so a screen reader announces it on the box.
-function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, next: boolean, picker?: Picker): Html {
+function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: 'added' | 'updated' | undefined, picker?: Picker): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
   // A date's format is said in words beside the box, and the box is tied to it, so a screen reader reads it too.
   const formatId = `${id}-format`;
-  // `next`: an entry was just added and this is the first box for the next one. The keyboard starts here, and the
-  // "Added" line is tied to it, because a line that's on the page when it loads is not announced (#36).
-  const start = next ? html` autofocus` : html``;
+  // `line` is set on the one box the keyboard starts on: it's the id of the line at the top that's tied to it.
+  const start = line === undefined ? html`` : html` autofocus`;
   const emptyId = `${id}-empty`;
   const empty = picker !== undefined && picker.options.length === 0;
-  const described = [next ? 'added' : '', field.kind === 'date' ? formatId : '', empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+  const described = [line ?? '', field.kind === 'date' ? formatId : '', empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';

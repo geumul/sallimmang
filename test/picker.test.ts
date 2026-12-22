@@ -139,12 +139,36 @@ test('updating the lists keeps what was typed, shows who was added since, and sa
   add('person', { name: 'Ana' });
   const res = await send('POST', ADD, { f_title: 'Soup', f_cook: '', lists: 'update' });
   assert.equal(res.statusCode, 200);
-  assert.match(res.body, /<div role="status" tabindex="-1" autofocus><p>Lists updated\. Nothing is saved yet\.<\/p>/);
+  // The keyboard goes to the dropdown, not the line at the top, and the dropdown carries the line.
+  assert.match(res.body, /<div role="status"><p id="updated">Lists updated\. Nothing is saved yet\.<\/p><\/div>/);
+  assert.match(res.body, /<select id="field-1" name="f_cook" aria-describedby="updated" autofocus>/);
+  assert.equal(res.body.match(/ autofocus/g)?.length, 1);
   assert.match(res.body, /name="f_title" type="text" value="Soup"/);
   assert.deepEqual(words(res.body), ['No answer yet', 'Ana']);
   assert.equal(store.countEntries('recipe'), 0);
   // A type with no reference has no lists to update.
   assert.doesNotMatch((await send('GET', '/admin/types/person/entries/new')).body, /Update the lists/);
+});
+
+test('after updating the lists the keyboard is on the first dropdown with no answer, or else the first one', async (t) => {
+  const { store, send, add } = await kitchen(t);
+  const ana = add('person', { name: 'Ana' });
+  const helper: FieldChange = { label: 'Helper', kind: 'reference', required: false, target: 'person' };
+  const fields = [{ ...title, from: 'title' }, { ...cook, from: 'cook' }, helper];
+  assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields }).ok);
+  const landsOn = async (form: Record<string, string>) => {
+    const res = await send('POST', ADD, { ...form, lists: 'update' });
+    assert.equal(res.body.match(/ autofocus/g)?.length, 1);
+    return res.body.match(/<select id="field-\d" name="f_(\w+)" aria-describedby="updated[^"]*"[^>]* autofocus>/)?.[1];
+  };
+  assert.equal(await landsOn({ f_title: '', f_cook: ana.id, f_helper: '' }), 'helper');
+  assert.equal(await landsOn({ f_title: '', f_cook: '', f_helper: '' }), 'cook');
+  assert.equal(await landsOn({ f_title: '', f_cook: ana.id, f_helper: ana.id }), 'cook');
+
+  // Both fields removed while the form was open: no dropdown left, so the line takes the keyboard itself.
+  assert.ok(changeType(store, 'recipe', { version: 2, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
+  const bare = await send('POST', ADD, { f_title: 'Soup', f_cook: '', f_helper: '', lists: 'update' });
+  assert.match(bare.body, /<div role="status" tabindex="-1" autofocus><p id="updated">Lists updated\./);
 });
 
 test('updating the lists does not move the version on, so saving over someone else is still refused', async (t) => {
