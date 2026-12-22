@@ -27,13 +27,13 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Something broke on the server, opening a page**
 
-> Something went wrong on the server, so this page can't be shown. The last lines where sallimmang is running say what it was. Once that's put right, load this page again.
+> Something went wrong on the server, so this page can't be shown. Tell whoever runs sallimmang. Once they've fixed it, load this page again.
 
 **Something broke on the server, sending a form**
 
 > Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.
 >
-> The last lines where sallimmang is running say what it was. Once that's put right, press Send again.
+> Tell whoever runs sallimmang. Once they've fixed it, press Send again.
 
 **Another try straight after a wrong password**
 

@@ -64,7 +64,7 @@ const PART_NAMES: Record<FieldPart, string> = {
 const CSS = html`
 body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 46rem; margin: 0 auto; padding: 1rem; }
 fieldset { margin: 1rem 0; }
-input, select, button { font: inherit; }
+input, select, textarea, button { font: inherit; }
 input[type=text], input:not([type]), input[type=password], select { min-width: 16rem; }
 /* A dropdown grows to its longest option, and one long name would push the page wider than a phone. */
 select { max-width: 100%; }
@@ -485,8 +485,8 @@ export function brokenPage(signedIn: boolean, again?: { action: string; sent: st
 ${
   again
     ? html`<p>Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
-<p>The last lines where sallimmang is running say what it was. Once that's put right, press Send again.</p>`
-    : html`<p>Something went wrong on the server, so this page can't be shown. The last lines where sallimmang is running say what it was. Once that's put right, load this page again.</p>`
+<p>Tell whoever runs sallimmang. Once they've fixed it, press Send again.</p>`
+    : html`<p>Something went wrong on the server, so this page can't be shown. Tell whoever runs sallimmang. Once they've fixed it, load this page again.</p>`
 }
 </div>
 ${again ? sendAgain(again.action, again.sent) : ''}`,

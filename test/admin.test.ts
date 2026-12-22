@@ -491,6 +491,7 @@ test('a form the server could not save says so, keeps what was typed, and sends 
   const res = await send('POST', '/admin/types/recipe/entries', { form: typed });
   assert.equal(res.statusCode, 500);
   assert.match(res.body, /Something went wrong on the server, so nothing was saved or changed/);
+  assert.match(res.body, /Tell whoever runs sallimmang\. Once they've fixed it, press Send again\./);
   assert.match(res.body, /<div role="alert" tabindex="-1" autofocus>/);
   assert.doesNotMatch(res.body, /disk is full/, 'the reason is for the log');
   const { action, form } = sendAgainForm(res.body);
