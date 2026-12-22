@@ -532,6 +532,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Soup" is on the list twice. Clear one of the two.
 
+**A choice with its name cleared**
+
+> A choice of "Course" needs a name. Give it one, like Soup, or remove the choice.
+
 **A change without the version**
 
 > Not saved: send "version", the whole number from the entry you read, like { "version": 3, "data": { … } }.
