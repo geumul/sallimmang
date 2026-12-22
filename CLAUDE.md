@@ -29,6 +29,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
    a type change carries the type's version, and a stale one is refused.
 8. Entry ids are UUIDs.
 9. One validator. The API and the forms both go through it. The admin gets no private door.
+10. A type file (`src/type-file.ts`) that somebody saved has to load in every later version. Anything new in it raises
+    `FILE_VERSION`. Loading goes through the type rules, all of the file or none of it.
 
 ## Rules for the code
 

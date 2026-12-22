@@ -18,6 +18,10 @@ export type FieldChange = {
   required: boolean;
 };
 
+// A field that was removed on another sallimmang, listed in a type file. Its key is taken here too, or a new field could
+// get it, and later pick up the removed field's old values where the two meet.
+export type RemovedField = { key: string; label: string; kind: string; required: boolean };
+
 export type TypeChange = {
   // The version of the type the person was editing. Must be the type's current version, or the change is
   // refused: a save from an old copy of the form must not quietly undo a change made since.
@@ -26,6 +30,7 @@ export type TypeChange = {
   key?: string;
   label: string;
   fields: FieldChange[];
+  removed?: RemovedField[];
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
@@ -80,7 +85,7 @@ function keyProblem(key: string): string | undefined {
 
 export function createType(
   store: Store,
-  input: { key?: string; label: string; fields: FieldChange[] },
+  input: { key?: string; label: string; fields: FieldChange[]; removed?: RemovedField[] },
 ): RuleResult {
   return store.transaction((): RuleResult => {
     const label = input.label.trim();
@@ -92,7 +97,7 @@ export function createType(
     if (store.getType(key)) {
       return refuse(`There's already a type with the key "${key}". Pick another key for this one.`, [{ part: 'key' }]);
     }
-    const planned = planFields([], false, input.fields);
+    const planned = planFields([], false, input.fields, input.removed);
     if (!planned.ok) return planned;
     const type = store.createType({ key, label, fields: planned.fields });
     return { ok: true, type };
@@ -130,7 +135,7 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
       newKey = wantedKey;
     }
 
-    const planned = planFields(current.fields, current.hasEntries, change.fields);
+    const planned = planFields(current.fields, current.hasEntries, change.fields, change.removed);
     if (!planned.ok) return planned;
 
     if (planned.tightens && current.hasEntries) {
@@ -148,7 +153,12 @@ type Planned = { ok: true; fields: FieldDef[]; tightens: boolean } | Refusal;
 
 // Turns the requested field list into the stored one, refusing what the rules forbid. Does not look at
 // entries; the caller decides whether a tightening needs that check.
-function planFields(existing: readonly FieldDef[], hasEntries: boolean, changes: readonly FieldChange[]): Planned {
+function planFields(
+  existing: readonly FieldDef[],
+  hasEntries: boolean,
+  changes: readonly FieldChange[],
+  removed: readonly RemovedField[] = [],
+): Planned {
   // Every key this type has ever used, removed fields included.
   const used = new Set(existing.map((field) => field.key));
   const fromSeen = new Set<string>();
@@ -193,9 +203,7 @@ function planFields(existing: readonly FieldDef[], hasEntries: boolean, changes:
     if (keysSeen.has(key)) return refuse(`The key "${key}" is used by two fields. Give one of them another key.`, at('key'));
     keysSeen.add(key);
 
-    if (!(FIELD_KINDS as readonly string[]).includes(change.kind)) {
-      return refuse(`"${label}" has the kind "${change.kind}", which isn't one of text, long text or number.`, at('kind'));
-    }
+    if (!isKind(change.kind)) return refuse(notAKind(label, change.kind), at('kind'));
     if (before !== undefined && change.kind !== before.kind && hasEntries) {
       return refuse(
         `"${before.label}" is a ${kindName(before.kind)} field, and its kind is frozen, because the type already has entries. ` +
@@ -222,6 +230,15 @@ function planFields(existing: readonly FieldDef[], hasEntries: boolean, changes:
   for (const field of existing) {
     if (fromSeen.has(field.key)) continue;
     kept.push({ ...field, hidden: true });
+  }
+  for (const field of removed) {
+    if (used.has(field.key)) continue;
+    const problem = keyProblem(field.key);
+    if (problem) return refuse(problem);
+    if (keysSeen.has(field.key)) return refuse(`The key "${field.key}" is used by two fields. Give one of them another key.`);
+    keysSeen.add(field.key);
+    if (!isKind(field.kind)) return refuse(notAKind(field.label, field.kind));
+    kept.push({ key: field.key, label: field.label, kind: field.kind, required: field.required, hidden: true });
   }
   return { ok: true, fields: kept, tightens };
 }
@@ -300,6 +317,14 @@ function needKey(label: string): string {
   );
 }
 
-function kindName(kind: string): string {
+function isKind(kind: string): boolean {
+  return (FIELD_KINDS as readonly string[]).includes(kind);
+}
+
+function notAKind(label: string, kind: string): string {
+  return `"${label}" has the kind "${kind}", which isn't one of text, long text or number.`;
+}
+
+export function kindName(kind: string): string {
   return kind === 'long_text' ? 'long text' : kind;
 }

@@ -111,6 +111,19 @@ Set these the same way as the password, before you start it.
 
 **The admin doesn't work behind an https proxy yet.** It refuses every form, the login too. The API works there.
 
+## The same type on another sallimmang
+
+For a staging and a prod, or to hand a type to somebody. On a type's page choose **Save this type to a file**, or on the
+first page **Save all types to a file**. On the other sallimmang choose **Load types from a file** and pick it. You're told
+what it changes there before it does anything.
+
+- Only types are in the file. Entries and tokens stay where they are.
+- Types and fields are matched by their keys. If the type is there already it becomes what the file says, so a field that
+  isn't in the file is removed. Its values are kept.
+- If the entries over there don't fit, you're told which ones and nothing is loaded.
+
+The file is plain JSON, so it can live in git next to the app that uses it.
+
 ## Your data is one file
 
 Everything is in `sallimmang.sqlite`: types, entries, tokens. To back it up or move it, **stop sallimmang first**
