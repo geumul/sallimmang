@@ -266,6 +266,24 @@ ${notice({ message: 'This form was sent from another site, so nothing was saved.
   );
 }
 
+// A form that was sent after its session ended. What was sent goes back into the page, so logging in in another tab and
+// pressing the button is enough. Only a form from this site gets here, so nobody else can fill this page in.
+export function loggedOutPage(action: string, sent: URLSearchParams): Html {
+  return layout(
+    'Not saved yet',
+    html`<h1>Not saved yet</h1>
+<div role="alert">
+<p>You were logged out, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
+<p><a href="/admin/login" target="_blank" rel="noopener">Log in (opens in a new tab)</a>, then come back here and press Send again.</p>
+</div>
+<form method="post" action="${action}">
+${[...sent].map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
+<p><button>Send again</button></p>
+</form>`,
+    false,
+  );
+}
+
 export function notFoundPage(): Html {
   return layout('Not found', html`<h1>Not found</h1><p>There is no such page here. Check the address.</p>`, false);
 }
