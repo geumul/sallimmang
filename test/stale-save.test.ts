@@ -26,7 +26,7 @@ async function setUp(t: TestContext) {
       ],
     });
     assert.ok(made.ok);
-    return issueToken(store, { name: 'script', access: 'read+write' }).secret;
+    return issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret;
   });
   const server = await start(t, file);
   const made = await server.call(secret, 'POST', api, { data: { title: 'Dal', steps: 'Boil.' } });

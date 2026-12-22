@@ -3,9 +3,9 @@
 // The one exception is a URL so broken that Fastify can't route it.
 
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
-import { createEntry, deleteEntry, pointingSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
+import { createEntry, deleteEntry, pointedSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import { textIn } from './entry-name.ts';
-import type { Data, Entry, Store, TypeRecord } from './store.ts';
+import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { findToken } from './tokens.ts';
 import type { FieldError } from './validate.ts';
@@ -49,6 +49,10 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     else done(new ApiError(400, 'Send the body as JSON, with the header Content-Type: application/json.'));
   });
 
+  // What each request's token opens. A request that somehow got no answer here opens nothing.
+  const opened = new WeakMap<FastifyRequest, Opens>();
+  const opensOf = (request: FastifyRequest): Opens => opened.get(request) ?? [];
+
   // Before the body is read, so a caller without a token learns nothing else.
   app.addHook('onRequest', async (request, reply) => {
     const secret = /^Bearer +(\S+) *$/i.exec(request.headers.authorization ?? '')?.[1];
@@ -64,6 +68,15 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     }
     if (token.access !== 'read+write' && request.method !== 'GET' && request.method !== 'HEAD') {
       throw new ApiError(403, 'This token can only read. To change things, use a read+write token.');
+    }
+    opened.set(request, token.types);
+    // Where a token is kept to its types, for every route with a :type, ones added later too. The router has already
+    // decoded it. A type that isn't there is answered here as well, not passed on: it could be made while the body is
+    // still arriving.
+    const { type } = request.params as { type?: string };
+    if (type !== undefined && !canOpen(token.types, type)) {
+      if (!store.getType(type)) throw new ApiError(404, noType(type));
+      throw new ApiError(403, `This token can't open "${type}". Make a token with that type ticked.`);
     }
   });
 
@@ -88,8 +101,9 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     reply.code(404).send(refusal(`There is nothing at ${request.method} ${request.url}. Check the address.${hint}`));
   });
 
-  app.get('/types', async () => ({
-    types: store.listTypes().map((type) => ({
+  app.get('/types', async (request) => ({
+    // A reference keeps its `target` when that isn't one of these. Type names aren't secret; what's in them is.
+    types: store.listTypes().filter((type) => canOpen(opensOf(request), type.key)).map((type) => ({
       key: type.key,
       label: type.label,
       fields: visibleFields(type).map(({ key, label, kind, required, target, choices }) => ({
@@ -173,7 +187,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
         'Not deleted: add ?version=, the whole number from the entry you read, like ?version=3.',
       );
     }
-    const result = deleteEntry(store, request.params.type, request.params.id, version);
+    const result = deleteEntry(store, request.params.type, request.params.id, version, opensOf(request));
     if (!result.ok) throw refused(result, request.params, 'Not deleted');
     return reply.code(204).send();
   });
@@ -199,7 +213,7 @@ function refused(result: Refusal | PointedAt, params: { type: string; id?: strin
       return new ApiError(422, result.message, result.fields);
     // 409, like stale: the request is fine, what's stored is in the way. `fields` is about what was sent, so it's empty.
     case 'pointed-at':
-      return new ApiError(409, result.groups.map(pointingSentence).join(' '));
+      return new ApiError(409, pointedSentence(result));
   }
 }
 

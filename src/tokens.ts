@@ -2,11 +2,15 @@
 // A fast hash is enough because the secret is 32 random bytes, not something a person chose.
 
 import { createHash, randomBytes } from 'node:crypto';
-import type { Store, Token, TokenAccess } from './store.ts';
+import type { Opens, Store, Token, TokenAccess } from './store.ts';
 
-export function issueToken(store: Store, options: { name: string; access: TokenAccess }): { secret: string; token: Token } {
+// `types` has to be said: there's no default to forget.
+export function issueToken(
+  store: Store,
+  options: { name: string; access: TokenAccess; types: Opens },
+): { secret: string; token: Token } {
   const secret = `slm_${randomBytes(32).toString('base64url')}`;
-  const token = store.createToken({ name: options.name, access: options.access, hash: hashOf(secret) });
+  const token = store.createToken({ ...options, hash: hashOf(secret) });
   return { secret, token };
 }
 

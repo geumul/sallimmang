@@ -31,6 +31,11 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 9. One validator. The API and the forms both go through it. The admin gets no private door.
 10. A type file (`src/type-file.ts`) that somebody saved has to load in every later version. Anything new in it raises
     `FILE_VERSION`. Loading goes through the type rules, all of the file or none of it.
+11. A token gets entries of its types and nothing else, names in refusals included: what it can't open counts as having
+    no name, and is counted, never named. Type names aren't secret.
+
+    No type is ever deleted, and `token_type` leans on that. If that changes, tokens come first: a type made later under
+    the old key must not fall to an old token.
 
 ## Rules for the code
 

@@ -29,7 +29,7 @@ test('a type changes, and every refused change is tried: old entries read back t
       fields: [title, steps, cook, source].map(({ from: _, ...field }) => field),
     });
     assert.ok(made.ok);
-    return issueToken(store, { name: 'script', access: 'read+write' }).secret;
+    return issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret;
   });
 
   const server = await start(t, file);

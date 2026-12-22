@@ -59,11 +59,21 @@ export type Entry = {
 
 export type TokenAccess = 'read' | 'read+write';
 
+// The types whose entries somebody gets to see: every type there is and ever will be (the admin, and tokens made before
+// there was a choice), or the ones listed. An empty list is nothing.
+export type Opens = 'every' | readonly string[];
+
+export function canOpen(opens: Opens, type: string): boolean {
+  return opens === 'every' || opens.includes(type);
+}
+
 export type Token = {
   id: number;
   name: string;
   hash: string;
   access: TokenAccess;
+  // In the order the types were made.
+  types: Opens;
   created: string;
 };
 
@@ -141,9 +151,22 @@ CREATE TABLE ref (
 CREATE INDEX ref_target ON ref (target);
 `;
 
+// A token opens the types listed for it. `every_type` is apart from the list so that no rows means nothing, not
+// everything; the tokens there were already keep every type. A type's key can change before its first entry, hence the
+// cascade. No type is ever deleted, and this leans on that.
+const SCHEMA_3 = `
+ALTER TABLE token ADD COLUMN every_type INTEGER NOT NULL DEFAULT 0 CHECK (every_type IN (0, 1));
+UPDATE token SET every_type = 1;
+CREATE TABLE token_type (
+  token INTEGER NOT NULL REFERENCES token(id) ON DELETE CASCADE,
+  type TEXT NOT NULL REFERENCES type(key) ON UPDATE CASCADE,
+  PRIMARY KEY (token, type)
+) WITHOUT ROWID;
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
@@ -157,7 +180,7 @@ type EntryRow = {
   created: string;
   updated: string;
 };
-type TokenRow = { id: number; name: string; hash: string; access: TokenAccess; created: string };
+type TokenRow = { id: number; name: string; hash: string; access: TokenAccess; every_type: number; created: string };
 
 function toType(row: TypeRow): TypeRecord {
   return {
@@ -179,10 +202,6 @@ function toEntry(row: EntryRow): Entry {
     createdAt: row.created,
     updatedAt: row.updated,
   };
-}
-
-function toToken(row: TokenRow): Token {
-  return { id: row.id, name: row.name, hash: row.hash, access: row.access, created: row.created };
 }
 
 export class Store {
@@ -456,28 +475,28 @@ export class Store {
 
   // Tokens. The caller makes the secret and passes its hash; only the hash is stored.
 
-  createToken(token: { name: string; hash: string; access: TokenAccess }): Token {
-    const created = now();
-    const result = this.#db
-      .prepare('INSERT INTO token (name, hash, access, created) VALUES (?, ?, ?, ?)')
-      .run(token.name, token.hash, token.access, created);
-    return {
-      id: Number(result.lastInsertRowid),
-      name: token.name,
-      hash: token.hash,
-      access: token.access,
-      created,
-    };
+  createToken(token: { name: string; hash: string; access: TokenAccess; types: Opens }): Token {
+    return this.transaction(() => {
+      const result = this.#db
+        .prepare('INSERT INTO token (name, hash, access, every_type, created) VALUES (?, ?, ?, ?, ?)')
+        .run(token.name, token.hash, token.access, token.types === 'every' ? 1 : 0, now());
+      const id = Number(result.lastInsertRowid);
+      if (token.types !== 'every') {
+        const insert = this.#db.prepare('INSERT INTO token_type (token, type) VALUES (?, ?)');
+        for (const type of new Set(token.types)) insert.run(id, type);
+      }
+      return this.#toToken(this.#db.prepare('SELECT * FROM token WHERE id = ?').get(id) as TokenRow);
+    });
   }
 
   listTokens(): Token[] {
     const rows = this.#db.prepare('SELECT * FROM token ORDER BY created, id').all() as TokenRow[];
-    return rows.map(toToken);
+    return rows.map((row) => this.#toToken(row));
   }
 
   findTokenByHash(hash: string): Token | undefined {
     const row = this.#db.prepare('SELECT * FROM token WHERE hash = ?').get(hash) as TokenRow | undefined;
-    return row && toToken(row);
+    return row && this.#toToken(row);
   }
 
   deleteToken(id: number): boolean {
@@ -485,6 +504,20 @@ export class Store {
   }
 
   // Internals
+
+  #toToken(row: TokenRow): Token {
+    const types =
+      row.every_type === 1
+        ? 'every'
+        : this.#db
+            .prepare(
+              'SELECT type.key AS key FROM token_type JOIN type ON type.key = token_type.type ' +
+                'WHERE token_type.token = ? ORDER BY type.created, type.key',
+            )
+            .all(row.id)
+            .map((found) => (found as { key: string }).key);
+    return { id: row.id, name: row.name, hash: row.hash, access: row.access, types, created: row.created };
+  }
 
   // A counter that only goes up, so the order of saves is never reused, even after a delete.
   // Callers check the version first, so a refused write does not take a number.
