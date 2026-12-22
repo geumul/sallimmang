@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { createEntry } from '../src/entries.ts';
 import { openStore, type Store } from '../src/store.ts';
-import { createType } from '../src/types.ts';
+import { changeType, createType } from '../src/types.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -222,4 +222,10 @@ test('the delete page shows what the entry holds, not only its name, and a stale
   assert.equal(stale.statusCode, 422);
   assert.match(stale.body, /so nothing was deleted/);
   assert.doesNotMatch(stale.body, /will be gone for good|<dl>|<button>Delete entry/);
+
+  // A removed field's value goes with the entry, so the page says it's there.
+  const person = store.getType('person')!;
+  const kept = person.fields.filter((f) => f.key !== 'town').map(({ key, label, kind }) => ({ from: key, label, kind, required: false }));
+  assert.ok(changeType(store, 'person', { version: person.version, label: 'Person', fields: kept }).ok);
+  assert.match((await get(url)).body, /<dt>Note<\/dt><dd>x{80}…<\/dd><dt>Town \(removed field\)<\/dt><dd>Busan<\/dd><dt>Saved<\/dt>/);
 });

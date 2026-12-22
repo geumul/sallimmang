@@ -123,16 +123,20 @@ export function visibleFieldsOf(type: TypeRecord): FieldDef[] {
 
 // What an entry holds, for a person about to delete it: each filled field under its label, then the time its row in
 // the list shows. Two entries can share a name. Reads this entry and what it points at, never the whole type.
+// Removed fields too: their values are still stored (rule 4), and deleting the entry takes them.
 export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label: string, text: string][] {
-  const fields = visibleFieldsOf(type).flatMap((field): [string, string][] => {
+  // Removed ones last, after what the form shows.
+  const all = [...visibleFieldsOf(type), ...type.fields.filter((field) => field.hidden)];
+  const fields = all.flatMap((field): [string, string][] => {
     const stored = textIn(entry.data, field.key).trim();
     if (stored === '') return [];
+    const label = field.hidden ? `${field.label} (removed field)` : field.label;
     if (field.kind !== 'reference') {
       const text = shownAs(field, stored);
-      return [[field.label, text.length > 80 ? `${text.slice(0, 80)}…` : text]];
+      return [[label, text.length > 80 ? `${text.slice(0, 80)}…` : text]];
     }
     const target = store.getEntry(field.target!, stored);
-    return target ? [[field.label, entryName(store, store.getType(field.target!)!, target, 'every')]] : [];
+    return target ? [[label, entryName(store, store.getType(field.target!)!, target, 'every')]] : [];
   });
   return [...fields, ['Saved', personTime(entry.updatedAt)]];
 }
