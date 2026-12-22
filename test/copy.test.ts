@@ -141,7 +141,7 @@ test('the server stopped and its one file copied: a clean server on the copy has
 
   assert.deepEqual(dump(copy), before);
   assert.equal(before.tokens.length, 2);
-  assert.equal(before.entries[0]!.bySaved.find((entry) => entry.id === dal.id)!.data.source, 'from mum');
+  assert.equal(before.entries.flatMap((type) => type.bySaved).find((entry) => entry.id === dal.id)!.data.source, 'from mum');
 
   const clean = await start(t, copy);
   assert.deepEqual(await read(clean), served);
