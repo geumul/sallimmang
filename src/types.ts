@@ -60,7 +60,9 @@ export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choice
 
 // Where a refusal points on the form: one part of the field at `change`, the index in the list of fields that
 // was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
-export type Pointer = { part: FieldPart; change?: number };
+// For a choice, `choice` is the index in that field's list of choices as sent. A removed choice has no place in
+// that list, so it is named by `choiceKey`.
+export type Pointer = { part: FieldPart; change?: number; choice?: number; choiceKey?: string };
 
 export type Refusal = {
   ok: false;
@@ -419,7 +421,9 @@ function planChoices(
   change: FieldChange,
   where: { label: string; index: number; hasEntries: boolean },
 ): { ok: true; choices?: ChoiceDef[]; tightens: boolean } | Refusal {
-  const at = (): Pointer[] => [{ part: 'choices', change: where.index }];
+  const at = (choice?: number): Pointer[] => [
+    { part: 'choices', change: where.index, ...(choice === undefined ? {} : { choice }) },
+  ];
   if (change.kind !== 'choice') {
     if ((change.choices ?? []).length > 0) {
       return refuse(`"${where.label}" isn't a choice field, so it can't have choices. Remove them, or make it a choice field.`, [
@@ -437,41 +441,83 @@ function planChoices(
   const fromSeen = new Set<string>();
   const keysSeen = new Set<string>();
   const kept: ChoiceDef[] = [];
+  // Every choice that can't make a key is named at once, so the person fixes them all in one save.
+  const keyless: { label: string; choice: number }[] = [];
   let tightens = false;
 
-  for (const choice of listed) {
+  // The same name on two lines: the second one is named, so the person clears one of the two. A line with its own key
+  // is a choice on purpose (Bread and bread_2), so it's let through, and so is a saved line (it carries `from`, and
+  // its key comes from the list, not the box).
+  const names = new Set<string>();
+  for (const [choiceIndex, choice] of listed.entries()) {
+    const name = choice.label.trim().toLowerCase();
+    if (name === '') continue;
+    if (names.has(name) && choice.from === undefined && givenKey(choice.key) === undefined) {
+      return refuse(`"${choice.label.trim()}" is on the list twice. Clear one of the two.`, at(choiceIndex));
+    }
+    names.add(name);
+  }
+
+  for (const [choiceIndex, choice] of listed.entries()) {
     const label = choice.label.trim();
-    if (label === '') return refuse(`A choice of "${where.label}" needs a name. Give it one, like Soup, or take the row out.`, at());
+    if (label === '') {
+      return refuse(`A choice of "${where.label}" needs a name. Give it one, like Soup, or take the row out.`, at(choiceIndex));
+    }
     const was = choice.from === undefined ? undefined : existing.find((c) => c.key === choice.from);
     if (choice.from !== undefined) {
-      if (!was) return refuse(`There's no choice "${choice.from}" on "${where.label}" to change.`, at());
-      if (fromSeen.has(choice.from)) return refuse(`The choice "${was.label}" is listed twice. List it once.`, at());
+      if (!was) return refuse(`There's no choice "${choice.from}" on "${where.label}" to change.`, at(choiceIndex));
+      if (fromSeen.has(choice.from)) return refuse(`The choice "${was.label}" is listed twice. List it once.`, at(choiceIndex));
       fromSeen.add(choice.from);
     }
 
     const key = givenKey(choice.key) ?? choice.from ?? keyFromLabel(label);
-    if (key === undefined) return refuse(needChoiceKey(label), at());
+    // A line typed with the name of a choice taken off the list, with the key it makes or with none it can make: the
+    // person wants that choice back. This comes before the keyless list, so a removed 밥 is brought back, not re-keyed.
+    const removed =
+      was === undefined
+        ? existing.find((c) => c.hidden && c.label.toLowerCase() === label.toLowerCase() && (key === undefined || c.key === key))
+        : undefined;
+    if (removed) {
+      return refuse(
+        `"${removed.label}" was removed from "${where.label}" earlier. Tick Bring back ${removed.label}, and clear the line.`,
+        [{ part: 'choices', change: where.index, choiceKey: removed.key }],
+      );
+    }
+    if (key === undefined) {
+      keyless.push({ label, choice: choiceIndex });
+      continue;
+    }
     const problem = keyProblem(key);
-    if (problem) return refuse(problem, at());
+    if (problem) return refuse(problem, at(choiceIndex));
 
     const renamed = was !== undefined && key !== was.key;
     if (renamed && where.hasEntries) {
       return refuse(
         `The key of the choice "${was.label}" is "${was.key}" and is frozen, because the type already has entries. ` +
           `Keys can be changed only until a type gets its first entry. Keep "${was.key}" and change the label instead.`,
-        at(),
+        at(choiceIndex),
       );
     }
     if ((was === undefined || renamed) && used.has(key)) {
       return refuse(
         `The choice key "${key}" is already used on "${where.label}", or was used by a removed choice. Keys are never reused, ` +
           'so pick another key for this choice.',
-        at(),
+        at(choiceIndex),
       );
     }
-    if (keysSeen.has(key)) return refuse(`The choice key "${key}" is used by two choices. Give one of them another key.`, at());
+    if (keysSeen.has(key)) return refuse(`The choice key "${key}" is used by two choices. Give one of them another key.`, at(choiceIndex));
     keysSeen.add(key);
     kept.push({ key, label, hidden: false });
+  }
+
+  if (keyless.length === 1) return refuse(needChoiceKey(keyless[0]!.label), at(keyless[0]!.choice));
+  if (keyless.length > 1) {
+    const names = keyless.map((c) => `"${c.label}"`).join(', ');
+    return refuse(
+      `${keyless.length} choices need a key, because one can't be made from these names: ${names}. ` +
+        'Type one for each: lowercase letters, numbers and underscores, starting with a letter, like rice.',
+      keyless.map((c) => ({ part: 'choices', change: where.index, choice: c.choice })),
+    );
   }
 
   // Choices not listed are taken off the list, so they're hidden. One that was on the list before tightens.
