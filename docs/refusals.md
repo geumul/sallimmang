@@ -394,11 +394,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > That's too much text for one save, so nothing was saved. It can be 1 MB at most, all the boxes together. Go back in your browser, make it shorter, and save again.
 
-**An id that is not there, in a reference box**
+**A picked entry that was deleted before the form was sent**
 
 > Not saved: 1 field needs fixing.
 >
-> - Cook has to be a "Person" entry, and there's none with the id "nobody". Check the id.
+> - The one you picked for "Cook" isn't in "Person" any more. Pick another.
 
 **A reference sent as a number**
 

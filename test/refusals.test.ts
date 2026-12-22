@@ -373,7 +373,7 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(ana.ok);
     const soup = addRecipe(store, { title: 'Soup', cook: ana.entry.id });
     const url = `/admin/types/person/entries/${ana.entry.id}/delete`;
-    say('An id that is not there, in a reference box', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'Stew', f_cook: 'nobody' } }));
+    say('A picked entry that was deleted before the form was sent', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'Stew', f_cook: 'nobody' } }));
     say('A reference sent as a number', await api('POST', '/types/recipe/entries', { body: { data: { title: 'Stew', cook: 7 } } }));
     say('Deleting an entry something points at', await admin('POST', url, { form: { version: '1' } }));
     addRecipe(store, { title: 'Bread', cook: ana.entry.id });

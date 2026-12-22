@@ -102,7 +102,7 @@ A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
 A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
 that something points at can't be deleted: that's a 409, and the message names what points at it. The admin can't make a
 reference field yet, only [a type file](#the-same-type-on-another-sallimmang) can, with `"kind": "reference"` and
-`"target": "person"`, the other type's key.
+`"target": "person"`, the other type's key. On the entry form the field is a dropdown of those entries by name.
 
 ## Settings
 
