@@ -313,6 +313,8 @@ ${typed.map((choice, j) => typedChoice(slot, choice, j, numbers.get(choice), fla
 // A choice the field already has. A removed one is a line to bring back; a visible one has a name, a key and Keep.
 function savedChoice(field: string, choice: ChoiceRow, number: number | undefined, frozen: boolean, flagged: ReadonlySet<string>): Html {
   const id = choice.from ?? '';
+  // A name cleared on the page still has a key to say which choice it is.
+  const name = choice.label.trim() || id;
   const labelBox = `choice-label-${field}-${id}`;
   const keyBox = `choice-key-${field}-${id}`;
   if (choice.hidden) {
@@ -325,9 +327,9 @@ function savedChoice(field: string, choice: ChoiceRow, number: number | undefine
 ${
   frozen
     ? html`<p>Key: <code>${id}</code>. Fixed, because the type already has entries.</p>`
-    : html`<p><label for="${keyBox}">Key of ${choice.label}</label><br><input id="${keyBox}" name="${keyBox}" type="text" value="${choice.key}"${flag(flagged, keyBox)}></p>`
+    : html`<p><label for="${keyBox}">Key of ${name}</label><br><input id="${keyBox}" name="${keyBox}" type="text" value="${choice.key}"${flag(flagged, keyBox)}></p>`
 }
-<p><input type="checkbox" id="${keep}" name="${keep}"${choice.checked ? html` checked` : ''}${flag(flagged, keep)}> <label for="${keep}">Keep ${choice.label}</label></p>`;
+<p><input type="checkbox" id="${keep}" name="${keep}"${choice.checked ? html` checked` : ''}${flag(flagged, keep)}> <label for="${keep}">Keep ${name}</label></p>`;
 }
 
 // A choice typed in, from the lines box or a refusal that turned the line into a row. Its key may be left empty.
@@ -454,7 +456,7 @@ function choiceText(row: FieldRow, pointer: BoxPointer): string | undefined {
   if (pointer.choiceKey !== undefined) {
     // A choice still on the list is named by its Keep box; one taken off is named by its Bring back line.
     const choice = (row.choices ?? []).find((c) => c.from === pointer.choiceKey);
-    if (choice !== undefined && !choice.hidden) return `Choice "${choice.label}" of "${who}"`;
+    if (choice !== undefined && !choice.hidden) return `Choice "${choice.label.trim() || pointer.choiceKey}" of "${who}"`;
     return `A removed choice of "${who}"`;
   }
   const sent = (row.choices ?? []).filter((choice) => choice.from === undefined || choice.checked);
