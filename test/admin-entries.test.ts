@@ -162,6 +162,32 @@ test('saving a form unchanged leaves every stored value as it was, line breaks a
   assert.equal(after.version, 2);
 });
 
+test('text typed in a form is stored with LF, so one typed character does not change every line', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', { title: 'Soup', steps: 'one\ntwo\nthree', cook_time: 4 });
+  // The browser sends the textarea back in CRLF, with the typed "!" added on the last line.
+  const res = await send('POST', `/admin/types/recipe/entries/${made.id}`, {
+    version: '1',
+    f_title: 'Soup',
+    f_steps: 'one\r\ntwo\r\nthree!',
+    f_cook_time: '4',
+  });
+  assert.equal(res.statusCode, 303);
+  assert.equal(store.getEntry('recipe', made.id)!.data.steps, 'one\ntwo\nthree!');
+
+  const added = await send('POST', '/admin/types/recipe/entries', { f_title: 'Pie', f_steps: 'a\r\nb', f_cook_time: '' });
+  assert.equal(added.statusCode, 303);
+  const pie = store.listEntries('recipe').entries.find((entry) => entry.data.title === 'Pie')!;
+  assert.equal(pie.data.steps, 'a\nb');
+});
+
+test('the list shows when an entry was saved as a person reads it, with the machine form in datetime', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', { title: 'Soup' });
+  const list = await send('GET', '/admin/types/recipe/entries');
+  assert.match(list.body, new RegExp(`<time datetime="${made.updatedAt}">\\d{1,2} [A-Z][a-z]{2} \\d{4}, \\d{2}:\\d{2} UTC</time>`));
+});
+
 test('a number written in exponent form can be changed from its form', async (t) => {
   const { store, send } = await setUp(t);
   const made = store.createEntry('recipe', { title: 'Soup', cook_time: 5 });

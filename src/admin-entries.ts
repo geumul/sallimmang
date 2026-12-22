@@ -99,7 +99,8 @@ export function readEntryForm(
 }
 
 function valueOf(kind: string, text: string): unknown {
-  if (kind !== 'number') return text;
+  // Typed text is stored with LF, like the values a script writes. A browser's CRLF would change every line.
+  if (kind !== 'number') return lineEndings(text);
   const trimmed = text.trim();
   if (trimmed === '') return '';
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed) ? Number(trimmed) : trimmed;
@@ -109,6 +110,17 @@ function valueOf(kind: string, text: string): unknown {
 export function versionSent(sent: URLSearchParams): number {
   const text = sent.get('version');
   return text === null ? Number.NaN : Number(text);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// A stored ISO time as a person reads it: "22 Dec 2026, 07:23 UTC". The machine form stays in the datetime attribute.
+export function personTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
 }
 
 export function entryName(type: TypeRecord, entry: Entry): string {
@@ -137,7 +149,7 @@ ${
     : html`<p>${total} in all, newest saved first.</p>
 <ol>${page.entries.map(
         (entry) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}">${entryName(type, entry)}</a>,
-saved <time datetime="${entry.updatedAt}">${entry.updatedAt}</time></li>`,
+saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></li>`,
       )}</ol>
 ${page.next === null ? '' : html`<p><a href="/admin/types/${type.key}/entries?before=${page.next}">Older entries</a></p>`}`
 }
