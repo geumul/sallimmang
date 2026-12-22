@@ -314,6 +314,8 @@ ${typed.map((choice, j) => typedChoice(slot, choice, j, numbers.get(choice), fla
 // A choice the field already has. A removed one is a line to bring back; a visible one has a name, a key and Keep.
 function savedChoice(field: string, choice: ChoiceRow, number: number | undefined, frozen: boolean, flagged: ReadonlySet<string>): Html {
   const id = choice.from ?? '';
+  // A name cleared on the page still has a key to say which choice it is.
+  const name = choice.label.trim() || id;
   const labelBox = `choice-label-${field}-${id}`;
   const keyBox = `choice-key-${field}-${id}`;
   if (choice.hidden) {
@@ -326,9 +328,9 @@ function savedChoice(field: string, choice: ChoiceRow, number: number | undefine
 ${
   frozen
     ? html`<p>Key: <code>${id}</code>. Fixed, because the type already has entries.</p>`
-    : html`<p><label for="${keyBox}">Key of ${choice.label}</label><br><input id="${keyBox}" name="${keyBox}" type="text" value="${choice.key}"${flag(flagged, keyBox)}></p>`
+    : html`<p><label for="${keyBox}">Key of ${name}</label><br><input id="${keyBox}" name="${keyBox}" type="text" value="${choice.key}"${flag(flagged, keyBox)}></p>`
 }
-<p><input type="checkbox" id="${keep}" name="${keep}"${choice.checked ? html` checked` : ''}${flag(flagged, keep)}> <label for="${keep}">Keep ${choice.label}</label></p>`;
+<p><input type="checkbox" id="${keep}" name="${keep}"${choice.checked ? html` checked` : ''}${flag(flagged, keep)}> <label for="${keep}">Keep ${name}</label></p>`;
 }
 
 // A choice typed in, from the lines box or a refusal that turned the line into a row. Its key may be left empty.
@@ -452,7 +454,12 @@ function linksOf(draft: TypeDraft, failure: Notice): BoxLink[] {
 // The link text for a refusal about one choice, by name, or undefined when it's about the whole list.
 function choiceText(row: FieldRow, pointer: BoxPointer): string | undefined {
   const who = row.label.trim() === '' ? row.key || 'New field' : row.label;
-  if (pointer.choiceKey !== undefined) return `A removed choice of "${who}"`;
+  if (pointer.choiceKey !== undefined) {
+    // A choice still on the list is named by its Keep box; one taken off is named by its Bring back line.
+    const choice = (row.choices ?? []).find((c) => c.from === pointer.choiceKey);
+    if (choice !== undefined && !choice.hidden) return `Choice "${choice.label.trim() || pointer.choiceKey}" of "${who}"`;
+    return `A removed choice of "${who}"`;
+  }
   const sent = (row.choices ?? []).filter((choice) => choice.from === undefined || choice.checked);
   const choice = pointer.choice === undefined ? undefined : sent[pointer.choice];
   if (choice === undefined) return undefined;
@@ -466,8 +473,13 @@ function choiceBox(draft: TypeDraft, row: FieldRow, pointer: BoxPointer, newInde
   const frozen = draft.current?.hasEntries === true;
   const field = row.from;
   const slot = field ?? `new-${newIndex}`;
-  if (pointer.choiceKey !== undefined) return field === undefined ? undefined : `choice-back-${field}-${pointer.choiceKey}`;
   const choices = row.choices ?? [];
+  if (pointer.choiceKey !== undefined) {
+    if (field === undefined) return undefined;
+    const choice = choices.find((c) => c.from === pointer.choiceKey);
+    // Still on the list: the Keep box is the one to untick. Taken off: the Bring back line.
+    return choice !== undefined && !choice.hidden ? `choice-keep-${field}-${pointer.choiceKey}` : `choice-back-${field}-${pointer.choiceKey}`;
+  }
   const sent = choices.filter((choice) => choice.from === undefined || choice.checked);
   const choice = pointer.choice === undefined ? undefined : sent[pointer.choice];
   if (choice === undefined) return `choices-${slot}`;

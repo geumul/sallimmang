@@ -524,9 +524,17 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Bread" was removed from "Course" earlier. Tick Bring back Bread, and clear the line.
 
+**Two choices taken off that entries still hold**
+
+> "Soup" can't be removed yet: 2 entries have it. Pick something else on those entries, then remove it. "Bread" can't be removed yet: 1 entry has it. Pick something else on those entries, then remove it.
+
 **A name on the list twice**
 
 > "Soup" is on the list twice. Clear one of the two.
+
+**A choice with its name cleared**
+
+> A choice of "Course" needs a name. Give it one, like Soup, or remove the choice.
 
 **A change without the version**
 
