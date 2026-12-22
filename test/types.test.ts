@@ -6,6 +6,11 @@ import { join } from 'node:path';
 import { openStore, type Store } from '../src/store.ts';
 import { changeType, createType, keyFromLabel, type FieldChange, type RuleResult } from '../src/types.ts';
 
+// The version a person would have if they had just opened the type.
+function latest(store: Store, key: string): number {
+  return store.getType(key)?.version ?? 0;
+}
+
 function fresh(): Store {
   return openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-types-')), 'data.sqlite'));
 }
@@ -82,6 +87,7 @@ test('an optional field can be added, a label changed, and old entries read back
 
   ok(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe card',
       fields: [title, steps, cook, { label: 'Serves', kind: 'number', required: false }],
     }),
@@ -95,13 +101,14 @@ test('a removed field is hidden, keeps its values, and its key stays reserved', 
   makeRecipe(store);
   const entry = store.createEntry('recipe', { title: 'Dal', steps: 'Boil.' });
 
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [title, cook] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, cook] }));
   const type = store.getType('recipe')!;
   assert.equal(type.fields.find((f) => f.key === 'steps')!.hidden, true);
   assert.deepEqual(store.getEntry('recipe', entry.id)!.data, { title: 'Dal', steps: 'Boil.' });
 
   const reuse = refused(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [title, cook, { label: 'Steps again', key: 'steps', kind: 'text', required: false }],
     }),
@@ -113,8 +120,8 @@ test('bringing a hidden field back, optional and with its values, is allowed', (
   const store = fresh();
   makeRecipe(store);
   store.createEntry('recipe', { title: 'Dal', steps: 'Boil.' });
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [title, cook] }));
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [title, steps, cook] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, cook] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, steps, cook] }));
   assert.equal(store.getType('recipe')!.fields.find((f) => f.key === 'steps')!.hidden, false);
 });
 
@@ -123,6 +130,7 @@ test('a key can be fixed before the first entry, and is frozen after, even when 
   makeRecipe(store);
   ok(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [{ from: 'title', key: 'name', label: 'Title', kind: 'text', required: true }, steps, cook],
     }),
@@ -132,6 +140,7 @@ test('a key can be fixed before the first entry, and is frozen after, even when 
   const entry = store.createEntry('recipe', { name: 'Dal' });
   const frozen = refused(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [{ from: 'name', key: 'title', label: 'Title', kind: 'text', required: true }, steps, cook],
     }),
@@ -141,6 +150,7 @@ test('a key can be fixed before the first entry, and is frozen after, even when 
   store.deleteEntry('recipe', entry.id, 1);
   const stillFrozen = refused(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [{ from: 'name', key: 'title', label: 'Title', kind: 'text', required: true }, steps, cook],
     }),
@@ -151,23 +161,23 @@ test('a key can be fixed before the first entry, and is frozen after, even when 
 test('the type key can be fixed only before its first entry', () => {
   const store = fresh();
   makeRecipe(store);
-  ok(changeType(store, 'recipe', { key: 'dish', label: 'Recipe', fields: [title, steps, cook] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), key: 'dish', label: 'Recipe', fields: [title, steps, cook] }));
   assert.ok(store.getType('dish'));
   assert.equal(store.getType('recipe'), undefined);
 
   store.createEntry('dish', { title: 'Dal' });
-  const result = refused(changeType(store, 'dish', { key: 'meal', label: 'Recipe', fields: [title, steps, cook] }));
+  const result = refused(changeType(store, 'dish', { version: latest(store, 'dish'), key: 'meal', label: 'Recipe', fields: [title, steps, cook] }));
   assert.match(result.message, /The key of "Recipe" is "dish" and is frozen/);
 });
 
 test('a kind can change before the first entry, and is refused after', () => {
   const store = fresh();
   makeRecipe(store);
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [title, steps, { ...cook, kind: 'text' }] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, steps, { ...cook, kind: 'text' }] }));
 
   store.createEntry('recipe', { title: 'Dal', cook_time: 'about 30' });
   const result = refused(
-    changeType(store, 'recipe', { label: 'Recipe', fields: [title, steps, { ...cook, kind: 'number' }] }),
+    changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, steps, { ...cook, kind: 'number' }] }),
   );
   assert.match(result.message, /"Cook time" is a text field, and its kind is frozen/);
   assert.match(result.message, /Add a new number field for this, and hide "Cook time"/);
@@ -178,7 +188,7 @@ test('making a field required is allowed when every entry already has a value', 
   makeRecipe(store);
   store.createEntry('recipe', { title: 'Dal', steps: 'Boil.' });
   store.createEntry('recipe', { title: 'Soup', steps: 'Stir.' });
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [title, { ...steps, required: true }, cook] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, { ...steps, required: true }, cook] }));
   assert.equal(store.getType('recipe')!.fields.find((f) => f.key === 'steps')!.required, true);
 });
 
@@ -191,7 +201,7 @@ test('making a field required is refused when entries lack it, and names how man
   const before = store.getType('recipe');
 
   const result = refused(
-    changeType(store, 'recipe', { label: 'Recipe', fields: [title, { ...steps, required: true }, cook] }),
+    changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, { ...steps, required: true }, cook] }),
   );
   assert.match(result.message, /"Steps" can't be required yet: 2 entries have no value for it/);
   assert.match(result.message, /Steps" can't be required yet: 2 entries have no value for it. Fill those entries in, then make it required\./);
@@ -209,6 +219,7 @@ test('a new required field is refused with entries, and allowed as optional firs
 
   const result = refused(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [title, steps, cook, { label: 'Serves', kind: 'number', required: true }],
     }),
@@ -218,6 +229,7 @@ test('a new required field is refused with entries, and allowed as optional firs
 
   ok(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [title, steps, cook, { label: 'Serves', kind: 'number', required: false }],
     }),
@@ -234,10 +246,11 @@ test('bringing back a hidden required field is refused when entries saved withou
     ],
   });
   const entry = store.createEntry('recipe', { title: 'Dal' });
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [{ from: 'title', label: 'Title', kind: 'text', required: true }] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [{ from: 'title', label: 'Title', kind: 'text', required: true }] }));
 
   const result = refused(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [
         { from: 'title', label: 'Title', kind: 'text', required: true },
@@ -253,8 +266,8 @@ test('a removed field can come back as optional even with entries', () => {
   const store = fresh();
   makeRecipe(store);
   store.createEntry('recipe', { title: 'Dal', steps: 'Boil.' });
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [title, cook] }));
-  ok(changeType(store, 'recipe', { label: 'Recipe', fields: [title, steps, cook] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, cook] }));
+  ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, steps, cook] }));
 });
 
 test('a key still used by another field is refused, and so is a key two new fields share', () => {
@@ -262,6 +275,7 @@ test('a key still used by another field is refused, and so is a key two new fiel
   makeRecipe(store);
   const taken = refused(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [title, { label: 'Steps', key: 'title', kind: 'long_text', required: false }, cook],
     }),
@@ -270,6 +284,7 @@ test('a key still used by another field is refused, and so is a key two new fiel
 
   const twins = refused(
     changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
       label: 'Recipe',
       fields: [title, steps, cook, { label: 'Serves', key: 'serves', kind: 'number', required: false }, { label: 'Yield', key: 'serves', kind: 'number', required: false }],
     }),
@@ -280,9 +295,9 @@ test('a key still used by another field is refused, and so is a key two new fiel
 test('a field that does not exist is refused, and a change to an unknown type is refused', () => {
   const store = fresh();
   makeRecipe(store);
-  const missing = refused(changeType(store, 'recipe', { label: 'Recipe', fields: [{ ...title, from: 'nope' }] }));
+  const missing = refused(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [{ ...title, from: 'nope' }] }));
   assert.match(missing.message, /There's no field "nope" on this type to change/);
-  const unknown = refused(changeType(store, 'soup', { label: 'Soup', fields: [] }));
+  const unknown = refused(changeType(store, 'soup', { version: latest(store, 'soup'), label: 'Soup', fields: [] }));
   assert.match(unknown.message, /There's no type with the key "soup"/);
 });
 
@@ -290,4 +305,53 @@ test('an empty key box is treated as no key, so the key comes from the label', (
   const store = fresh();
   const made = ok(createType(store, { key: '', label: 'Cook time', fields: [] }));
   assert.equal(made.key, 'cook_time');
+});
+
+test('a type starts at version 1, each change moves it on, and a refused change or a first entry does not', () => {
+  const store = fresh();
+  makeRecipe(store);
+  assert.equal(store.getType('recipe')!.version, 1);
+
+  ok(changeType(store, 'recipe', { version: 1, label: 'Recipe card', fields: [title, steps, cook] }));
+  assert.equal(store.getType('recipe')!.version, 2);
+
+  store.createEntry('recipe', { title: 'Soup' });
+  assert.equal(store.getType('recipe')!.version, 2, 'the first entry does not change the type');
+
+  refused(changeType(store, 'recipe', { version: 2, label: 'Recipe card', fields: [{ ...title, kind: 'number' }, steps, cook] }));
+  assert.equal(store.getType('recipe')!.version, 2, 'a refused change writes nothing, version included');
+});
+
+test('a stale field list is refused, even when it would only remove nothing new', () => {
+  // Anouk's case: A opened the type, B added Source, then A saved its old list without it.
+  const store = fresh();
+  makeRecipe(store);
+  const opened = store.getType('recipe')!.version;
+
+  ok(changeType(store, 'recipe', { version: opened, label: 'Recipe', fields: [title, steps, cook, { label: 'Source', kind: 'text', required: false }] }));
+
+  const stale = refused(changeType(store, 'recipe', { version: opened, label: 'Recipe', fields: [title, steps] }));
+  assert.match(stale.message, /"Recipe" changed since you opened it, so this change was not saved\. Load it again/);
+  assert.equal(store.getType('recipe')!.fields.find((f) => f.key === 'source')!.hidden, false, 'Source stays visible');
+});
+
+test('a stale save cannot quietly make a required field optional again', () => {
+  // Marisol's case: B made Title required; A is older and only relabels the type.
+  const store = fresh();
+  makeRecipe(store);
+  const opened = store.getType('recipe')!.version;
+
+  ok(changeType(store, 'recipe', { version: opened, label: 'Recipe', fields: [{ ...title, required: true }, steps, cook] }));
+
+  refused(changeType(store, 'recipe', { version: opened, label: 'Recipe card', fields: [{ ...title, required: false }, steps, cook] }));
+  const type = store.getType('recipe')!;
+  assert.equal(type.label, 'Recipe', 'the stale label did not land');
+  assert.equal(type.fields.find((f) => f.key === 'title')!.required, true, 'Title is still required');
+});
+
+test('the version check comes before any other rule, so a stale save gets the stale message', () => {
+  const store = fresh();
+  makeRecipe(store);
+  const stale = refused(changeType(store, 'recipe', { version: 99, label: '', fields: [] }));
+  assert.match(stale.message, /changed since you opened it/);
 });

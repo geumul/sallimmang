@@ -25,7 +25,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
    which. Check and change happen in one transaction. No stored entry is ever invalid.
 6. References live in their own table with real foreign keys. Deleting something that's pointed at is refused, and the
    person is told what points at it.
-7. Every entry has a version. Update and delete must send it. Missing or stale is refused, never overwritten.
+7. Every entry has a version. Update and delete must send it. Missing or stale is refused, never overwritten. Types too:
+   a type change carries the type's version, and a stale one is refused.
 8. Entry ids are UUIDs.
 9. One validator. The API and the forms both go through it. The admin gets no private door.
 

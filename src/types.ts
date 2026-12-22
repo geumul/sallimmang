@@ -19,6 +19,9 @@ export type FieldChange = {
 };
 
 export type TypeChange = {
+  // The version of the type the person was editing. Must be the type's current version, or the change is
+  // refused: a save from an old copy of the form must not quietly undo a change made since.
+  version: number;
   // The type's key, if it is being fixed. Refused once the type has an entry.
   key?: string;
   label: string;
@@ -87,6 +90,12 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
   return store.transaction((): RuleResult => {
     const current = store.getType(key);
     if (!current) return refuse(`There's no type with the key "${key}".`);
+    if (change.version !== current.version) {
+      return refuse(
+        `"${current.label}" changed since you opened it, so this change was not saved. ` +
+          'Load it again, check what is there now, and make the change again.',
+      );
+    }
 
     const label = change.label.trim();
     if (label === '') return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`);
