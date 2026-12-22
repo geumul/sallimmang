@@ -79,7 +79,7 @@ function problemWith(field: FieldDef, value: unknown): string | undefined {
       // JSON has already rounded a whole number this big, so storing it would store the wrong one.
       if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
         return (
-          `${field.label} is too big to keep exactly. Numbers can have about 15 digits. ` +
+          `${field.label} is too big to keep exactly. The largest whole number is 9007199254740991, above or below zero. ` +
           'Keep longer ones, like serial numbers, in a text field.'
         );
       }

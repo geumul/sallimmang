@@ -72,7 +72,7 @@ test('a whole number JSON has already rounded is refused', () => {
     {
       key: 'cook_time',
       message:
-        'Cook time is too big to keep exactly. Numbers can have about 15 digits. ' +
+        'Cook time is too big to keep exactly. The largest whole number is 9007199254740991, above or below zero. ' +
         'Keep longer ones, like serial numbers, in a text field.',
     },
   ]);
