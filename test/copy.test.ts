@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { FieldDef } from '../src/store.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { openStore, type FieldDef } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { start, withStore } from './server.ts';
 
@@ -129,4 +130,53 @@ test("what's deleted or saved over isn't in the file anymore, so it doesn't go a
   assert.equal(found(/kept-\d+/g), 20);
   assert.equal(found(/old-words-\d+/g), 0);
   assert.equal(found(/deleted-words-\d+/g), 0);
+});
+
+// Anouk's mix from #54: SQLite moves rows between pages as they come and go, and the old spot isn't a deleted one.
+test("what's deleted isn't left behind where SQLite moved it from, either", () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-moved-')), 'data.sqlite');
+  let seed = 77;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const value = (mark: string) => `${mark};`.repeat(Math.floor([80, 200, 400, 900][rnd(4)]! / (mark.length + 1)));
+  const live: { id: string; version: number; mark: string }[] = [];
+  const dead: string[] = [];
+  withStore(file, (store) => {
+    store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
+    for (let i = 0; i < 100; i++) {
+      const what = rnd(10);
+      const mark = `m${i}z`;
+      if (what < 5 || live.length === 0) {
+        live.push({ id: store.createEntry('recipe', { name: value(mark) }).id, version: 1, mark });
+        continue;
+      }
+      const at = rnd(live.length);
+      const entry = live[at]!;
+      dead.push(entry.mark);
+      if (what < 7) {
+        store.updateEntry('recipe', entry.id, entry.version++, { name: value(mark) });
+        entry.mark = mark;
+      } else {
+        store.deleteEntry('recipe', entry.id, entry.version);
+        live.splice(at, 1);
+      }
+    }
+  });
+  const bytes = readFileSync(file).toString('latin1');
+  assert.deepEqual(live.filter(({ mark }) => !bytes.includes(`${mark};`)), []);
+  assert.deepEqual(dead.filter((mark) => bytes.includes(`${mark};`)), []);
+});
+
+test('stopping while something else reads the file still stops, loses nothing, and says the wipe is not done', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-held-')), 'data.sqlite');
+  const store = openStore(file);
+  store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
+  store.createEntry('recipe', { name: 'Dal' });
+  const viewer = new DatabaseSync(file);
+  viewer.exec('BEGIN');
+  viewer.prepare('SELECT * FROM entry').all();
+  assert.equal(store.close(), false);
+  viewer.close();
+  const again = openStore(file);
+  assert.equal(again.listEntries('recipe').entries[0]!.data.name, 'Dal');
+  assert.equal(again.close(), true);
 });

@@ -1,9 +1,9 @@
 import { buildApp } from './app.ts';
 import { listenErrorMessage } from './listen-error.ts';
-import { ConfigError, loadConfig } from './config.ts';
+import { ConfigError, loadConfig, type Config } from './config.ts';
 import { openStore, StoreError, type Store } from './store.ts';
 
-let config;
+let config: Config;
 try {
   config = loadConfig(process.env);
 } catch (error) {
@@ -31,7 +31,12 @@ const app = buildApp({ store, password: config.password, logger: true });
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
   await app.close();
-  store.close();
+  if (!store.close()) {
+    console.error(
+      `sallimmang: everything is saved, but some of what you deleted may still be in ${config.dbPath}. ` +
+        'Close anything else that has it open and check the disk has room, then start sallimmang and stop it once before you give the file to anybody.',
+    );
+  }
   process.exit(0);
 }
 
