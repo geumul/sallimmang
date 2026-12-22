@@ -381,15 +381,20 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   }</p>`;
 }
 
-// Why an entry can't be deleted: every entry in the way, by name and linked. For a removed field, a link to remove its values.
+// Why an entry can't be deleted: every entry in the way, by name and linked. For a removed field, a link to remove its
+// values, ahead of the names so that the way out isn't behind 50 other links.
 function pointedBox(groups: readonly PointingGroup[]): Html {
   return html`<div role="alert" tabindex="-1" autofocus>
-${groups.map(
-  (group) => html`<p>${group.before}${group.entries.map(
+${groups.map((group) => {
+  const names = html`${group.lead} ${group.entries.map(
     (entry, i) => html`${i > 0 ? ', ' : ''}<a href="/admin/types/${group.type}/entries/${entry.id}">${entry.name}</a>`,
-  )}${group.more > 0 ? `, and ${group.more} more` : ''}${group.after}</p>
-${group.removed ? html`<p><a href="/admin/types/${group.type}/fields/${group.field}/purge">Remove its values</a></p>` : ''}`,
-)}
+  )}${group.more > 0 ? `, and ${group.more} more` : ''}.`;
+  return group.removed
+    ? html`<p>${group.says}</p>
+<p><a href="/admin/types/${group.type}/fields/${group.field}/purge">Remove its values</a></p>
+<p>${names}</p>`
+    : html`<p>${group.says} ${names}</p>`;
+})}
 </div>`;
 }
 

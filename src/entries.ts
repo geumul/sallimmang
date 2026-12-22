@@ -16,10 +16,10 @@ const NAMED = 50;
 
 // The entries that point at the one somebody wants to delete through one field of one type.
 export type PointingGroup = {
-  // The whole sentence is `before`, the names, then `after`. In pieces, so a page can link each name.
-  before: string;
+  // The whole line is `says`, then `lead` and the names. In pieces, so a page can link each name.
+  says: string;
+  lead: string;
   more: number;
-  after: string;
   type: string;
   field: string;
   // The field was removed from its type, so the way out is to remove its values.
@@ -81,8 +81,8 @@ export function deleteEntry(store: Store, typeKey: string, id: string, version: 
   });
 }
 
-export function pointingSentence({ before, entries, more, after }: PointingGroup): string {
-  return `${before}${entries.map((entry) => entry.name).join(', ')}${more > 0 ? `, and ${more} more` : ''}${after}`;
+export function pointingSentence({ says, lead, entries, more }: PointingGroup): string {
+  return `${says} ${lead} ${entries.map((entry) => entry.name).join(', ')}${more > 0 ? `, and ${more} more` : ''}.`;
 }
 
 // One group for each type and field that points at the entry.
@@ -101,15 +101,15 @@ function pointingAt(store: Store, target: Entry): PointingGroup[] {
     const entries = ids.slice(0, NAMED).map((id) => ({ id, name: entryName(type, store.getEntry(typeKey, id)!) }));
     const count = ids.length;
     const more = count - entries.length;
-    const many = count === 1 ? '1 entry' : `${count} entries`;
-    const before =
-      `Not deleted: ${many} ${count === 1 ? 'points' : 'point'} at "${name}" through "${field.label}"` +
-      `${field.hidden ? ', a removed field' : ''}: `;
+    const one = count === 1;
+    const found = `Not deleted: ${one ? '1 entry points' : `${count} entries point`} at "${name}" through "${field.label}"`;
+    // What to do comes before the names: a screen reader reads each linked name twice, and there can be 50 (#57).
     // Nobody can change a removed field on the entry form, so its way out is to remove the values.
-    const after = field.hidden
-      ? `. Remove the values of "${field.label}", then delete. ` +
-        `That takes "${field.label}" out of every ${type.label} entry, not only ${count === 1 ? 'this one' : 'these'}, and can't be undone.`
-      : `. Change ${count === 1 ? 'that' : 'those'} first, then delete.`;
-    return { before, more, after, type: typeKey, field: fieldKey, removed: field.hidden, count, entries };
+    const says = field.hidden
+      ? `${found}, a removed field. Remove the values of "${field.label}", then delete. ` +
+        `That takes "${field.label}" out of every ${type.label} entry, not only ${one ? 'this one' : 'these'}, and can't be undone.`
+      : `${found}. Change ${one ? 'it' : 'them'} first, then delete.`;
+    const lead = one ? 'It is:' : 'They are:';
+    return { says, lead, more, type: typeKey, field: fieldKey, removed: field.hidden, count, entries };
   });
 }
