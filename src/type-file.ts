@@ -11,9 +11,20 @@ import type { FieldDef, Store, TypeRecord } from './store.ts';
 import { changeType, createType, kindName, type RuleResult } from './types.ts';
 
 // Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
-// is wrong instead of "update this one". Once there is a 2, `writeTypeFile` puts the lowest version that covers what is
-// in the file, so a plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads them all.
-export const FILE_VERSION = 1;
+// is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
+// plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
+export const FILE_VERSION = 2;
+
+// The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
+const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2 };
+
+function versionFor(types: readonly TypeRecord[]): number {
+  let version = 1;
+  for (const type of types) {
+    for (const field of type.fields) version = Math.max(version, VERSION_OF_KIND[field.kind] ?? FILE_VERSION);
+  }
+  return version;
+}
 
 export type FileField = { key: string; label: string; kind: string; required: boolean; removed: boolean };
 export type FileType = { key: string; label: string; fields: FileField[] };
@@ -45,7 +56,7 @@ export type LoadResult =
 export function writeTypeFile(types: readonly TypeRecord[]): string {
   // Removed fields are in it. Without them their keys look free on the next machine.
   const file = {
-    sallimmang: FILE_VERSION,
+    sallimmang: versionFor(types),
     types: types.map(({ key, label, fields }) => ({
       key,
       label,
@@ -81,13 +92,28 @@ export function readTypeFile(text: string): TypeFile {
   if (typeof file.sallimmang === 'number' && file.sallimmang > FILE_VERSION) {
     return unreadable('It was saved by a newer sallimmang. Update this one, then load the file again.');
   }
-  if (file.sallimmang !== FILE_VERSION) return unreadable(`"sallimmang" at the top has to be ${FILE_VERSION}.`);
+  if (typeof file.sallimmang !== 'number' || !Number.isInteger(file.sallimmang) || file.sallimmang < 1) {
+    return unreadable(`"sallimmang" at the top has to be a number from 1 to ${FILE_VERSION}.`);
+  }
   try {
     onlyNames(file, ['sallimmang', 'types'], 'The top of the file');
     if (!Array.isArray(file.types)) throw new NotReadable('"types" has to be a list.');
     if (file.types.length === 0) throw new NotReadable('There are no types in it.');
     const types = file.types.map(readType);
     refuseTwice(types.map((type) => type.key), 'The file');
+    // A kind the file's own version doesn't have yet is refused here, not left for the type rules to call "not a kind".
+    for (const type of types) {
+      for (const field of type.fields) {
+        const needs = VERSION_OF_KIND[field.kind];
+        // A kind that isn't known at all is not this check's business: the type rules say it isn't one of the kinds.
+        if (needs !== undefined && needs > file.sallimmang) {
+          throw new NotReadable(
+            `Field "${field.key}" of "${type.key}" is ${kindName(field.kind)}, which a file saved as version ${file.sallimmang} can't hold. ` +
+              'Save the file again from the sallimmang that has it, or change the field.',
+          );
+        }
+      }
+    }
     return { ok: true, types };
   } catch (error) {
     if (error instanceof NotReadable) return unreadable(error.message);

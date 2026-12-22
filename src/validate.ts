@@ -3,7 +3,7 @@
 
 import type { Data, FieldDef } from './store.ts';
 
-export const FIELD_KINDS = ['text', 'long_text', 'number'] as const;
+export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no'] as const;
 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -84,6 +84,9 @@ function problemWith(field: FieldDef, value: unknown): string | undefined {
         );
       }
       return undefined;
+    case 'yes_no':
+      // A script sends true or false. "yes", "Yes" and 1 are not answers here, so they are refused, not guessed at.
+      return typeof value === 'boolean' ? undefined : `${field.label} has to be true or false, not ${JSON.stringify(value)}.`;
     default:
       throw new Error(`field "${field.key}" has a kind this version doesn't know: "${field.kind}"`);
   }

@@ -322,9 +322,12 @@ function isKind(kind: string): boolean {
 }
 
 function notAKind(label: string, kind: string): string {
-  return `"${label}" has the kind "${kind}", which isn't one of text, long text or number.`;
+  return `"${label}" has the kind "${kind}", which isn't one of ${FIELD_KINDS.map(kindName).join(', ')}.`;
 }
 
+// What a person reads for a kind. The stored name is for scripts.
 export function kindName(kind: string): string {
-  return kind === 'long_text' ? 'long text' : kind;
+  if (kind === 'long_text') return 'long text';
+  if (kind === 'yes_no') return 'yes or no';
+  return kind;
 }

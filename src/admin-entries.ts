@@ -103,6 +103,8 @@ export function readEntryForm(
 }
 
 function valueOf(kind: string, text: string): unknown {
+  // The dropdown sends "true" or "false", or blank for no answer. Anything else is passed on as text and refused.
+  if (kind === 'yes_no') return text === 'true' ? true : text === 'false' ? false : text;
   // Typed text is stored with LF, like the values a script writes. A browser's CRLF would change every line.
   if (kind !== 'number') return lineEndings(text);
   const trimmed = text.trim();
@@ -128,7 +130,8 @@ export function personTime(iso: string): string {
 }
 
 export function entryName(type: TypeRecord, entry: Entry): string {
-  for (const field of visibleFieldsOf(type)) {
+  // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything.
+  for (const field of visibleFieldsOf(type).filter((f) => f.kind !== 'yes_no')) {
     const text = textIn(entry.data, field.key).trim();
     if (text !== '') return text.length > 80 ? `${text.slice(0, 80)}…` : text;
   }
@@ -228,6 +231,13 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   const describedBy = error === undefined ? html`` : html` aria-describedby="${errorId}" aria-invalid="true"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
+  if (field.kind === 'yes_no') {
+    // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
+    const choices: [string, string][] = [['', 'No answer yet'], ['true', 'Yes'], ['false', 'No']];
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}>${choices.map(
+      ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
+    )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>`;
+  }
   // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
   // so one is added after the tag to keep a value that starts with one.
   const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);

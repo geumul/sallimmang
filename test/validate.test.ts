@@ -152,3 +152,28 @@ test('hide a field, save the entry without touching it: the hidden value is stil
   assert.ok(saved.ok);
   assert.deepEqual(store.getEntry('recipe', entry.id)!.data, { title: 'Stew', notes: 'from gran' });
 });
+
+test('yes or no takes true or false, and blank is no answer yet', () => {
+  const fields = [field('vegetarian', 'Vegetarian', 'yes_no')];
+  assert.deepEqual(accepted({ vegetarian: false }, {}, fields), { vegetarian: false });
+  assert.deepEqual(accepted({ vegetarian: true }, { vegetarian: false }, fields), { vegetarian: true });
+  assert.deepEqual(accepted({ vegetarian: null }, { vegetarian: true }, fields), { vegetarian: null });
+  assert.deepEqual(accepted({ vegetarian: '' }, { vegetarian: true }, fields), { vegetarian: null });
+});
+
+test('yes or no refuses anything but true or false, with what was sent', () => {
+  const fields = [field('vegetarian', 'Vegetarian', 'yes_no')];
+  for (const bad of ['yes', 'false', 'Yes', 1, 0]) {
+    assert.deepEqual(
+      refusals({ vegetarian: bad }, {}, fields).fields,
+      [{ key: 'vegetarian', message: `Vegetarian has to be true or false, not ${JSON.stringify(bad)}.` }],
+      String(bad),
+    );
+  }
+});
+
+test('a required yes or no is answered by false, and refused while empty', () => {
+  const fields = [field('vegetarian', 'Vegetarian', 'yes_no', { required: true })];
+  assert.deepEqual(accepted({ vegetarian: false }, {}, fields), { vegetarian: false });
+  assert.deepEqual(refusals({}, {}, fields).fields, [{ key: 'vegetarian', message: 'Vegetarian is required. Fill it in.' }]);
+});

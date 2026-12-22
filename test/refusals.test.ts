@@ -20,6 +20,7 @@ import { listenErrorMessage } from '../src/listen-error.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
+import { FILE_VERSION } from '../src/type-file.ts';
 
 const file = fileURLToPath(new URL('../docs/refusals.md', import.meta.url));
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -266,7 +267,7 @@ async function collect(t: TestContext): Promise<string> {
     say('Not JSON', await load('{ "sallimmang": 1, '));
     say('Some other file', await load('{ "name": "sallimmang" }'));
     say('Not UTF-8', await admin('POST', '/admin/load-types', { form: { not_utf8: '1' } }));
-    say('From a newer sallimmang', await load('{ "sallimmang": 2, "types": [] }'));
+    say('From a newer sallimmang', await load(`{ "sallimmang": ${FILE_VERSION + 1}, "types": [] }`));
     say('Changed by hand: the number at the top', await load('{ "sallimmang": "1", "types": [] }'));
     say('Changed by hand: no list of types', await load('{ "sallimmang": 1 }'));
     say('Changed by hand: an empty list', await load('{ "sallimmang": 1, "types": [] }'));

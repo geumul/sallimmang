@@ -93,7 +93,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Day" has the kind "date", which isn't one of text, long text or number.
+> "Day" has the kind "date", which isn't one of text, long text, number, yes or no.
 >
 > Go to:
 >
@@ -233,7 +233,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be 1.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 2.
 
 **Changed by hand: no list of types**
 
@@ -273,7 +273,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text or number.
+> "Title" has the kind "colour", which isn't one of text, long text, number, yes or no.
 
 **Asks for something the entries here don't meet**
 
