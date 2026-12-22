@@ -237,10 +237,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  app.get<{ Params: { key: string } }>('/types/:key/entries/new', async (request, reply) => {
+  app.get<{ Params: { key: string }; Querystring: { added?: string } }>('/types/:key/entries/new', async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
-    return sendHtml(reply, 200, entryFormPage({ type, values: blankValues(type), version: 0 }));
+    const added = request.query.added ? store.getEntry(type.key, String(request.query.added)) : undefined;
+    return sendHtml(reply, 200, entryFormPage({ type, values: blankValues(type), version: 0, added }));
   });
 
   app.post<{ Params: { key: string } }>('/types/:key/entries', async (request, reply) => {
@@ -249,7 +250,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const { values, data, lost } = readEntryForm(type, formOf(request));
     if (lost.length > 0) return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure: lostFailure(lost) }));
     const result = createEntry(store, type.key, data);
-    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
+    // On to a blank form, not the new entry's own: typing the next one there would save over this one.
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/new?added=${result.entry.id}`, 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
     const failure = { message: result.message, fields: result.fields };
     return sendHtml(reply, 422, entryFormPage({ type, values, version: 0, failure }));

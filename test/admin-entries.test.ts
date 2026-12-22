@@ -99,16 +99,33 @@ test('a new entry form has a box for each visible field and none for a removed o
   assert.doesNotMatch(res.body, /name="f_old"/);
 });
 
-test('adding an entry saves it and opens it, with the saved line', async (t) => {
+test('adding an entry saves it and gives a blank form for the next one, naming what was added', async (t) => {
   const { store, send } = await setUp(t);
   const res = await send('POST', '/admin/types/recipe/entries', { f_title: 'Soup', f_steps: '1. Boil', f_cook_time: ' 12 ' });
   assert.equal(res.statusCode, 303);
   const entry = store.listEntries('recipe').entries[0]!;
-  assert.equal(res.headers.location, `/admin/types/recipe/entries/${entry.id}?saved=1`);
+  assert.equal(res.headers.location, `/admin/types/recipe/entries/new?added=${entry.id}`);
   assert.deepEqual(entry.data, { title: 'Soup', steps: '1. Boil', cook_time: 12 });
   assert.equal(store.getType('recipe')?.hasEntries, true);
-  const shown = await send('GET', `/admin/types/recipe/entries/${entry.id}?saved=1`);
-  assert.match(shown.body, /Saved\./);
+  const next = await send('GET', String(res.headers.location));
+  assert.match(next.body, new RegExp(`Added Soup\\. <a href="/admin/types/recipe/entries/${entry.id}">Open it</a>`));
+  // The next save adds a second entry. It can't change the first: the form posts to the list, with no version.
+  assert.match(next.body, /<form method="post" action="\/admin\/types\/recipe\/entries" /);
+  assert.doesNotMatch(next.body, /name="version"|value="Soup"|Boil/);
+});
+
+test('the line naming an added entry is left out when there is no such entry', async (t) => {
+  const { send } = await setUp(t);
+  const res = await send('GET', '/admin/types/recipe/entries/new?added=nothing');
+  assert.equal(res.statusCode, 200);
+  assert.doesNotMatch(res.body, /Added /);
+});
+
+test('an entry\'s own page links to a blank form', async (t) => {
+  const { store, send } = await setUp(t);
+  const made = store.createEntry('recipe', { title: 'Soup' });
+  const res = await send('GET', `/admin/types/recipe/entries/${made.id}`);
+  assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries\/new">Add another entry<\/a>/);
 });
 
 test('a refused new entry names the field, keeps what was typed, and does not save', async (t) => {
