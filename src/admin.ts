@@ -6,14 +6,16 @@
 // that isn't saved, but it isn't lost either: the answer holds what was sent (see loggedOutPage).
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  brokenPage,
   homePage,
   loggedOutPage,
   loginPage,
   notFoundPage,
   refusedOriginPage,
   tokensPage,
+  tooBigPage,
   NOTICE_ENTRIES,
   typeFormPage,
   type FieldRow,
@@ -86,6 +88,21 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (path === LOGIN_PATH || sessionOf(request)) return;
     if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
     return sendHtml(reply, 401, loggedOutPage(path, formOf(request)));
+  });
+
+  // A person is reading, so these are pages too, not the web server's JSON.
+  app.setNotFoundHandler(async (_request, reply) => sendHtml(reply, 404, notFoundPage()));
+
+  app.setErrorHandler<FastifyError>((error, request, reply) => {
+    const signedIn = sessionOf(request) !== undefined;
+    const status = error.statusCode ?? 500;
+    if (status === 413) return sendHtml(reply, 413, tooBigPage(signedIn));
+    if (status < 500) return reply.send(error);
+    request.log.error(error);
+    // What was typed is handed back, except a password.
+    const path = pathOf(request);
+    const again = request.method === 'POST' && path !== LOGIN_PATH ? { action: path, sent: formOf(request) } : undefined;
+    return sendHtml(reply, 500, brokenPage(signedIn, again));
   });
 
   // Login
