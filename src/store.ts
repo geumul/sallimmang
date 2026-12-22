@@ -1,7 +1,7 @@
 // The only module that knows SQLite exists. Everything else talks to the database through this file.
 //
 // The database file is the export, so it is kept in rollback-journal mode (`delete`), not WAL: after a
-// commit the main file holds everything, and copying that one file is a full backup.
+// commit the main file holds everything, so stop the server, then copy that one file: that is a full backup.
 //
 // Rules this module does not enforce (they live in the type rules and the validator): which schema
 // changes are allowed, what a valid entry looks like, and whether a key may change. It stores what it
@@ -367,12 +367,8 @@ export function openStore(path: string): Store {
     db.exec('PRAGMA foreign_keys = ON');
     const version = scalar(db, 'PRAGMA user_version');
 
-    if (version > SCHEMA_VERSION) {
-      throw new StoreError(
-        `${path} was written by a newer sallimmang (schema ${version}); this one understands schema ${SCHEMA_VERSION}. ` +
-          'Start the newer version on this file, or point SALLIMMANG_DB at a different file.',
-      );
-    }
+    // Identity before version: a stranger's database with a high user_version must not be told
+    // that a newer sallimmang wrote it.
     if (version === 0) {
       const tables = scalar(db, 'SELECT count(*) FROM sqlite_schema');
       if (tables !== 0) {
@@ -381,10 +377,15 @@ export function openStore(path: string): Store {
             'Point SALLIMMANG_DB at a new file, or at the file this sallimmang wrote.',
         );
       }
-    } else if (version !== SCHEMA_VERSION) {
-      throw new StoreError(`${path} has schema ${version}, which this version cannot open`);
     } else if (scalar(db, 'PRAGMA application_id') !== APPLICATION_ID) {
       throw new StoreError(`${path} is not a sallimmang database. Point SALLIMMANG_DB at a different file.`);
+    } else if (version > SCHEMA_VERSION) {
+      throw new StoreError(
+        `${path} was written by a newer sallimmang (schema ${version}); this one understands schema ${SCHEMA_VERSION}. ` +
+          'Start the newer version on this file, or point SALLIMMANG_DB at a different file.',
+      );
+    } else if (version !== SCHEMA_VERSION) {
+      throw new StoreError(`${path} has schema ${version}, which this version cannot open`);
     }
 
     const mode = db.prepare('PRAGMA journal_mode = delete').get() as { journal_mode: string };

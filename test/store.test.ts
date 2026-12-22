@@ -216,6 +216,20 @@ test('a newer file in WAL mode is refused before its journal mode is changed', (
   after.close();
 });
 
+test('a stranger\'s database with a high user_version is told it is not ours, not that a newer sallimmang wrote it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-photos-'));
+  const path = join(dir, 'photos.sqlite');
+  const raw = new DatabaseSync(path);
+  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 7');
+  raw.close();
+  assert.throws(() => openStore(path), (error: unknown) => {
+    assert.ok(error instanceof StoreError);
+    assert.match(error.message, /is not a sallimmang database/);
+    assert.doesNotMatch(error.message, /newer/);
+    return true;
+  });
+});
+
 test('a SQLite file that belongs to something else is refused, and gets none of our tables', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sallimmang-foreign-'));
   const path = join(dir, 'photos.sqlite');
