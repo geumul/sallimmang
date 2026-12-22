@@ -544,3 +544,18 @@ test('after adding an entry the keyboard starts in the first box, whatever its k
     assert.doesNotMatch(blank, / autofocus|describedby="added/, kind);
   }
 });
+
+test('a field brought back while the form was open shows what is stored on the refused page, so saving again keeps it', async (t) => {
+  const { store, send } = await setUp(t, withStepsRemoved());
+  const entry = store.createEntry('recipe', { title: 'Soup', steps: 'Chop and boil.' });
+  const url = `/admin/types/recipe/entries/${entry.id}`;
+  // Opened without a box for Steps. Then someone brings the field back in another tab.
+  store.updateType('recipe', { label: 'Recipe', fields });
+  const refused = await send('POST', url, { version: '1', f_title: '', f_cook_time: '' });
+  assert.equal(refused.statusCode, 422);
+  const steps = refused.body.match(/<textarea[^>]*name="f_steps"[^>]*>\n([^<]*)<\/textarea>/)?.[1];
+  assert.equal(steps, 'Chop and boil.');
+  const saved = await send('POST', url, { version: '1', f_title: 'Soup', f_steps: steps, f_cook_time: '' });
+  assert.equal(saved.statusCode, 303);
+  assert.equal(store.getEntry('recipe', entry.id)!.data['steps'], 'Chop and boil.');
+});
