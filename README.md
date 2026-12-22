@@ -11,7 +11,7 @@ copy the file.
 From nothing to your own recipe in your own script.
 
 **1. Get Node 24 or newer.** Node is the free program that sallimmang runs on. To see if you have it, open a terminal (on
-Windows, PowerShell), type `node --version` and press Enter. If the number starts with less than 24, or you're told there's
+Windows, PowerShell), type `node --version` and press Enter. If the number is below 24, or you're told there's
 no such command, install it from [nodejs.org](https://nodejs.org), then open a new terminal.
 
 **2. Get sallimmang.**
