@@ -66,7 +66,7 @@ body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 40rem; m
 fieldset { margin: 1rem 0; min-width: 0; }
 nav ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
 nav form { margin: 0; }
-input, select, button { font: inherit; }
+input, select, textarea, button { font: inherit; }
 input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; }
 button { min-height: 2.75rem; padding: 0 1rem; border: 2px solid #1c3f94; border-radius: 4px; background: #fff; color: #1c3f94; cursor: pointer; }
 button.main { background: #1c3f94; color: #fff; }
