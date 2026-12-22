@@ -438,6 +438,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > They are: Soup, Bread.
 
+**Deleting an entry that only entries the token can't see point at**
+
+> Not deleted: 2 entries this token can't see point at "Ana". Try deleting "Ana" in the admin: the page there says what to do.
+
+**The same, with some the token can see too**
+
+> Not deleted: 1 entry points at "Ana" through "Owner". Change it first, then delete. It is: Rex. 2 entries this token can't see also point at "Ana". Try deleting "Ana" in the admin: the page there says what to do.
+
 ## API
 
 **No token**
@@ -451,6 +459,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **Writing with a read token**
 
 > This token can only read. To change things, use a read+write token.
+
+**A type the token was not made for**
+
+> This token can't open "member". Make a token with that type ticked.
 
 **A path that does not exist**
 
@@ -686,4 +698,4 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 2. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 3. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.

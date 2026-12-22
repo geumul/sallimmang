@@ -1,6 +1,6 @@
 // What an entry is called: on the admin's pages, and in a refusal that names it.
 
-import type { Data, Entry, Store, TypeRecord } from './store.ts';
+import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord } from './store.ts';
 
 // What an entry has in a field, as text. hasOwn, because every object has a "constructor", and that's a fine key.
 export function textIn(data: Data | undefined, key: string): string {
@@ -9,8 +9,8 @@ export function textIn(data: Data | undefined, key: string): string {
   return typeof value === 'string' ? value : String(value);
 }
 
-export function entryName(store: Store, type: TypeRecord, entry: Entry): string {
-  return namesOf(store, type, [entry])[0]![0] ?? 'Untitled entry';
+export function entryName(store: Store, type: TypeRecord, entry: Entry, opens: Opens): string {
+  return namesOf(store, type, [entry], opens)[0]![0] ?? 'Untitled entry';
 }
 
 // The name each gets in a list of links. Where two would read the same, each of those also gets the field that tells them
@@ -19,9 +19,10 @@ export function listNames(
   store: Store,
   type: TypeRecord,
   entries: readonly Entry[],
+  opens: Opens,
   join = (name: string, more: string): string => `${name}, ${more}`,
 ): string[] {
-  const names = namesOf(store, type, entries);
+  const names = namesOf(store, type, entries, opens);
   const more = tellingApart(names);
   return names.map(([name = 'Untitled entry'], i) => (more[i] === undefined ? name : join(name, more[i])));
 }
@@ -53,13 +54,15 @@ export function tellingApart(names: readonly string[][]): (string | undefined)[]
 // An entry with a reference filled in is called, in this order: its text, what it points at, its numbers and dates, its
 // choices. "Ana – Blue" says more about a booking than its date does. Without one the fields go in their own order,
 // choices last.
-export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[]): string[][] {
+//
+// `opens` is who is being told. What they can't open counts as having no name: a name is borrowed here and nowhere else.
+export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[], opens: Opens): string[][] {
   const references = type.fields.filter((f) => !f.hidden && f.kind === 'reference');
   const targets = references.length === 0 ? new Map<string, Entry>() : store.targetsOf(entries.map((entry) => entry.id));
   const types = new Map<string, TypeRecord>();
   const nameOfTarget = (id: string): string | undefined => {
     const target = targets.get(id);
-    if (!target) return undefined;
+    if (!target || !canOpen(opens, target.type)) return undefined;
     let targetType = types.get(target.type);
     if (!targetType) types.set(target.type, (targetType = store.getType(target.type)!));
     // Its own name only, never from what it points at in turn: one level, and no going round in circles.

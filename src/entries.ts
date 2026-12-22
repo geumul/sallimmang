@@ -3,7 +3,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { entryName, listNames } from './entry-name.ts';
-import type { Entry, Store, TypeRecord } from './store.ts';
+import { canOpen, type Entry, type Opens, type Store, type TypeRecord } from './store.ts';
 import { validateEntry, type FieldError, type Lookup } from './validate.ts';
 
 export type Refusal =
@@ -30,7 +30,15 @@ export type PointingGroup = {
   entries: { id: string; name: string }[];
 };
 
-export type PointedAt = { ok: false; reason: 'pointed-at'; groups: PointingGroup[] };
+export type PointedAt = {
+  ok: false;
+  reason: 'pointed-at';
+  // What the one being deleted is called.
+  name: string;
+  groups: PointingGroup[];
+  // How many entries point at it from types the caller can't open. They're in no group: a count is all that's said.
+  unseen: number;
+};
 
 export function lookupIn(store: Store): Lookup {
   return (type, id) => ({ label: store.getType(type)?.label ?? type, found: store.getEntry(type, id) !== undefined });
@@ -74,15 +82,22 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
   });
 }
 
-export function deleteEntry(store: Store, typeKey: string, id: string, version: number): { ok: true } | Refusal | PointedAt {
+// `opens` is what the caller can open, and decides what a refusal may say. The admin's is 'every'.
+export function deleteEntry(
+  store: Store,
+  typeKey: string,
+  id: string,
+  version: number,
+  opens: Opens,
+): { ok: true } | Refusal | PointedAt {
   return store.transaction((): { ok: true } | Refusal | PointedAt => {
     if (!store.getType(typeKey)) return { ok: false, reason: 'no-type' };
     const current = store.getEntry(typeKey, id);
     if (!current) return { ok: false, reason: 'no-entry' };
     // Before what points at it: someone working from an old copy is told to look again first.
     if (current.version !== version) return { ok: false, reason: 'stale', currentVersion: current.version };
-    const groups = pointingAt(store, current);
-    if (groups.length > 0) return { ok: false, reason: 'pointed-at', groups };
+    const pointed = pointingAt(store, current, opens);
+    if (pointed.groups.length > 0 || pointed.unseen > 0) return { ok: false, reason: 'pointed-at', ...pointed };
     const deleted = store.deleteEntry(typeKey, id, version);
     if (deleted.ok) return deleted;
     return deleted.reason === 'stale' ? deleted : { ok: false, reason: 'no-entry' };
@@ -93,22 +108,41 @@ export function pointingSentence({ says, lead, entries, more }: PointingGroup): 
   return `${says} ${lead} ${entries.map((entry) => entry.name).join(', ')}${more > 0 ? `, and ${more} more` : ''}.`;
 }
 
-// One group for each type and field that points at the entry.
-function pointingAt(store: Store, target: Entry): PointingGroup[] {
+// The whole refusal, for a caller that gets it as text.
+export function pointedSentence({ name, groups, unseen }: PointedAt): string {
+  const seen = groups.map(pointingSentence);
+  if (unseen === 0) return seen.join(' ');
+  const one = unseen === 1;
+  const also = seen.length > 0;
+  const rest =
+    `${also ? '' : 'Not deleted: '}${one ? '1 entry' : `${unseen} entries`} this token can't see ` +
+    `${also ? 'also ' : ''}${one ? 'points' : 'point'} at "${name}". ` +
+    `Try deleting "${name}" in the admin: the page there says what to do.`;
+  return [...seen, rest].join(' ');
+}
+
+// One group for each type and field that points at the entry, and a bare count of the entries the caller can't open.
+function pointingAt(store: Store, target: Entry, opens: Opens): { name: string; groups: PointingGroup[]; unseen: number } {
   const found = new Map<string, { type: string; field: string; ids: string[] }>();
+  // By id: an entry that points through two fields is one entry.
+  const unseen = new Set<string>();
   for (const { type, field, id } of store.referrers(target.id)) {
+    if (!canOpen(opens, type)) {
+      unseen.add(id);
+      continue;
+    }
     const at = JSON.stringify([type, field]);
     const group = found.get(at) ?? { type, field, ids: [] };
     group.ids.push(id);
     found.set(at, group);
   }
-  const name = entryName(store, store.getType(target.type)!, target);
-  return [...found.values()].map(({ type: typeKey, field: fieldKey, ids }) => {
+  const name = entryName(store, store.getType(target.type)!, target, opens);
+  const groups = [...found.values()].map(({ type: typeKey, field: fieldKey, ids }) => {
     const type = store.getType(typeKey)!;
     const field = type.fields.find((f) => f.key === fieldKey)!;
     const listed = ids.slice(0, NAMED).map((id) => store.getEntry(typeKey, id)!);
     // In brackets, not after a comma: the sentence puts commas between entries.
-    const names = listNames(store, type, listed, (name, next) => `${name} (${next})`);
+    const names = listNames(store, type, listed, opens, (name, next) => `${name} (${next})`);
     const entries = listed.map(({ id }, i) => ({ id, name: names[i]! }));
     const count = ids.length;
     const more = count - entries.length;
@@ -123,4 +157,5 @@ function pointingAt(store: Store, target: Entry): PointingGroup[] {
     const lead = one ? 'It is:' : 'They are:';
     return { says, lead, more, type: typeKey, field: fieldKey, removed: field.hidden, count, entries };
   });
+  return { name, groups, unseen: unseen.size };
 }

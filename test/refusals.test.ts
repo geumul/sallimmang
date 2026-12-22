@@ -68,7 +68,7 @@ async function world(t: TestContext) {
     return wordsOn(res.body);
   }
 
-  const writer = issueToken(store, { name: 'script', access: 'read+write' }).secret;
+  const writer = issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret;
 
   type Call = { token?: string | null; body?: unknown; raw?: string | Buffer; contentType?: string };
   async function api(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, call: Call = {}): Promise<string> {
@@ -360,7 +360,7 @@ async function collect(t: TestContext): Promise<string> {
       'Saving text typed into a field that was removed in the meantime',
       await admin('POST', url, { form: { version: '2', f_title: 'Soup', f_minutes: '45' } }),
     );
-    assert.ok(deleteEntry(store, 'recipe', entry.id, 2).ok);
+    assert.ok(deleteEntry(store, 'recipe', entry.id, 2, 'every').ok);
     say('Saving an entry somebody deleted in the meantime', await admin('POST', url, { form: { version: '2', f_title: 'Stew' } }));
     say('Opening an entry that was deleted', await admin('GET', url));
     say('A form with more than 1 MB of text', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'x'.repeat(1_100_000) } }));
@@ -383,6 +383,15 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(soup.id);
     assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
     say('Deleting an entry that a removed field points at', await admin('POST', url, { form: { version: '1' } }));
+
+    // A token for people and not for recipes: what it can't open is counted, never named.
+    const forPeople = issueToken(store, { name: 'people', access: 'read+write', types: ['person'] }).secret;
+    const byToken = () => api('DELETE', `/types/person/entries/${ana.entry.id}?version=1`, { token: forPeople });
+    say('Deleting an entry that only entries the token can\'t see point at', await byToken());
+    assert.ok(createType(store, { label: 'Pet', fields: [{ label: 'Name', kind: 'text', required: false }, { label: 'Owner', kind: 'reference', required: false, target: 'person' }] }).ok);
+    assert.ok(createEntry(store, 'pet', { name: 'Rex', owner: ana.entry.id }).ok);
+    const forPets = issueToken(store, { name: 'pets', access: 'read+write', types: ['person', 'pet'] }).secret;
+    say('The same, with some the token can see too', await api('DELETE', `/types/person/entries/${ana.entry.id}?version=1`, { token: forPets }));
   }
 
   section('API');
@@ -392,11 +401,14 @@ async function collect(t: TestContext): Promise<string> {
     const entries = '/types/recipe/entries';
     const entry = addRecipe(store);
     const one = `${entries}/${entry.id}`;
-    const reader = issueToken(store, { name: 'viewer', access: 'read' }).secret;
+    const reader = issueToken(store, { name: 'viewer', access: 'read', types: 'every' }).secret;
 
     say('No token', await api('GET', '/types', { token: null }));
     say('A token that is not known', await api('GET', '/types', { token: 'slm_nope' }));
     say('Writing with a read token', await api('POST', entries, { token: reader, body: { data: {} } }));
+    assert.ok(createType(store, { label: 'Member', fields: [{ label: 'Name', kind: 'text', required: false }] }).ok);
+    const narrow = issueToken(store, { name: 'site', access: 'read', types: ['recipe'] }).secret;
+    say('A type the token was not made for', await api('GET', '/types/member/entries', { token: narrow }));
     say('A path that does not exist', await api('GET', '/nothing'));
     say('PUT', await api('PUT', one, { body: {} }));
     say('A type that does not exist', await api('GET', '/types/book/entries'));
