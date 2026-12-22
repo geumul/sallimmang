@@ -85,7 +85,7 @@ const PART_NAMES: Record<FieldPart, string> = {
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
 const CSS = html`
-body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 40rem; margin: 0 auto; padding: 1rem; }
+body { overflow-wrap: anywhere; font-family: system-ui, sans-serif; line-height: 1.5; max-width: 40rem; margin: 0 auto; padding: 1rem; }
 fieldset { margin: 1rem 0; min-width: 0; }
 nav ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
 nav form { margin: 0; }
@@ -100,8 +100,6 @@ fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at)
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 [tabindex]:focus { outline-offset: 2px; }
-code { overflow-wrap: anywhere; }
-fieldset, [role=alert] { overflow-wrap: anywhere; }
 `;
 
 const KIND_NAMES: Record<string, string> = {
