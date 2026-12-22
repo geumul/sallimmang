@@ -96,6 +96,7 @@ button.main { background: #1c3f94; color: #fff; }
 button:focus-visible { outline: 3px solid #1c3f94; outline-offset: 2px; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
+fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at) { display: none }
 [role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
 [role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
 [tabindex]:focus { outline-offset: 2px; }
@@ -303,8 +304,10 @@ ${frozen && !isNew && row.kind !== 'choice' ? '' : choicesBlock(slot, row, froze
 // What a reference field points at, under its kind. Hidden by the CSS rule above unless Kind says Reference.
 function targetBox(row: FieldRow, targets: readonly Target[], box: string, flagged: ReadonlySet<string>): Html {
   if (targets.length === 0) return html``;
+  // No blank once a type is picked: a box sent empty leaves the old target in place, and the page would say Saved.
+  const blank = targets.some((type) => type.key === row.target) ? '' : html`<option value="">Pick a type</option>`;
   return html`<div class="points-at">
-<p><label for="${box}">Points at</label><br><select id="${box}" name="${box}"${flag(flagged, box)}><option value="">Pick a type</option>${targets.map(
+<p><label for="${box}">Points at</label><br><select id="${box}" name="${box}"${flag(flagged, box)}>${blank}${targets.map(
     (type) => html`<option value="${type.key}"${type.key === row.target ? html` selected` : ''}>${targetName(type, targets)}</option>`,
   )}</select></p>
 </div>`;

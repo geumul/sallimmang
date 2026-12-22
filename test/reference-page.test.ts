@@ -84,7 +84,8 @@ test('before the first entry the target can be changed, and a refused form keeps
   addPerson(store);
   assert.ok(createType(store, { label: 'Shop', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
   assert.equal((await post('/admin/types', { ...cook, new_target_0: 'person' })).statusCode, 303);
-  assert.match((await get('/admin/types/recipe')).body, /<option value="person" selected>Person<\/option>/);
+  // No blank in a saved reference's list: sent empty it would keep Person, under a page saying Saved.
+  assert.match((await get('/admin/types/recipe')).body, /<select id="target_cook" name="target_cook"><option value="person" selected>Person<\/option>/);
 
   const change = { version: '1', type_label: '', keep_cook: 'on', label_cook: 'Cook', kind_cook: 'reference', target_cook: 'shop' };
   const refused = await post('/admin/types/recipe', change);
@@ -126,6 +127,16 @@ test('a form opened before the first entry is refused a new target, with no link
   assert.doesNotMatch(refused.body, /href="#target_cook"/);
   assert.match(refused.body, /Points at: Person\. Fixed/);
   assert.equal(target(store), 'person');
+});
+
+test('a removed reference hides Points at until Bring back is ticked', async (t) => {
+  const { store, get, post } = await setUp(t);
+  addPerson(store);
+  assert.equal((await post('/admin/types', { ...cook, new_target_0: 'person' })).statusCode, 303);
+  assert.equal((await post('/admin/types/recipe', { version: '1', type_label: 'Recipe', label_cook: 'Cook', kind_cook: 'reference', target_cook: 'person' })).statusCode, 303);
+  const page = (await get('/admin/types/recipe')).body;
+  assert.match(page, /name="back_cook"/);
+  assert.match(page, /fieldset:has\(> p > input\[name\^=back_\]:not\(:checked\)\) > :is\(\.choices, \.points-at\) \{ display: none \}/);
 });
 
 test('two types with the same name are told apart by their keys', async (t) => {
