@@ -45,6 +45,21 @@ const SESSION_COOKIE = 'sallimmang_admin';
 const LOGIN_PATH = '/admin/login';
 const LOGOUT_PATH = '/admin/logout';
 
+// The most form text the admin reads, in bytes. A page that hands a form back holds it as one base64url box named
+// `again`, which is a third longer on the way in, so the web server's limit is that much higher.
+const MAX_FORM_BYTES = 1024 * 1024;
+const AGAIN = 'again=';
+const MAX_BODY_BYTES = AGAIN.length + Math.ceil((MAX_FORM_BYTES * 4) / 3);
+
+// The text of a form as sent. A class of its own, so a JSON or plain text body is never taken for one.
+class FormBody {
+  readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
 export type AdminOptions = {
   store: Store;
   password: string;
@@ -61,9 +76,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   let wrongInARow = 0;
   let lockedUntil = 0;
 
-  // Forms are plain URL-encoded text, read into URLSearchParams.
-  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
-    done(null, new URLSearchParams(String(body)));
+  // Forms are plain URL-encoded text. It's kept as text here and only read into boxes where one is needed, so a
+  // logged-out form is never parsed. One that was handed back and sent again is unwrapped first.
+  const formType = 'application/x-www-form-urlencoded';
+  app.addContentTypeParser(formType, { parseAs: 'string', bodyLimit: MAX_BODY_BYTES }, (_request, body, done) => {
+    const sent = String(body);
+    const text = sent.startsWith(AGAIN) ? Buffer.from(sent.slice(AGAIN.length), 'base64url').toString() : sent;
+    if (Buffer.byteLength(text) > MAX_FORM_BYTES) return done(Object.assign(new Error('too big'), { statusCode: 413 }));
+    done(null, new FormBody(text));
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -87,7 +107,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const path = pathOf(request);
     if (path === LOGIN_PATH || sessionOf(request)) return;
     if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
-    return sendHtml(reply, 401, loggedOutPage(path, formOf(request)));
+    return sendHtml(reply, 401, loggedOutPage(path, textOf(request)));
   });
 
   // A person is reading, so these are pages too, not the web server's JSON.
@@ -101,7 +121,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     request.log.error(error);
     // What was typed is handed back, except a password.
     const path = pathOf(request);
-    const again = request.method === 'POST' && path !== LOGIN_PATH ? { action: path, sent: formOf(request) } : undefined;
+    const again = request.method === 'POST' && path !== LOGIN_PATH ? { action: path, sent: textOf(request) } : undefined;
     return sendHtml(reply, 500, brokenPage(signedIn, again));
   });
 
@@ -114,6 +134,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.post('/login', async (request, reply) => {
     // While the wait after a wrong password runs, nothing is checked. A guesser gets one try per wait.
+    // Keep formOf below this: it's a stranger's form, and the worst megabyte takes most of a second to parse.
     if (Date.now() < lockedUntil) {
       return sendHtml(reply, 429, loginPage('Too many wrong passwords. Wait a few seconds and try again.'));
     }
@@ -335,8 +356,15 @@ function fromThisSite(request: FastifyRequest): boolean {
   return site === 'same-origin' || site === 'none';
 }
 
+function textOf(request: FastifyRequest): string {
+  return request.body instanceof FormBody ? request.body.text : '';
+}
+
+// URLSearchParams takes seconds over a megabyte of boxes that have no `=`. No browser sends one, and `a` reads the
+// same as `a=`, so the `=` is put back first.
 function formOf(request: FastifyRequest): URLSearchParams {
-  return request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+  const boxes = textOf(request).split('&');
+  return new URLSearchParams(boxes.map((box) => (box && !box.includes('=') ? `${box}=` : box)).join('&'));
 }
 
 function sendHtml(reply: FastifyReply, status: number, page: Html) {

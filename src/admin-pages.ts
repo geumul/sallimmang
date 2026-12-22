@@ -271,7 +271,7 @@ ${notice({ message: 'This form was sent from another site, so nothing was saved.
 
 // A form that was sent after its session ended. What was sent goes back into the page, so logging in in another tab and
 // pressing the button is enough. Only a form from this site gets here, so nobody else can fill this page in.
-export function loggedOutPage(action: string, sent: URLSearchParams): Html {
+export function loggedOutPage(action: string, sent: string): Html {
   return layout(
     'Not saved yet',
     html`<h1>Not saved yet</h1>
@@ -284,15 +284,17 @@ ${sendAgain(action, sent)}`,
   );
 }
 
-function sendAgain(action: string, sent: URLSearchParams): Html {
+// The whole form goes back as one box. One box per box sent would let a stranger's megabyte make a page twenty times
+// its size. base64url keeps it the same bytes through the page and back.
+function sendAgain(action: string, sent: string): Html {
   return html`<form method="post" action="${action}">
-${[...sent].map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
+<input type="hidden" name="again" value="${Buffer.from(sent).toString('base64url')}">
 <p><button>Send again</button></p>
 </form>`;
 }
 
 // Something failed that isn't the person's doing, a full disk for one. `again` is the form they sent, if it was one.
-export function brokenPage(signedIn: boolean, again?: { action: string; sent: URLSearchParams }): Html {
+export function brokenPage(signedIn: boolean, again?: { action: string; sent: string }): Html {
   return layout(
     'Something went wrong',
     html`<h1>Something went wrong</h1>
