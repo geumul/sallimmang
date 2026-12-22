@@ -1,4 +1,5 @@
 import { buildApp } from './app.ts';
+import { listenErrorMessage } from './listen-error.ts';
 import { ConfigError, loadConfig } from './config.ts';
 
 let config;
@@ -23,4 +24,11 @@ async function shutdown(signal: string): Promise<void> {
 process.once('SIGTERM', () => void shutdown('SIGTERM'));
 process.once('SIGINT', () => void shutdown('SIGINT'));
 
-await app.listen({ port: config.port });
+try {
+  await app.listen({ host: config.host, port: config.port });
+} catch (error) {
+  const message = listenErrorMessage(error, config);
+  if (message === undefined) throw error;
+  console.error(`sallimmang: ${message}`);
+  process.exit(1);
+}

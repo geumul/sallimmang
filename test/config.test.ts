@@ -15,9 +15,10 @@ test('a blank password is refused like a missing one', () => {
   assert.throws(() => loadConfig({ SALLIMMANG_PASSWORD: '   ' }), ConfigError);
 });
 
-test('defaults: port 3000 and a database file in the working directory', () => {
+test('defaults: this machine only, port 3000 and a database file in the working directory', () => {
   assert.deepEqual(loadConfig({ SALLIMMANG_PASSWORD: 'pw' }), {
     password: 'pw',
+    host: '127.0.0.1',
     port: 3000,
     dbPath: 'sallimmang.sqlite',
   });
@@ -26,6 +27,7 @@ test('defaults: port 3000 and a database file in the working directory', () => {
 test('port and database path come from the environment', () => {
   assert.deepEqual(loadConfig({ SALLIMMANG_PASSWORD: 'pw', PORT: '8080', SALLIMMANG_DB: '/data/x.sqlite' }), {
     password: 'pw',
+    host: '127.0.0.1',
     port: 8080,
     dbPath: '/data/x.sqlite',
   });
@@ -39,4 +41,15 @@ test('a port that is not a number from 0 to 65535 is refused, and the message sh
       `PORT=${JSON.stringify(bad)}`,
     );
   }
+});
+
+test('the host comes from SALLIMMANG_HOST, and blank counts as not set', () => {
+  const host = (env: Record<string, string>): string => loadConfig({ SALLIMMANG_PASSWORD: 'pw', ...env }).host;
+  assert.equal(host({ SALLIMMANG_HOST: '0.0.0.0' }), '0.0.0.0');
+  assert.equal(host({ SALLIMMANG_HOST: '' }), '127.0.0.1');
+  assert.equal(host({ SALLIMMANG_HOST: '  ' }), '127.0.0.1');
+});
+
+test('a HOST the shell set on its own does not open the server to the network', () => {
+  assert.equal(loadConfig({ SALLIMMANG_PASSWORD: 'pw', HOST: 'my-laptop.local' }).host, '127.0.0.1');
 });
