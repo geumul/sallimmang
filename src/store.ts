@@ -20,6 +20,8 @@ export type FieldDef = {
   kind: string;
   required: boolean;
   hidden: boolean;
+  // A removed field whose values were taken out of every entry. Bringing the field back drops the mark.
+  purged?: boolean;
 };
 
 export type TypeRecord = {
@@ -222,6 +224,24 @@ export class Store {
   }
 
   // Entries
+
+  // How many entries of a type have something under a field's key. Keys are letters, numbers and underscores, so one is
+  // safe inside a quoted JSON path.
+  countValues(type: string, field: string): number {
+    const row = this.#db
+      .prepare('SELECT count(*) AS n FROM entry WHERE type = ? AND json_extract(data, ?) IS NOT NULL')
+      .get(type, `$."${field}"`) as { n: number };
+    return row.n;
+  }
+
+  // Takes a field out of every entry of a type. Versions, times and the saved order stay as they are. Whether it may
+  // happen is the type rules' call.
+  removeValues(type: string, field: string): void {
+    const path = `$."${field}"`;
+    this.#db
+      .prepare('UPDATE entry SET data = json_remove(data, ?) WHERE type = ? AND json_type(data, ?) IS NOT NULL')
+      .run(path, type, path);
+  }
 
   getEntry(type: string, id: string): Entry | undefined {
     const row = this.#db

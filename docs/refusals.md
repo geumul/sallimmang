@@ -209,6 +209,16 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > \[the entries, by name, as links\]
 
+## Admin: removing a removed field's values
+
+**A field that was never removed (only a hand-made request can do this)**
+
+> "Minutes" is still a field of this type, so its values stay. Remove the field first.
+
+**The type changed since the page asking was opened**
+
+> "Recipe" changed since you opened this page, so no values were removed.
+
 ## Admin: loading types from a file
 
 **No file picked, or an empty one**

@@ -121,7 +121,7 @@ what it changes there before it does anything.
 
 - Only types are in the file. Entries and tokens stay where they are.
 - Types and fields are matched by their keys. If the type is there already it becomes what the file says, so a field that
-  isn't in the file is removed. Its values are kept.
+  isn't in the file is removed. Its values are kept, until you choose **Remove its values** on that type's page.
 - If the entries over there don't fit, you're told which ones and nothing is loaded.
 
 The file is plain JSON, so it can live in git next to the app that uses it.
