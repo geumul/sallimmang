@@ -146,7 +146,7 @@ test('a type changes, and every refused change is tried: old entries read back t
     {
       name: 'a change from an old copy of the type',
       change: { version: 1, label: 'Recipe', fields: [title, steps] },
-      says: /^"Recipe card" changed since you opened it, so this change was not saved\. Load it again, /,
+      says: /^"Recipe card" changed since you opened it, so this change was not saved\.$/,
     },
   ];
 

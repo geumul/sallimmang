@@ -91,10 +91,7 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
     const current = store.getType(key);
     if (!current) return refuse(`There's no type with the key "${key}".`);
     if (change.version !== current.version) {
-      return refuse(
-        `"${current.label}" changed since you opened it, so this change was not saved. ` +
-          'Load it again, check what is there now, and make the change again.',
-      );
+      return refuse(`"${current.label}" changed since you opened it, so this change was not saved.`);
     }
 
     const label = change.label.trim();
