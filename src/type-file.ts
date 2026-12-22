@@ -8,15 +8,22 @@
 // changed together with FILE_VERSION, below.
 
 import type { FieldDef, Store, TypeRecord } from './store.ts';
-import { changeType, createType, kindName, type FieldChange, type RuleResult } from './types.ts';
+import {
+  changeType,
+  createType,
+  kindName,
+  referenceProblem,
+  type FieldChange,
+  type RuleResult,
+} from './types.ts';
 
 // Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
 // is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
 // plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
-export const FILE_VERSION = 4;
+export const FILE_VERSION = 5;
 
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
-const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4 };
+const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4, reference: 5 };
 
 function versionFor(types: readonly TypeRecord[]): number {
   let version = 1;
@@ -33,6 +40,8 @@ export type FileField = {
   kind: string;
   required: boolean;
   removed: boolean;
+  // Only a reference field has a target: the key of the type it points at.
+  target?: string;
   // Only a choice field has choices. Removed ones are in the file too, so their keys stay taken.
   choices?: FileChoice[];
 };
@@ -75,6 +84,7 @@ export function writeTypeFile(types: readonly TypeRecord[]): string {
         kind: field.kind,
         required: field.required,
         ...(field.hidden ? { removed: true } : {}),
+        ...(field.target === undefined ? {} : { target: field.target }),
         ...(field.choices === undefined
           ? {}
           : {
@@ -159,7 +169,7 @@ function readType(value: unknown, i: number): FileType {
   const fields = value.fields.map((field: unknown, n): FileField => {
     const spot = `Field ${n + 1} of "${key}"`;
     if (!isObject(field)) throw new NotReadable(`${spot} has to be an object, in { }.`);
-    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed', 'choices'], spot);
+    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed', 'target', 'choices'], spot);
     const choices = 'choices' in field ? readChoices(field.choices, spot) : undefined;
     return {
       key: textIn(field, 'key', spot),
@@ -167,6 +177,7 @@ function readType(value: unknown, i: number): FileType {
       kind: textIn(field, 'kind', spot),
       required: yesNoIn(field, 'required', spot),
       removed: yesNoIn(field, 'removed', spot),
+      ...('target' in field ? { target: textIn(field, 'target', spot) } : {}),
       ...(choices === undefined ? {} : { choices }),
     };
   });
@@ -267,6 +278,16 @@ function load(store: Store, types: readonly FileType[]): LoadResult {
     else if (before) loaded.push({ key: type.key, label: type.label, what: 'changed', changes: changesTo(store, before, result.type) });
     else loaded.push({ key: type.key, label: type.label, what: 'new', changes: visible(result.type.fields).map(newField) });
   }
+  // Now that they're all in. Two types may point at each other, so neither could be checked while it was alone. Only
+  // the ones that were written: the rest are as they were.
+  if (refused.length === 0) {
+    for (const { key, what } of loaded) {
+      if (what === 'same') continue;
+      const stored = store.getType(key)!;
+      const problem = referenceProblem(store, stored);
+      if (problem) refused.push({ key, label: stored.label, message: problem.message, entries: [] });
+    }
+  }
   if (refused.length > 0) return { ok: false, reason: 'refused', refused };
   return { ok: true, types: loaded, seen: Object.fromEntries(seen) };
 }
@@ -282,6 +303,7 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
         kind: field.kind,
         required: field.required,
         ...(has.has(field.key) ? { from: field.key } : {}),
+        ...(field.target === undefined ? {} : { target: field.target }),
       };
       if (field.choices !== undefined) {
         const had = new Set(before?.fields.find((f) => f.key === field.key)?.choices?.map((choice) => choice.key));
@@ -294,16 +316,18 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
     });
   const removed = type.fields
     .filter((field) => field.removed)
-    .map(({ key, label, kind, required, choices }) => ({
+    .map(({ key, label, kind, required, target, choices }) => ({
       key,
       label,
       kind,
       required,
+      ...(target === undefined ? {} : { target }),
       ...(choices === undefined ? {} : { choices: choices.map(({ key, label, removed }) => ({ key, label, hidden: removed })) }),
     }));
+  // References are checked once every type in the file is in, because two of them may point at each other.
   return before
-    ? changeType(store, type.key, { version: before.version, label: type.label, fields, removed })
-    : createType(store, { key: type.key, label: type.label, fields, removed });
+    ? changeType(store, type.key, { version: before.version, label: type.label, fields, removed }, true)
+    : createType(store, { key: type.key, label: type.label, fields, removed }, true);
 }
 
 function visible(fields: readonly FieldDef[]): FieldDef[] {
@@ -314,8 +338,8 @@ function visible(fields: readonly FieldDef[]): FieldDef[] {
 // only here stays removed, and doesn't count as a difference.
 function isSame(here: TypeRecord, there: FileType): boolean {
   // Choices are part of a field's shape: the visible ones, in order.
-  const shape = (field: { key: string; label: string; kind: string; required: boolean; choices?: { key: string; label: string }[] }) =>
-    JSON.stringify([field.key, field.label, field.kind, field.required, (field.choices ?? []).map((c) => [c.key, c.label])]);
+  const shape = (field: { key: string; label: string; kind: string; required: boolean; target?: string; choices?: { key: string; label: string }[] }) =>
+    JSON.stringify([field.key, field.label, field.kind, field.required, field.target, (field.choices ?? []).map((c) => [c.key, c.label])]);
   const mine = visible(here.fields).map((field) => shape({ ...field, choices: field.choices?.filter((c) => !c.hidden) }));
   const theirs = there.fields
     .filter((field) => !field.removed)
@@ -383,6 +407,9 @@ function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoa
     if (old.kind !== field.kind) changes.push(plain(`"${field.label}" was ${kindName(old.kind)} and is ${kindName(field.kind)} now.`));
     if (old.required !== field.required) {
       changes.push(plain(`"${field.label}" ${field.required ? 'has to be filled in' : 'can be left empty'} now.`));
+    }
+    if (field.kind === 'reference' && old.kind === 'reference' && old.target !== field.target) {
+      changes.push(plain(`"${field.label}" points at "${field.target}" now.`));
     }
     if (field.kind === 'choice') changes.push(...choiceChanges(old, field));
   }

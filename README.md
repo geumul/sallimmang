@@ -98,6 +98,11 @@ that is paging skip an entry.
 
 A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
 
+A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
+that something points at can't be deleted: that's a 409, and the message names what points at it. The admin can't make a
+reference field yet, only [a type file](#the-same-type-on-another-sallimmang) can, with `"kind": "reference"` and
+`"target": "person"`, the other type's key.
+
 ## Settings
 
 Set these the same way as the password, before you start it.
@@ -123,6 +128,7 @@ what it changes there before it does anything.
 - Types and fields are matched by their keys. If the type is there already it becomes what the file says, so a field that
   isn't in the file is removed. Its values are kept, until you choose **Remove its values** on that type's page.
 - If the entries over there don't fit, you're told which ones and nothing is loaded.
+- A type with a reference needs the type it points at, in the same file or already there. **Save all types** has both.
 
 The file is plain JSON, so it can live in git next to the app that uses it.
 

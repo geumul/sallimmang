@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createEntry } from '../src/entries.ts';
 import { openStore, type FieldDef, type Store } from '../src/store.ts';
 import { validateEntry } from '../src/validate.ts';
-import { loadTypes, readTypeFile, writeTypeFile, FILE_VERSION } from '../src/type-file.ts';
+import { loadTypes, readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 
 async function box(t: TestContext): Promise<Store> {
@@ -190,7 +190,6 @@ test('a type file with choices loads on the same box and round-trips, with a rem
   const file = readTypeFile(text);
   assert.ok(file.ok, file.ok ? '' : file.message);
   assert.match(text, /"sallimmang": 4/);
-  assert.equal(FILE_VERSION, 4);
   assert.match(text, /"removed": true/);
 
   const other = await box(t);

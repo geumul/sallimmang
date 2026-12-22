@@ -3,11 +3,15 @@
 
 import type { Data, FieldDef } from './store.ts';
 
-export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date', 'choice'] as const;
+export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date', 'choice', 'reference'] as const;
 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export type FieldError = { key: string; message: string };
+
+// How the validator asks about the entry a reference names, without a database of its own: is there an entry of this
+// type with this id, and what is the type called?
+export type Lookup = (type: string, id: string) => { label: string; found: boolean };
 
 export type Validation =
   // `data` is the whole entry to store: what was there, with what was sent on top.
@@ -22,7 +26,7 @@ export type Validation =
 // would pass a changed field list: validateEntry(wouldBeFields, {}, entry.data).
 //
 // Nothing is converted. A form turns its text into numbers before calling this.
-export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored: Data = {}): Validation {
+export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored: Data = {}, lookup?: Lookup): Validation {
   if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) {
     return { ok: false, message: 'Not saved: send the fields as an object, like { "title": "Soup" }.', fields: [] };
   }
@@ -47,7 +51,7 @@ export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored
 
   const invalid: FieldError[] = [];
   for (const field of visible) {
-    const message = problemWith(field, data.get(field.key) ?? null);
+    const message = problemWith(field, data.get(field.key) ?? null, lookup);
     if (message) invalid.push({ key: field.key, message });
   }
 
@@ -64,7 +68,7 @@ function isBlank(value: unknown): boolean {
   return typeof value === 'string' && value.trim() === '';
 }
 
-function problemWith(field: FieldDef, value: unknown): string | undefined {
+function problemWith(field: FieldDef, value: unknown, lookup: Lookup | undefined): string | undefined {
   if (value === null || isBlank(value)) {
     return field.required ? `${field.label} is required. Fill it in.` : undefined;
   }
@@ -94,6 +98,13 @@ function problemWith(field: FieldDef, value: unknown): string | undefined {
       // A script sends the key, so the message names the keys. A label is shown next to its key only where it differs.
       const list = offered.map((choice) => (choice.label === choice.key ? `"${choice.key}"` : `"${choice.key}" (${choice.label})`));
       return `${field.label} has to be one of the choices: ${list.join(', ') || 'none yet'}. ${JSON.stringify(value)} isn't one of them.`;
+    }
+    case 'reference': {
+      // Not being able to ask is a bug in the caller, and passing the value would store a pointer nobody checked.
+      if (!lookup) throw new Error(`field "${field.key}" is a reference, and there is no way to look its entry up`);
+      const { label, found } = lookup(field.target!, typeof value === 'string' ? value : '');
+      if (typeof value !== 'string') return `${field.label} has to be the id of a "${label}" entry, in quotes.`;
+      return found ? undefined : `${field.label} has to be a "${label}" entry, and there's none with the id "${value}". Check the id.`;
     }
     case 'date':
       // Stored as the text the person or script wrote, so it is checked as a whole day, not as a point in time.

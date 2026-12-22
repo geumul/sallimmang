@@ -57,6 +57,7 @@ const PART_NAMES: Record<FieldPart, string> = {
   required: 'Required',
   keep: 'Keep or bring back',
   choices: 'Choices',
+  target: 'Points at',
 };
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
@@ -78,6 +79,7 @@ const KIND_NAMES: Record<string, string> = {
   yes_no: 'Yes/no',
   date: 'Date',
   choice: 'Choice',
+  reference: 'Reference',
 };
 
 export function layout(title: string, body: Html, signedIn: boolean): Html {
@@ -253,8 +255,9 @@ function fieldInputs(row: FieldRow, frozen: boolean, name: (part: string) => str
     frozen && !isNew
       ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
       : html`<p><label for="${name('kind')}">Kind</label><br><select id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.filter(
-          // A new choice field can't be made here yet: it needs its choices, and this page doesn't list them.
-          (kind) => kind !== 'choice' || row.kind === 'choice',
+          // A new choice or reference field can't be made here yet: one needs its choices and the other the type it points
+          // at, and this page doesn't ask for either.
+          (kind) => (kind !== 'choice' && kind !== 'reference') || row.kind === kind,
         ).map((kind) => html`<option value="${kind}"${kind === row.kind ? html` selected` : ''}>${KIND_NAMES[kind]}</option>`)}</select></p>`;
   return html`<p><label for="${name('label')}">Label</label><br><input id="${name('label')}" name="${name('label')}" type="text" value="${row.label}"${flag(flagged, name('label'))}></p>
 ${keyBox}
@@ -381,7 +384,7 @@ function boxOf(draft: TypeDraft, pointer: { part: FieldPart; row?: number }): st
   const row = draft.rows[pointer.row];
   if (row === undefined) return undefined;
   // The choices are not drawn on this page yet, so a refusal about them has no box to point at.
-  if (pointer.part === 'choices') return undefined;
+  if (pointer.part === 'choices' || pointer.part === 'target') return undefined;
   if (row.from !== undefined) {
     if (pointer.part === 'keep') return `${row.hidden ? 'back' : 'keep'}_${row.from}`;
     if (frozen && (pointer.part === 'key' || pointer.part === 'kind')) return undefined;

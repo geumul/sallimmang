@@ -78,6 +78,8 @@ export type DeleteResult =
   | { ok: false; reason: 'not-found' }
   | { ok: false; reason: 'stale'; currentVersion: number };
 
+export type Referrer = { type: string; field: string; id: string };
+
 export type EntryPage = {
   entries: Entry[];
   // Pass this back as `before` to get the next page. Null when there is nothing after this page.
@@ -342,6 +344,18 @@ export class Store {
       this.#db.prepare('DELETE FROM entry WHERE type = ? AND id = ? AND version = ?').run(type, id, expectedVersion);
       return { ok: true };
     });
+  }
+
+  // What points at an entry, oldest created first: which entry, of which type, through which field. An entry that points
+  // at itself isn't listed, because that doesn't stop its delete.
+  referrers(id: string): Referrer[] {
+    return this.#db
+      .prepare(
+        'SELECT entry.type AS type, ref.field AS field, entry.id AS id FROM ref JOIN entry ON entry.id = ref.source ' +
+          'WHERE ref.target = ? AND ref.source != ? ORDER BY entry.created_seq, ref.field',
+      )
+      .all(id, id)
+      .map((row) => ({ ...(row as Referrer) }));
   }
 
   // Every entry of a type, oldest created first, one at a time, so a check over a big type does not hold

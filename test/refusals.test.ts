@@ -257,6 +257,31 @@ async function collect(t: TestContext): Promise<string> {
     say('Bringing a removed field back as required', await admin('POST', '/admin/types/recipe', { form }));
   }
 
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: false }] }).ok);
+    const cook: FieldChange = { label: 'Cook', kind: 'reference', required: true, target: 'person' };
+    assert.ok(createType(store, { label: 'Recipe', fields: [cook] }).ok);
+    // The form can't make a reference yet, so the circle is made the way a script's file would.
+    const file = (types: object[]) => {
+      const fd = { file: JSON.stringify({ sallimmang: FILE_VERSION, types }), seen: '{"person":1,"category":0}' };
+      return admin('POST', '/admin/load-types/yes', { form: fd });
+    };
+    const reference = (key: string, label: string, target: string) => ({ key, label, kind: 'reference', required: true, target });
+    say(
+      'Required on a reference back to its own type (from a type file)',
+      await file([{ key: 'category', label: 'Category', fields: [reference('part_of', 'Part of', 'category')] }]),
+    );
+    say(
+      'Required on both of two types that point at each other (from a type file)',
+      await file([{ key: 'person', label: 'Person', fields: [{ key: 'name', label: 'Name', kind: 'text' }, reference('dish', 'Signature dish', 'recipe')] }]),
+    );
+    say(
+      'A reference to a type that is nowhere (from a type file)',
+      await file([{ key: 'category', label: 'Category', fields: [reference('owner', 'Owner', 'household')] }]),
+    );
+  }
+
   section("Admin: removing a removed field's values");
   {
     const { admin, store } = await world(t);
@@ -334,6 +359,25 @@ async function collect(t: TestContext): Promise<string> {
     say('Saving an entry somebody deleted in the meantime', await admin('POST', url, { form: { version: '2', f_title: 'Stew' } }));
     say('Opening an entry that was deleted', await admin('GET', url));
     say('A form with more than 1 MB of text', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'x'.repeat(1_100_000) } }));
+  }
+
+  {
+    const { admin, api, store } = await world(t);
+    assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: false }] }).ok);
+    const cook: FieldChange = { label: 'Cook', kind: 'reference', required: false, target: 'person' };
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, cook] }).ok);
+    const ana = createEntry(store, 'person', { name: 'Ana' });
+    assert.ok(ana.ok);
+    const soup = addRecipe(store, { title: 'Soup', cook: ana.entry.id });
+    const url = `/admin/types/person/entries/${ana.entry.id}/delete`;
+    say('An id that is not there, in a reference box', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'Stew', f_cook: 'nobody' } }));
+    say('A reference sent as a number', await api('POST', '/types/recipe/entries', { body: { data: { title: 'Stew', cook: 7 } } }));
+    say('Deleting an entry something points at', await admin('POST', url, { form: { version: '1' } }));
+    addRecipe(store, { title: 'Bread', cook: ana.entry.id });
+    say('The same from a script', await api('DELETE', `/types/person/entries/${ana.entry.id}?version=1`));
+    assert.ok(soup.id);
+    assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
+    say('Deleting an entry that a removed field points at', await admin('POST', url, { form: { version: '1' } }));
   }
 
   section('API');

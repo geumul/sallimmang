@@ -5,6 +5,7 @@
 // where it came from (`from`); a field that is not listed any more is removed, which hides it. Hidden
 // fields keep their keys reserved and their values, and can be brought back by listing them with `from`.
 
+import { lookupIn } from './entries.ts';
 import { FIELD_KINDS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
 
@@ -22,6 +23,8 @@ export type FieldChange = {
   key?: string;
   kind: string;
   required: boolean;
+  // Only for a reference field: the key of the type it points at. Absent keeps what the field has now.
+  target?: string;
   // Only for a choice field: the choices it offers, in order. Absent keeps what the field has now, so a form
   // that doesn't list choices can't wipe them.
   choices?: ChoiceChange[];
@@ -36,6 +39,7 @@ export type RemovedField = {
   label: string;
   kind: string;
   required: boolean;
+  target?: string;
   // Each choice keeps whether it was taken off on its own, so a choice that was still on the list comes back on it.
   choices?: { key: string; label: string; hidden: boolean }[];
 };
@@ -52,7 +56,7 @@ export type TypeChange = {
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
-export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices';
+export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices' | 'target';
 
 // Where a refusal points on the form: one part of the field at `change`, the index in the list of fields that
 // was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
@@ -104,6 +108,9 @@ function keyProblem(key: string): string | undefined {
 export function createType(
   store: Store,
   input: { key?: string; label: string; fields: FieldChange[]; removed?: RemovedField[] },
+  // For a type file, whose types may point at one that isn't written yet. The caller then asks referenceProblem about
+  // each once they're all in, and undoes everything if there is one.
+  checkReferencesLater = false,
 ): RuleResult {
   return store.transaction((): RuleResult => {
     const label = input.label.trim();
@@ -117,12 +124,16 @@ export function createType(
     }
     const planned = planFields([], false, input.fields, input.removed);
     if (!planned.ok) return planned;
+    if (!checkReferencesLater) {
+      const problem = referenceProblem(store, { key, label, fields: planned.fields }, input.fields);
+      if (problem) return problem;
+    }
     const type = store.createType({ key, label, fields: planned.fields });
     return { ok: true, type };
   });
 }
 
-export function changeType(store: Store, key: string, change: TypeChange): RuleResult {
+export function changeType(store: Store, key: string, change: TypeChange, checkReferencesLater = false): RuleResult {
   return store.transaction((): RuleResult => {
     const current = store.getType(key);
     if (!current) return refuse(`There's no type with the key "${key}".`);
@@ -153,8 +164,16 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
       newKey = wantedKey;
     }
 
-    const planned = planFields(current.fields, current.hasEntries, change.fields, change.removed);
+    // A field that points at its own type may name it by either key while the key is being changed.
+    const sent = change.fields.map((field) => (field.target === key ? { ...field, target: newKey } : field));
+    const before = newKey === key ? current.fields : retargeted(current.fields, key, newKey);
+    const planned = planFields(before, current.hasEntries, sent, change.removed);
     if (!planned.ok) return planned;
+
+    if (!checkReferencesLater) {
+      const problem = referenceProblem(store, { key: newKey, label, fields: planned.fields }, sent, key);
+      if (problem) return problem;
+    }
 
     if (planned.tightens && current.hasEntries) {
       const blocked = entriesBlocking(store, key, planned.fields, current.fields, change.fields);
@@ -163,6 +182,13 @@ export function changeType(store: Store, key: string, change: TypeChange): RuleR
 
     if (newKey !== key) store.renameType(key, newKey);
     const type = store.updateType(newKey, { label, fields: planned.fields });
+    // Whoever pointed at the old key follows. Their version goes up, so a form that was open on one is stale.
+    if (newKey !== key) {
+      for (const other of store.listTypes()) {
+        if (other.key === newKey || !other.fields.some((field) => field.target === key)) continue;
+        store.updateType(other.key, { label: other.label, fields: retargeted(other.fields, key, newKey) });
+      }
+    }
     return { ok: true, type };
   });
 }
@@ -185,6 +211,72 @@ export function purgeField(store: Store, typeKey: string, fieldKey: string, vers
     const fields = current.fields.map((f) => (f.key === fieldKey ? { ...f, purged: true } : f));
     return { ok: true, type: store.updateType(typeKey, { label: current.label, fields }) };
   });
+}
+
+function retargeted(fields: readonly FieldDef[], from: string, to: string): FieldDef[] {
+  return fields.map((field) => (field.target === from ? { ...field, target: to } : field));
+}
+
+// What's wrong with where a type's reference fields point, given every other type as it is stored: at a type that isn't
+// there, or required in a circle, so that no first entry could ever be added. `changes` is the list that was sent, to
+// point at the right box. `formerKey` is the type's key before a rename.
+export function referenceProblem(
+  store: Store,
+  type: { key: string; label: string; fields: readonly FieldDef[] },
+  changes: readonly FieldChange[] = [],
+  formerKey?: string,
+): Refusal | undefined {
+  const typeAt = (key: string): { label: string; fields: readonly FieldDef[] } | undefined => {
+    if (key === type.key) return type;
+    if (key === formerKey) return undefined;
+    const stored = store.getType(key);
+    return stored && formerKey !== undefined ? { ...stored, fields: retargeted(stored.fields, formerKey, type.key) } : stored;
+  };
+  const demanded = (fields: readonly FieldDef[]) => fields.filter((field) => field.kind === 'reference' && field.required && !field.hidden);
+
+  for (const field of type.fields) {
+    if (field.kind !== 'reference' || field.hidden) continue;
+    const index = changes.findIndex((c) => (givenKey(c.key) ?? c.from ?? keyFromLabel(c.label)) === field.key);
+    const at = (part: FieldPart): Pointer[] => (index === -1 ? [] : [{ part, change: index }]);
+    if (!typeAt(field.target!)) {
+      return refuse(
+        `"${field.label}" points at "${field.target}", and there's no type with that key. ` +
+          'Make that type first, or load it from the same file.',
+        at('target'),
+      );
+    }
+    if (!field.required) continue;
+
+    // The shortest way from this field's target back to this type, over required references only.
+    const paths: string[][] = [[field.target!]];
+    const seen = new Set<string>([field.target!]);
+    for (const path of paths) {
+      const last = path.at(-1)!;
+      if (last === type.key) {
+        if (path.length === 1) {
+          return refuse(
+            `"${field.label}" can't be required on "${type.label}": it points back at "${type.label}", ` +
+              'and the first one would have nothing to point at. Untick Required.',
+            at('required'),
+          );
+        }
+        const labels = [type.key, ...path].map((key) => `"${typeAt(key)!.label}"`);
+        const needs = labels.slice(1).map((label, i) => `${labels[i]} needs a ${label}`);
+        const chain = needs.length === 2 ? needs.join(' and ') : `${needs.slice(0, -1).join(', ')}, and ${needs.at(-1)}`;
+        return refuse(
+          `Required can't be on "${field.label}": ${chain}, so ${needs.length === 2 ? 'neither' : 'none of them'} ` +
+            'could be added first. Untick Required on one of them.',
+          at('required'),
+        );
+      }
+      for (const next of demanded(typeAt(last)?.fields ?? [])) {
+        if (seen.has(next.target!)) continue;
+        seen.add(next.target!);
+        paths.push([...path, next.target!]);
+      }
+    }
+  }
+  return undefined;
 }
 
 type Planned = { ok: true; fields: FieldDef[]; tightens: boolean } | Refusal;
@@ -255,6 +347,21 @@ function planFields(
     const becomesRequired = change.required && (before === undefined || !before.required);
     if (appears || becomesRequired) tightens = true;
 
+    const target = givenKey(change.target) ?? (before?.kind === 'reference' ? before.target : undefined);
+    if (change.kind !== 'reference') {
+      if (givenKey(change.target) !== undefined) {
+        return refuse(`"${label}" isn't a reference field, so it can't point at a type. Take "target" off, or make it a reference.`, at('kind'));
+      }
+    } else if (target === undefined) {
+      return refuse(`"${label}" is a reference, so it needs a type to point at. Give it "target", the key of that type.`, at('target'));
+    } else if (before?.kind === 'reference' && target !== before.target && hasEntries) {
+      return refuse(
+        `"${before.label}" points at "${before.target}", and that's frozen, because the type already has entries. ` +
+          `Add a new reference field for "${target}", and remove "${before.label}".`,
+        at('target'),
+      );
+    }
+
     const planned = planChoices(before, change, { label, index, hasEntries });
     if (!planned.ok) return planned;
     if (planned.tightens) tightens = true;
@@ -265,6 +372,7 @@ function planFields(
       kind: change.kind,
       required: change.required,
       hidden: false,
+      ...(change.kind === 'reference' ? { target: target! } : {}),
       ...(planned.choices === undefined ? {} : { choices: planned.choices }),
     });
   }
@@ -281,6 +389,9 @@ function planFields(
     if (keysSeen.has(field.key)) return refuse(`The key "${field.key}" is used by two fields. Give one of them another key.`);
     keysSeen.add(field.key);
     if (!isKind(field.kind)) return refuse(notAKind(field.label, field.kind));
+    if (field.kind === 'reference' && field.target === undefined) {
+      return refuse(`"${field.label}" is a reference, so it needs a type to point at. Give it "target", the key of that type.`);
+    }
     const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: choice.hidden }));
     kept.push({
       key: field.key,
@@ -288,6 +399,7 @@ function planFields(
       kind: field.kind,
       required: field.required,
       hidden: true,
+      ...(field.kind === 'reference' ? { target: field.target! } : {}),
       ...(choices === undefined ? {} : { choices }),
     });
   }
@@ -399,7 +511,7 @@ function entriesBlocking(
   const entries = store.allEntries(type);
   const failing = new Map<string, { messages: string[]; ids: string[] }>();
   for (const entry of entries) {
-    const result = validateEntry(wouldBe, {}, entry.data);
+    const result = validateEntry(wouldBe, {}, entry.data, lookupIn(store));
     if (result.ok) continue;
     for (const error of result.fields) {
       const found = failing.get(error.key) ?? { messages: [], ids: [] };
