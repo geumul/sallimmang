@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 
@@ -17,7 +20,8 @@ test('no password: the server does not boot and says why', async () => {
 });
 
 test('boots on a free port, answers /health, and exits cleanly on SIGTERM', async () => {
-  const env = { ...process.env, SALLIMMANG_PASSWORD: 'pw', PORT: '0' };
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-boot-'));
+  const env = { ...process.env, SALLIMMANG_PASSWORD: 'pw', PORT: '0', SALLIMMANG_DB: join(dir, 'boot.sqlite') };
   const child = spawn(process.execPath, [main], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk));

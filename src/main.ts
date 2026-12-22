@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { listenErrorMessage } from './listen-error.ts';
 import { ConfigError, loadConfig } from './config.ts';
+import { openStore, StoreError, type Store } from './store.ts';
 
 let config;
 try {
@@ -13,11 +14,24 @@ try {
   throw error;
 }
 
+// Opening the file is the boot check: a file this version can't read stops the boot here, not on the first request.
+let store: Store;
+try {
+  store = openStore(config.dbPath);
+} catch (error) {
+  if (error instanceof StoreError) {
+    console.error(`sallimmang: ${error.message}`);
+    process.exit(1);
+  }
+  throw error;
+}
+
 const app = buildApp({ logger: true });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
   await app.close();
+  store.close();
   process.exit(0);
 }
 

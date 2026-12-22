@@ -1,0 +1,415 @@
+// The only module that knows SQLite exists. Everything else talks to the database through this file.
+//
+// The database file is the export, so it is kept in rollback-journal mode (`delete`), not WAL: after a
+// commit the main file holds everything, so stop the server, then copy that one file: that is a full backup.
+//
+// Rules this module does not enforce (they live in the type rules and the validator): which schema
+// changes are allowed, what a valid entry looks like, and whether a key may change. It stores what it
+// is given, and it makes the version check and the "has ever had an entry" flag atomic.
+
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+
+export const SCHEMA_VERSION = 1;
+
+export class StoreError extends Error {}
+
+export type FieldDef = {
+  key: string;
+  label: string;
+  kind: string;
+  required: boolean;
+  hidden: boolean;
+};
+
+export type TypeRecord = {
+  key: string;
+  label: string;
+  fields: FieldDef[];
+  // True once the type has ever had an entry. Deleting the last entry does not clear it.
+  hasEntries: boolean;
+  created: string;
+};
+
+export type Data = Record<string, unknown>;
+
+export type Entry = {
+  id: string;
+  type: string;
+  version: number;
+  data: Data;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TokenAccess = 'read' | 'read+write';
+
+export type Token = {
+  id: number;
+  name: string;
+  hash: string;
+  access: TokenAccess;
+  created: string;
+};
+
+// A write either lands or says why not. Nothing is written in the refused cases.
+export type WriteResult =
+  | { ok: true; entry: Entry }
+  | { ok: false; reason: 'not-found' }
+  | { ok: false; reason: 'stale'; currentVersion: number };
+
+export type DeleteResult =
+  | { ok: true }
+  | { ok: false; reason: 'not-found' }
+  | { ok: false; reason: 'stale'; currentVersion: number };
+
+export type EntryPage = {
+  entries: Entry[];
+  // Pass this back as `before` to get the next page. Null when there is nothing after this page.
+  next: number | null;
+};
+
+const SCHEMA = `
+CREATE TABLE type (
+  key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  fields TEXT NOT NULL,
+  has_entries INTEGER NOT NULL DEFAULT 0,
+  created TEXT NOT NULL
+);
+CREATE TABLE entry (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL REFERENCES type(key) ON DELETE RESTRICT,
+  version INTEGER NOT NULL,
+  seq INTEGER NOT NULL UNIQUE,
+  created_seq INTEGER NOT NULL UNIQUE,
+  data TEXT NOT NULL,
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL
+);
+CREATE INDEX entry_type_seq ON entry (type, seq);
+CREATE INDEX entry_type_created_seq ON entry (type, created_seq);
+CREATE TABLE token (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  hash TEXT NOT NULL UNIQUE,
+  access TEXT NOT NULL CHECK (access IN ('read', 'read+write')),
+  created TEXT NOT NULL
+);
+CREATE TABLE counter (
+  name TEXT PRIMARY KEY,
+  value INTEGER NOT NULL
+);
+INSERT INTO counter (name, value) VALUES ('save', 0);
+`;
+
+type TypeRow = { key: string; label: string; fields: string; has_entries: number; created: string };
+type EntryRow = {
+  id: string;
+  type: string;
+  version: number;
+  seq: number;
+  created_seq: number;
+  data: string;
+  created: string;
+  updated: string;
+};
+type TokenRow = { id: number; name: string; hash: string; access: TokenAccess; created: string };
+
+function toType(row: TypeRow): TypeRecord {
+  return {
+    key: row.key,
+    label: row.label,
+    fields: JSON.parse(row.fields) as FieldDef[],
+    hasEntries: row.has_entries === 1,
+    created: row.created,
+  };
+}
+
+function toEntry(row: EntryRow): Entry {
+  return {
+    id: row.id,
+    type: row.type,
+    version: row.version,
+    data: JSON.parse(row.data) as Data,
+    createdAt: row.created,
+    updatedAt: row.updated,
+  };
+}
+
+function toToken(row: TokenRow): Token {
+  return { id: row.id, name: row.name, hash: row.hash, access: row.access, created: row.created };
+}
+
+export class Store {
+  readonly #db: DatabaseSync;
+  #depth = 0;
+
+  constructor(db: DatabaseSync) {
+    this.#db = db;
+  }
+
+  close(): void {
+    this.#db.close();
+  }
+
+  // Runs fn in one transaction. Nested calls join the outer transaction, so a rule check and the
+  // write it guards can share one. fn must be synchronous: a returned promise would commit before
+  // its work ran, so it is refused and rolled back.
+  transaction<T>(fn: () => T): T {
+    if (this.#depth > 0) return fn();
+    this.#db.exec('BEGIN IMMEDIATE');
+    this.#depth = 1;
+    try {
+      const result = fn();
+      if (result instanceof Promise) {
+        result.catch(() => {});
+        throw new StoreError('a transaction callback must be synchronous; it cannot return a promise');
+      }
+      this.#db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      // SQLite may have rolled back already (a full disk does that). Only roll back what is still open,
+      // so the real error is the one that gets thrown.
+      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
+      throw error;
+    } finally {
+      this.#depth = 0;
+    }
+  }
+
+  // Types
+
+  createType(type: { key: string; label: string; fields: FieldDef[] }): TypeRecord {
+    if (this.getType(type.key)) throw new StoreError(`a type with key "${type.key}" already exists`);
+    const created = now();
+    this.#db
+      .prepare('INSERT INTO type (key, label, fields, has_entries, created) VALUES (?, ?, ?, 0, ?)')
+      .run(type.key, type.label, JSON.stringify(type.fields), created);
+    return { key: type.key, label: type.label, fields: type.fields, hasEntries: false, created };
+  }
+
+  getType(key: string): TypeRecord | undefined {
+    const row = this.#db.prepare('SELECT * FROM type WHERE key = ?').get(key) as TypeRow | undefined;
+    return row && toType(row);
+  }
+
+  listTypes(): TypeRecord[] {
+    const rows = this.#db.prepare('SELECT * FROM type ORDER BY created, key').all() as TypeRow[];
+    return rows.map(toType);
+  }
+
+  // Replaces the label and the field list. The key is not changed here.
+  updateType(key: string, patch: { label: string; fields: FieldDef[] }): TypeRecord {
+    const result = this.#db
+      .prepare('UPDATE type SET label = ?, fields = ? WHERE key = ?')
+      .run(patch.label, JSON.stringify(patch.fields), key);
+    if (result.changes !== 1) throw new StoreError(`no type "${key}"`);
+    return this.getType(key)!;
+  }
+
+  // Entries
+
+  getEntry(type: string, id: string): Entry | undefined {
+    const row = this.#db
+      .prepare('SELECT * FROM entry WHERE type = ? AND id = ?')
+      .get(type, id) as EntryRow | undefined;
+    return row && toEntry(row);
+  }
+
+  // Stores the data it is given, as a whole. Merging with the saved values (so hidden fields survive)
+  // is the caller's job, and so is validation.
+  createEntry(type: string, data: Data): Entry {
+    return this.transaction(() => {
+      const record = this.getType(type);
+      if (!record) throw new StoreError(`no type "${type}"`);
+      const id = randomUUID();
+      const stamp = now();
+      // A new entry is both the newest saved and the newest created, so one counter value serves both.
+      const seq = this.#nextSeq();
+      this.#db
+        .prepare(
+          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated) ' +
+            'VALUES (?, ?, 1, ?, ?, ?, ?, ?)',
+        )
+        .run(id, type, seq, seq, JSON.stringify(data), stamp, stamp);
+      if (!record.hasEntries) {
+        this.#db.prepare('UPDATE type SET has_entries = 1 WHERE key = ?').run(type);
+      }
+      return this.getEntry(type, id)!;
+    });
+  }
+
+  // Writes only if the entry is still at expectedVersion. The version is checked before the save
+  // counter moves, so a refused write leaves no trace.
+  updateEntry(type: string, id: string, expectedVersion: number, data: Data): WriteResult {
+    return this.transaction((): WriteResult => {
+      const current = this.#versionOf(type, id);
+      if (current === undefined) return { ok: false, reason: 'not-found' };
+      if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
+      this.#db
+        .prepare(
+          'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ? ' +
+            'WHERE type = ? AND id = ? AND version = ?',
+        )
+        .run(this.#nextSeq(), JSON.stringify(data), now(), type, id, expectedVersion);
+      return { ok: true, entry: this.getEntry(type, id)! };
+    });
+  }
+
+  deleteEntry(type: string, id: string, expectedVersion: number): DeleteResult {
+    return this.transaction((): DeleteResult => {
+      const current = this.#versionOf(type, id);
+      if (current === undefined) return { ok: false, reason: 'not-found' };
+      if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
+      this.#db.prepare('DELETE FROM entry WHERE type = ? AND id = ? AND version = ?').run(type, id, expectedVersion);
+      return { ok: true };
+    });
+  }
+
+  // Newest first, by the order given: 'saved' (the last save; the default) or 'created'. `before` is
+  // the `next` of the previous page and only means something in the order it came from; limit is
+  // capped at 200. A limit or cursor that is not a whole number is refused, not guessed at.
+  listEntries(
+    type: string,
+    options: { limit?: number; before?: number; order?: 'saved' | 'created' } = {},
+  ): EntryPage {
+    const requested = options.limit ?? 50;
+    if (!Number.isInteger(requested)) throw new StoreError('limit must be a whole number');
+    if (options.before !== undefined && !Number.isInteger(options.before)) {
+      throw new StoreError('before must be a whole number, the next value from a previous page');
+    }
+    const byCreated = options.order === 'created';
+    const column = byCreated ? 'created_seq' : 'seq';
+    const limit = Math.min(Math.max(1, requested), 200);
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM entry WHERE type = ? AND (? IS NULL OR ${column} < ?) ORDER BY ${column} DESC LIMIT ?`,
+      )
+      .all(type, options.before ?? null, options.before ?? null, limit + 1) as EntryRow[];
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      entries: page.map(toEntry),
+      next: rows.length > limit && last ? (byCreated ? last.created_seq : last.seq) : null,
+    };
+  }
+
+  // Tokens. The caller makes the secret and passes its hash; only the hash is stored.
+
+  createToken(token: { name: string; hash: string; access: TokenAccess }): Token {
+    const created = now();
+    const result = this.#db
+      .prepare('INSERT INTO token (name, hash, access, created) VALUES (?, ?, ?, ?)')
+      .run(token.name, token.hash, token.access, created);
+    return {
+      id: Number(result.lastInsertRowid),
+      name: token.name,
+      hash: token.hash,
+      access: token.access,
+      created,
+    };
+  }
+
+  listTokens(): Token[] {
+    const rows = this.#db.prepare('SELECT * FROM token ORDER BY created, id').all() as TokenRow[];
+    return rows.map(toToken);
+  }
+
+  findTokenByHash(hash: string): Token | undefined {
+    const row = this.#db.prepare('SELECT * FROM token WHERE hash = ?').get(hash) as TokenRow | undefined;
+    return row && toToken(row);
+  }
+
+  deleteToken(id: number): boolean {
+    return this.#db.prepare('DELETE FROM token WHERE id = ?').run(id).changes === 1;
+  }
+
+  // Internals
+
+  // A counter that only goes up, so the order of saves is never reused, even after a delete.
+  // Callers check the version first, so a refused write does not take a number.
+  #nextSeq(): number {
+    const row = this.#db
+      .prepare("UPDATE counter SET value = value + 1 WHERE name = 'save' RETURNING value")
+      .get() as { value: number };
+    return row.value;
+  }
+
+  #versionOf(type: string, id: string): number | undefined {
+    const row = this.#db
+      .prepare('SELECT version FROM entry WHERE type = ? AND id = ?')
+      .get(type, id) as { version: number } | undefined;
+    return row?.version;
+  }
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+// Identifies our files, so a SQLite file that belongs to something else is never given our tables.
+// "SLMG" in ASCII.
+const APPLICATION_ID = 0x534c4d47;
+
+// Opens the file, or creates it in an empty file. Refuses a file written by a newer release, so an old
+// release never writes to a layout it does not understand, and refuses any file that is not ours
+// before it writes anything to it.
+export function openStore(path: string): Store {
+  let db: DatabaseSync;
+  try {
+    // Waits out a reader (a backup script, a SQLite viewer) instead of failing with "database is locked".
+    db = new DatabaseSync(path, { timeout: 2000 });
+  } catch (error) {
+    throw new StoreError(`could not open ${path}: ${messageOf(error)}`);
+  }
+  try {
+    db.exec('PRAGMA foreign_keys = ON');
+    const version = scalar(db, 'PRAGMA user_version');
+
+    // Identity before version: a stranger's database with a high user_version must not be told
+    // that a newer sallimmang wrote it.
+    if (version === 0) {
+      const tables = scalar(db, 'SELECT count(*) FROM sqlite_schema');
+      if (tables !== 0) {
+        throw new StoreError(
+          `${path} already has tables but is not a sallimmang database. ` +
+            'Point SALLIMMANG_DB at a new file, or at the file this sallimmang wrote.',
+        );
+      }
+    } else if (scalar(db, 'PRAGMA application_id') !== APPLICATION_ID) {
+      throw new StoreError(`${path} is not a sallimmang database. Point SALLIMMANG_DB at a different file.`);
+    } else if (version > SCHEMA_VERSION) {
+      throw new StoreError(
+        `${path} was written by a newer sallimmang (schema ${version}); this one understands schema ${SCHEMA_VERSION}. ` +
+          'Start the newer version on this file, or point SALLIMMANG_DB at a different file.',
+      );
+    } else if (version !== SCHEMA_VERSION) {
+      throw new StoreError(`${path} has schema ${version}, which this version cannot open`);
+    }
+
+    const mode = db.prepare('PRAGMA journal_mode = delete').get() as { journal_mode: string };
+    if (mode.journal_mode !== 'delete') {
+      throw new StoreError(`could not switch ${path} to rollback-journal mode (it is ${mode.journal_mode})`);
+    }
+    if (version === 0) {
+      db.exec(
+        `BEGIN IMMEDIATE;${SCHEMA}PRAGMA application_id = ${APPLICATION_ID};PRAGMA user_version = ${SCHEMA_VERSION};COMMIT;`,
+      );
+    }
+    return new Store(db);
+  } catch (error) {
+    db.close();
+    if (error instanceof StoreError) throw error;
+    throw new StoreError(`could not open ${path}: ${messageOf(error)}`);
+  }
+}
+
+function scalar(db: DatabaseSync, sql: string): number {
+  const row = db.prepare(sql).get() as Record<string, number>;
+  return Object.values(row)[0]!;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
