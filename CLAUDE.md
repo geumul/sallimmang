@@ -18,7 +18,7 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 1. An entry is a JSON document in one `entry` table. Types are data too. No table per type.
 2. A field has a **key** and a **label**. Values are stored under the key and the API speaks the key. The label can always
    change. The key can be fixed until the type gets its first entry, then it's frozen, even if that entry is deleted. A
-   field's kind, and a reference's target type, freeze with it.
+   field's kind, a reference's target type and the type's own key freeze at the same moment.
 3. Keys are never reused: types, fields, choice values, removed ones included.
 4. Removing a field hides it. Its values stay until someone purges them on purpose, and every save carries them forward.
 5. A type change that would make any existing entry invalid is refused, and the person is shown how many entries and
@@ -32,8 +32,11 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 ## Rules for the code
 
 - All SQL lives in the storage module. Nothing else imports `node:sqlite`, so the driver can be swapped.
-- `journal_mode=delete`, not WAL. "Copy the file" is our export. With WAL, killing the server and copying only the main
-  file lost 142 of 500 saves without a word. With `delete` it lost none and a save took 1ms instead of 0.4.
+- `journal_mode=delete`, not WAL. "Copy the file" is our export: **stop the server, then copy it.** WAL can leave finished
+  saves in a second file, and a copy of the main one alone misses them without a word.
+- After a crash there may be a `-journal` file next to the database. Start the server and stop it once, then copy. Never
+  copy the main file away from its journal: killed in the middle of a 30,000-row write, 12 of 12 such copies were corrupt,
+  and 0 of 12 taken after reopening.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
 - A refusal says what's wrong, where, and what to do next, in words a person who doesn't code can use. Its text is
   asserted in a test, because it's the only part of the rules most people will ever see.
