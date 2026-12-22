@@ -288,7 +288,7 @@ ${
   // An "Older entries" link followed after those entries were deleted.
   page.entries.length === 0
     ? html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
-    : html`<ul class="rows">${page.entries.map(
+    : html`<ul class="rows" role="list">${page.entries.map(
         (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></span></a>${
           details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
         }</li>`,

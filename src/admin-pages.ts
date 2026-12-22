@@ -174,7 +174,7 @@ ${body}
 
 function nav(): Html {
   return html`<nav aria-label="Admin">
-<ul>
+<ul role="list">
 <li><a href="/admin">Types</a></li>
 <li><a href="/admin/tokens">Tokens</a></li>
 <li>
@@ -207,7 +207,7 @@ ${loaded ? status('Loaded.') : ''}
 ${
   types.length === 0
     ? html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
-    : html`<ul class="rows types">${types.map(
+    : html`<ul class="rows types" role="list">${types.map(
         (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
       )}</ul>
 <p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`

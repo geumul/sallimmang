@@ -412,6 +412,17 @@ test('a field keyed "constructor" that an entry has nothing in is empty in the f
   assert.deepEqual(store.getEntry('recipe', id)?.data, { title: 'Spa' });
 });
 
+// Safari drops the list role from a list whose bullets are styled away, unless the page says it again.
+test('the lists drawn without bullets still say they are lists', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createEntry('recipe', { title: 'Soup' });
+  for (const url of ['/admin', '/admin/types/recipe/entries']) {
+    const { body } = await send('GET', url);
+    assert.match(body, /<ul class="rows[^"]*" role="list">/);
+    assert.match(body, /<nav aria-label="Admin">\n<ul role="list">/);
+  }
+});
+
 test('the whole entry line is the link, so the date is in its name too', async (t) => {
   const { store, send } = await setUp(t);
   const made = store.createEntry('recipe', { title: 'Soup' });
