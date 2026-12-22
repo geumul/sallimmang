@@ -324,6 +324,9 @@ async function collect(t: TestContext): Promise<string> {
     say('A choice field with no choices in the file', await load(choiceFile([])));
     say('A choice with no name in the file', await load(choiceFile([{ key: 'soup', label: '' }])));
     say('A choice key that is not a key, in the file', await load(choiceFile([{ key: 'Soup Bowl', label: 'Soup' }])));
+    // A removed field's choices are checked too: a bad one would block bringing the field back.
+    const removedChoiceFile = JSON.stringify({ sallimmang: FILE_VERSION, types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'title', label: 'Title', kind: 'choice', required: false, removed: true, choices: [{ key: 'Soup Bowl', label: 'Soup' }] }] }] });
+    say('A removed choice field whose choice key is not a key, in the file', await load(removedChoiceFile));
 
     withRecipe(store);
     addRecipe(store);

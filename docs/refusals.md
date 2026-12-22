@@ -317,6 +317,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Soup Bowl" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, and are 64 characters at most, like cook\_time.
 
+**A removed choice field whose choice key is not a key, in the file**
+
+> "Soup Bowl" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, and are 64 characters at most, like cook\_time.
+
 **Asks for something the entries here don't meet**
 
 > "Minutes" can't be required yet: 1 entry has no value for it. Fill those entries in, then make it required.

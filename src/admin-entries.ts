@@ -92,15 +92,17 @@ export function readEntryForm(
     const stored = lineEndings(textIn(entry?.data, key));
     if (text === stored) continue;
     const label = type.fields.find((field) => field.key === key)?.label ?? key;
-    lost.push({ label, text: shownAs(type.fields.find((field) => field.key === key)?.kind ?? '', raw) });
+    lost.push({ label, text: shownAs(type.fields.find((field) => field.key === key), raw) });
   }
   return { values, data: Object.fromEntries(pairs), lost };
 }
 
-// What a person reads for a stored or sent value. The form needs true and false; a person needs Yes and No.
-function shownAs(kind: string, text: string): string {
-  if (kind !== 'yes_no') return text;
-  return text === 'true' ? 'Yes' : text === 'false' ? 'No' : text;
+// What a person reads for a stored or sent value. The form needs true and false, and a choice is stored as its key;
+// a person needs Yes and No, and the label of the choice. A key the field doesn't list (a removed choice) is shown as it is.
+function shownAs(field: FieldDef | undefined, text: string): string {
+  if (field?.kind === 'yes_no') return text === 'true' ? 'Yes' : text === 'false' ? 'No' : text;
+  if (field?.kind === 'choice') return field.choices?.find((choice) => choice.key === text)?.label ?? text;
+  return text;
 }
 
 function valueOf(kind: string, text: string): unknown {
@@ -199,7 +201,7 @@ function failureBox(type: TypeRecord, entry: Entry | undefined, failure: EntryFa
 <p>Someone saved this entry after you opened it, so your change was not saved. What you typed is still in the form.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then make the change again there.</p>
 <p>The saved values now:</p>
-<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${shownAs(field.kind, textIn(failure.current?.data, field.key)) || 'empty'}</dd>`)}</dl>
+<dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${shownAs(field, textIn(failure.current?.data, field.key)) || 'empty'}</dd>`)}</dl>
 </div>`;
   }
   return html`<div role="alert">
@@ -234,9 +236,15 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
-  if (field.kind === 'yes_no') {
+  if (field.kind === 'yes_no' || field.kind === 'choice') {
     // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
-    const choices: [string, string][] = [['', 'No answer yet'], ['true', 'Yes'], ['false', 'No']];
+    // A choice is sent as its key and shown as its label.
+    const choices: [string, string][] =
+      field.kind === 'yes_no'
+        ? [['', 'No answer yet'], ['true', 'Yes'], ['false', 'No']]
+        : [['', 'No answer yet'], ...(field.choices ?? []).filter((choice) => !choice.hidden).map((choice): [string, string] => [choice.key, choice.label])];
+    // A value the list doesn't have (sent by hand) stays on the page, so the refusal names what was sent.
+    if (field.kind === 'choice' && value !== '' && !choices.some(([v]) => v === value)) choices.push([value, value]);
     return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}>${choices.map(
       ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>`;
