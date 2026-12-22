@@ -31,8 +31,10 @@ export type TypeDraft = {
 
 export type Notice = {
   message: string;
-  // Entries that stop the change, linked from the message.
-  entries?: string[];
+  // Entries that stop the change, linked from the message by name. At most NOTICE_ENTRIES are given; the rest are
+  // counted in `moreEntries`.
+  entries?: { id: string; name: string }[];
+  moreEntries?: number;
   // The type changed since the form was opened, so this form can't be saved as it is.
   stale?: boolean;
 };
@@ -136,6 +138,7 @@ export function typeFormPage(draft: TypeDraft, failure?: Notice, saved = false):
   return layout(
     title,
     html`<h1>${title}</h1>
+${current ? html`<p><a href="/admin/types/${current.key}/entries">Entries of this type</a></p>` : ''}
 ${saved ? status('Saved.') : ''}
 ${notice(failure, current?.key)}
 <form method="post" action="${action}">
@@ -267,9 +270,12 @@ export function notFoundPage(): Html {
   return layout('Not found', html`<h1>Not found</h1><p>There is no such page here. Check the address.</p>`, false);
 }
 
+export const NOTICE_ENTRIES = 20;
+
 function notice(n: Notice | undefined, typeKey?: string): Html {
   if (n === undefined) return html``;
-  const ids = n.entries ?? [];
+  const named = n.entries ?? [];
+  const more = n.moreEntries ?? 0;
   // A stale form stays stale: reloading a refused POST sends it again. So the way out is a link to the type as it is
   // now, in a new tab: what was typed stays in this one, and the new tab says so for people using a screen reader.
   // Any other refusal can be put right in the form it came back in.
@@ -281,15 +287,20 @@ function notice(n: Notice | undefined, typeKey?: string): Html {
 <p>${n.message}</p>
 ${reload}
 ${
-  ids.length === 0
+  named.length === 0
     ? ''
-    : html`<p>These entries are in the way:</p><ul>${ids.map(
-        (id) => html`<li><a href="/admin/types/${typeKey ?? ''}/entries/${id}">${id}</a></li>`,
-      )}</ul>`
+    : html`<p>These entries are in the way:</p><ul>${named.map(
+        (entry) => html`<li><a href="/admin/types/${typeKey ?? ''}/entries/${entry.id}">${entry.name}</a></li>`,
+      )}</ul>
+${
+  more === 0
+    ? ''
+    : html`<p>and ${more} more. <a href="/admin/types/${typeKey ?? ''}/entries">See all the entries of this type</a>.</p>`
+}`
 }
 </div>`;
 }
 
-function status(message: string): Html {
+export function status(message: string): Html {
   return html`<div role="status"><p>${message}</p></div>`;
 }
