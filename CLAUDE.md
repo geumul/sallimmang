@@ -84,6 +84,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   latest one, so attach it: `git archive --prefix=sallimmang/ -o sallimmang.tar.gz v<number>`.
 - `test/release.test.ts` opens the file of every release there's been, and asks its API what it was asked then. The files
   in `test/fixtures` are never made again.
+- People read the README on `main` and download the last release. So a change that puts something in the README that
+  they'd do or rely on isn't done until it's released (#147).
 
 ## Working here
 
