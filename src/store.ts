@@ -927,8 +927,10 @@ export class Store {
       if (!row) return { ok: false, reason: 'not-found' };
       if (row.version !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: row.version };
       data = this.#ownPictures(this.getType(type)!, id, data);
-      // A save that changes nothing keeps nothing: it would push a version that differs out of the newest.
-      if (!sameData(row.data, data)) this.#keepSave(row, by);
+      // A save that changes nothing isn't one (#183): the version, the day and the name on it stay, and so does its place in
+      // the list. A script that sends everything again every night would shuffle all of it.
+      if (sameData(row.data, data)) return { ok: true, entry: toEntry(row) };
+      this.#keepSave(row, by);
       this.#db
         .prepare(
           'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ?, saved_by = ?, saved_by_made = ?, saved_by_person = ? ' +

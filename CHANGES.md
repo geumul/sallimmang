@@ -10,6 +10,8 @@ open it afterwards.
 
 - A type file can turn publishing on for a type. There's nothing to press yet: it's the groundwork for saving a change
   without apps getting it.
+- Saving an entry without changing anything, by a script or in the admin, no longer counts as a save. Its date, version and
+  place in the list stay. A script that sends everything again used to put all of it on top.
 
 ## 0.4.0
 
