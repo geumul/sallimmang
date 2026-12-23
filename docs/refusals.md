@@ -949,7 +949,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A folder that does not exist**
 
-> sallimmang: Couldn't make the copy /home/you/missing/tuesday.sqlite: unable to open database file. Check that its folder is there, that you can write in it, and that the disk has room for two copies.
+> sallimmang: Couldn't make the copy /home/you/missing/tuesday.sqlite: can't write in /home/you/missing. Check that its folder is there, that you can write in it, and that there's room for a copy there and for another one next to /home/you/sallimmang.sqlite.
 
 **There is nothing to copy**
 

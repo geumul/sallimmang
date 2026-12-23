@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { copyFileOf } from '../src/store-copy.ts';
+import { BUSY, copyFileOf } from '../src/store-copy.ts';
 import { openStore, type FieldDef } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { start, withStore } from './server.ts';
@@ -231,6 +231,54 @@ test('npm run copy while the server is saving: everything saved before it is in 
     for (const id of before) assert.ok(store.getEntry('recipe', id), id);
     assert.equal(store.countEntries('recipe') >= 2002, true);
   });
+});
+
+// SQLite starts over at every save from outside, so it never gets past its first step.
+test('a copy that gets no further because of saves gives up, and leaves nothing behind', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-busy-'));
+  const file = join(dir, 'data.sqlite');
+  withStore(file, (store) => {
+    store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
+    store.transaction(() => {
+      for (let i = 0; i < 12_000; i++) store.createEntry('recipe', { name: `${i} ${'x'.repeat(3000)}` });
+    });
+  });
+  const save = `const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(${JSON.stringify(file)}, { timeout: 5000 });
+    const nap = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; ; i++) { db.exec('UPDATE counter SET value = value + 1'); if (i === 0) require('node:fs').writeSync(1, 'saving'); Atomics.wait(nap, 0, 0, 1); }`;
+  const other = spawn(process.execPath, ['-e', save], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => void other.kill('SIGKILL'));
+  await once(other.stdout, 'data');
+  const stick = join(dir, 'stick');
+  mkdirSync(stick);
+  await assert.rejects(copyFileOf(file, join(stick, 'copy.sqlite'), 300), { message: BUSY });
+  other.kill('SIGKILL');
+  await once(other, 'exit');
+  assert.deepEqual(readdirSync(stick), []);
+  assert.deepEqual(readdirSync(dir).filter((name) => name.includes('part')), []);
+});
+
+test('the rough copy, which still has what was deleted for good, never gets to the folder the copy goes to', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-rough-'));
+  const file = join(dir, 'data.sqlite');
+  withStore(file, (store) => {
+    store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
+    store.transaction(() => {
+      for (let i = 0; i < 2000; i++) store.createEntry('recipe', { name: `${i} ${'x'.repeat(3000)}` });
+    });
+  });
+  const stick = join(dir, 'stick');
+  mkdirSync(stick);
+  const seen = { stick: new Set<string>(), beside: new Set<string>() };
+  const watch = setInterval(() => {
+    for (const name of readdirSync(stick)) seen.stick.add(name);
+    for (const name of readdirSync(dir)) seen.beside.add(name);
+  }, 1);
+  await copyFileOf(file, join(stick, 'copy.sqlite'));
+  clearInterval(watch);
+  assert.ok(seen.beside.has('copy.sqlite.1.part'));
+  assert.ok(![...seen.stick].some((name) => name.includes('.1.part')), [...seen.stick].join());
+  assert.deepEqual(readdirSync(stick), ['copy.sqlite']);
 });
 
 test('a copy keeps the layout the file has, also one this version would change', () => {

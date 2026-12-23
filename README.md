@@ -257,7 +257,7 @@ disk say, name that folder: `npm run copy /media/usb`. If you start sallimmang w
 says running scripts is disabled, it's `npm.cmd` again.
 
 sallimmang can keep running while you do this. With a big file and saves coming in all the time it may not get through, and then
-it tells you to stop sallimmang first.
+it tells you to stop sallimmang first. While it's copying it needs room for one more, next to your file.
 
 **Don't copy `sallimmang.sqlite` by hand while sallimmang runs,** or when there's a `sallimmang.sqlite-journal` next to it. That
 copy can be broken, and you'd find out the day you need it. `npm run copy` is fine with either.
