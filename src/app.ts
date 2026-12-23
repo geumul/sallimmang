@@ -21,7 +21,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({ logger: options.logger === true && { serializers: { req: loggedRequest } } });
 
   // Whoever is still being answered at a stop has a browser that keeps the connection for the next click, and the server
-  // would wait 72 seconds for that. 0 means never, and what was idle already is closed by the stop itself.
+  // would wait 72 seconds for that. 1 ms and not 0, because 0 is no limit. What was idle already is closed by the stop itself.
   app.addHook('preClose', async () => {
     app.server.keepAliveTimeout = 1;
   });

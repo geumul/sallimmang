@@ -110,6 +110,8 @@ legend { font-weight: 700; padding: 0 0.5rem; background: var(--surface); border
 nav ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
 nav form { margin: 0; }
 input, select, textarea, button { font: inherit; }
+/* Long text grows with what is in it, so nobody writes through a slot (#177). Where field-sizing is unknown it is rows. */
+textarea[name^=f_] { field-sizing: content; min-height: 8lh; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: 0.4rem 0.6rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
 [aria-invalid=true] { outline: 2px solid var(--danger); }
@@ -130,6 +132,10 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }
 .sheet label { display: inline-block; margin-bottom: 0.25rem; font-weight: 600; }
+.sheet .picks label { font-weight: 400; }
+.sheet .picks label:has(> input[type=radio]) { display: flex; align-items: baseline; gap: 0.25rem; }
+.sheet .picks label[for] { font-weight: 600; }
+.sheet .picks span.find { margin: 0; }
 .sheet label span { color: var(--muted); font-weight: 400; }
 .sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
 .sheet span[id$=-error] { display: inline-block; margin-top: 0.25rem; color: var(--danger); }

@@ -6,6 +6,7 @@
 // loggedOutPage).
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -49,6 +50,8 @@ import {
   ourId,
   pastePage,
   pastePreviewPage,
+  findingIn,
+  handedBack,
   pickersOf,
   marksOf,
   marksSent,
@@ -625,16 +628,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   }
 
   // Every entry form is made here, so each one gets the reference lists as they are now.
-  function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why' | 'shots'>) {
+  async function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why' | 'shots' | 'finding'>) {
     const newId = form.entry ? undefined : (form.newId ?? randomUUID());
-    const pickers = pickersOf(store, form.type);
+    const sent = reply.request.body === undefined ? undefined : formOf(reply.request);
+    const finding = sent && findingIn(sent);
+    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current: form.failure?.current });
     const putting = form.putting !== undefined;
     const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     // Only the entry's own page leads to them.
     const own = form.entry && !form.bringing && !putting;
     const earlier = own ? store.listSaves(form.type.key, form.entry!.id).length > 0 : false;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
-    return sendHtml(reply, status, entryFormPage(store, { ...form, newId, pickers, why, earlier, shots }));
+    return sendHtml(reply, status, entryFormPage(store, { ...form, newId, pickers, finding, why, earlier, shots }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
@@ -669,6 +674,17 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
+  // Files on their way out and searches still going. A slow line takes a file for minutes, ten searches at once in a big type
+  // take longer than the ten seconds docker gives us. So a stop cuts them off, and the browser says it failed.
+  const underWay = new Set<Readable | ServerResponse>();
+  app.addHook('preClose', async () => {
+    for (const one of underWay) one.destroy();
+  });
+  const cutOffAtStop = (one: Readable | ServerResponse) => {
+    underWay.add(one);
+    one.once('close', () => underWay.delete(one));
+  };
+
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
     EDITOR,
@@ -681,7 +697,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // An address with two of them comes in as a list, and nobody typed that into the box.
       const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
       const options = { limit: LIST_SHOWN, before: safe };
-      const page = words.length > 0 ? searchEntries(store, type, words, options) : store.listEntries(type.key, options);
+      if (words.length > 0) cutOffAtStop(reply.raw);
+      const gone = () => reply.raw.destroyed;
+      const page = words.length > 0 ? await searchEntries(store, type, words, { ...options, gone }) : store.listEntries(type.key, options);
+      // Whoever asked has left, or we're stopping.
+      if (!page) return reply.hijack();
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
       const notes = {
         deleted: request.query.deleted === '1',
@@ -697,13 +717,6 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  // Files on their way out. A slow line takes one for minutes, and stopping can't wait for that: docker kills after ten
-  // seconds. Cut off, the browser says the download failed.
-  const downloads = new Set<Readable>();
-  app.addHook('preClose', async () => {
-    for (const file of downloads) file.destroy();
-  });
-
   // Every entry of a type as a csv file, in the shape paste reads back (#121). A download, so nothing is changed by it.
   app.get<{ Params: { key: string } }>('/types/:key/export.csv', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
@@ -712,8 +725,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const exported = entriesAsCsv(store, type, ownAddress(request));
     if (!exported.ok) return sendHtml(reply, 422, exportRefusedPage(exported.problem, exported.from, exported.target, exported.blank));
     const file = Readable.from(exported.pieces, { objectMode: false });
-    downloads.add(file);
-    file.once('close', () => downloads.delete(file));
+    cutOffAtStop(file);
     return reply
       .code(200)
       .type('text/csv; charset=utf-8')
@@ -753,7 +765,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const form = { type, values, version: 0, newId };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
     if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
-    if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
+    if (handedBack(sent)) return sendForm(reply, 200, { ...form, updated: sent.has('lists') });
     const result = createEntry(store, type.key, data, newId, writerOf(request));
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
     if (result.ok) return reply.redirect(blankForm(type.key, result.entry.id), 303);
@@ -879,7 +891,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return sendForm(reply, 422, { type, entry: stored, values, version, marks, failure: pictureFailure(type, failed) });
     }
     // The version stays the one the form was opened at, so saving after this is still refused if someone saved first.
-    if (sent.has('lists')) return sendForm(reply, 200, { type, entry: stored, values, version, marks, updated: true });
+    if (handedBack(sent)) return sendForm(reply, 200, { type, entry: stored, values, version, marks, updated: sent.has('lists') });
     // An older version than the one there is now: the boxes are merged by their marks. No version at all is refused.
     const result =
       version === stored.version || Number.isNaN(version)
@@ -993,7 +1005,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const form = { type, entry: deleted.entry, values, version, bringing: true };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost, 'Save and bring back', 'bring back the rest') });
     if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
-    if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
+    if (handedBack(sent)) return sendForm(reply, 200, { ...form, updated: sent.has('lists') });
     const result = restoreEntry(store, type.key, id, version, data, writerOf(request));
     if (result.ok) return reply.redirect(`${there}now`, 303);
     if (result.reason !== 'invalid') return notDeleted(reply, type.key, id);
@@ -1153,7 +1165,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost, 'Save and put back', 'put back the rest') });
       }
       if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
-      if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
+      if (handedBack(sent)) return sendForm(reply, 200, { ...form, updated: sent.has('lists') });
       const result = updateEntry(store, type.key, entry.id, version, data, writerOf(request));
       if (result.ok) return reply.redirect(done, 303);
       if (result.reason !== 'invalid') return sendHtml(reply, 404, gone(type.key, entry.id));

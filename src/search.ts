@@ -23,39 +23,79 @@ export function wordsOf(text: string): string[] {
 }
 
 // Korean can be stored as whole syllables or as their letters. They look the same, so they're found the same.
-function folded(text: string): string {
+export function folded(text: string): string {
   return text.normalize('NFC').toLowerCase();
 }
 
-// How many entries are read at a time. What they point at is read along with them, and only that: a search that's done
-// after twenty entries shouldn't read the hundred thousand people somebody could have booked.
-const TOGETHER = 200;
+// How much is read before the others get a turn, whichever comes first: a word that's nowhere in 60,000 articles held
+// everybody up for most of a second (#171). What they point at is read along with them, and only that: a search that's
+// done after twenty entries shouldn't read the hundred thousand people somebody could have booked.
+const ROWS_AT_ONCE = 200;
+const TEXT_AT_ONCE = 512 * 1024;
+
+type Found = { entry: Entry; seq: number };
 
 // One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
 // word is quick; a word that's nowhere reads them all.
-export function searchEntries(
+//
+// People go on saving while it runs. What it comes to is right for when it's done: "No entry has it" must not be said
+// about the one that was saved a moment ago. Undefined when `gone` says nobody is waiting for it any more.
+export async function searchEntries(
   store: Store,
   type: TypeRecord,
   words: readonly string[],
-  options: { limit: number; before?: number },
-): EntryPage {
+  options: { limit: number; before?: number; gone?: () => boolean },
+): Promise<EntryPage | undefined> {
+  const { limit, gone } = options;
   const wanted = words.map(folded);
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
-  const entries: Entry[] = [];
-  let last: number | undefined;
-  for (const some of inGroups(store.entriesBySaved(type.key, options.before), TOGETHER)) {
-    const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, some.map(({ entry }) => entry)) : new Map<string, string>();
-    for (const { entry, seq } of some) {
-      // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.
-      const text = folded(fields.map((field) => readAs(field, entry, names)).join('\n'));
-      if (!wanted.every((word) => text.includes(word))) continue;
-      // One more than fits: there is a next page, and it starts after the last one shown.
-      if (entries.length === options.limit) return { entries, next: last! };
-      entries.push(entry);
-      last = seq;
+  // More than fit: then there is a next page.
+  const found: Found[] = [];
+  let newest = 0;
+  let before = options.before;
+  for (;;) {
+    const some = readSome(store, type.key, fields, before);
+    if (some.length === 0) break;
+    newest ||= some[0]!.seq;
+    found.push(...matching(store, fields, wanted, some));
+    if (found.length > limit) break;
+    before = some.at(-1)!.seq;
+    await new Promise((resolve) => setImmediate(resolve));
+    if (gone?.()) return undefined;
+  }
+
+  // Nobody gets in between from here on. An entry saved meanwhile has moved to the top, which is the first page's.
+  const since: Found[] = [];
+  if (options.before === undefined) {
+    for (const one of store.entriesBySaved(type.key)) {
+      if (one.seq <= newest) break;
+      since.push(...matching(store, fields, wanted, [one]));
     }
   }
-  return { entries, next: null };
+  const all = [...since, ...found.filter(({ entry }) => store.getEntry(type.key, entry.id)?.version === entry.version)];
+  const shown = all.slice(0, limit);
+  const last = all.length > limit ? shown.at(-1) : found.length > limit ? found.at(-1) : undefined;
+  return { entries: shown.map(({ entry }) => entry), next: last?.seq ?? null };
+}
+
+function readSome(store: Store, typeKey: string, fields: readonly FieldDef[], before: number | undefined): Found[] {
+  const some: Found[] = [];
+  let size = 0;
+  for (const one of store.entriesBySaved(typeKey, before)) {
+    some.push(one);
+    for (const { key } of fields) size += textIn(one.entry.data, key).length;
+    if (some.length >= ROWS_AT_ONCE || size >= TEXT_AT_ONCE) break;
+  }
+  return some;
+}
+
+function matching(store: Store, fields: readonly FieldDef[], wanted: readonly string[], some: readonly Found[]): Found[] {
+  const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, some.map(({ entry }) => entry)) : new Map<string, string>();
+  return some.filter(({ entry }) => {
+    // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.
+    const text = folded(fields.map((field) => readAs(field, entry, names)).join('\n'));
+    return wanted.every((word) => text.includes(word));
+  });
 }
 
 // What a person reads in a field.
@@ -75,15 +115,4 @@ function pointedNames(store: Store, entries: readonly Entry[]): Map<string, stri
     namesOf(store, store.getType(key)!, targets, 'every').forEach(([name], i) => names.set(targets[i]!.id, name ?? ''));
   }
   return names;
-}
-
-function* inGroups<T>(all: Iterable<T>, size: number): Generator<T[]> {
-  let group: T[] = [];
-  for (const one of all) {
-    group.push(one);
-    if (group.length < size) continue;
-    yield group;
-    group = [];
-  }
-  if (group.length > 0) yield group;
 }

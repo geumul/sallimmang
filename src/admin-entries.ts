@@ -13,6 +13,7 @@ import { dayTimeFrom, dayTimeShown } from './day-time.ts';
 import type { PointingGroup, SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
+import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
@@ -39,8 +40,52 @@ export type EntryFailure = {
 // `target` is there for a reference: the text is the id of an entry of that type.
 export type Lost = { label: string; text: string; target?: string };
 
-// What a reference field's dropdown offers: every entry of the type it points at.
-export type Picker = { target: TypeRecord; options: { id: string; name: string }[] };
+// Over this many entries, a reference has no dropdown: it has a box to find one by its name (#171). A dropdown of 60,000 was
+// 8.7 MB, and nobody else got an answer while it was made.
+export const DROPDOWN_MOST = 200;
+
+// What a reference field offers. A dropdown: every entry of the type it points at. With `find`, only the entries the page
+// shows: the one picked, what was found, and what someone else saved there.
+export type Picker = {
+  target: TypeRecord;
+  options: { id: string; name: string }[];
+  // `words` is what was looked for, undefined before anybody pressed Find. `found` is in the order it's shown.
+  find?: { words: string | undefined; found: string[]; more: boolean };
+};
+
+// What a form said about finding.
+export type Finding = {
+  // By field key: the words to show matches for.
+  words: Map<string, string>;
+  // The field whose Find was pressed.
+  pressed?: string;
+  // Fields with new words that nobody pressed Find for. Nothing is saved until the matches have been seen.
+  unseen: string[];
+};
+
+export function findingIn(sent: URLSearchParams): Finding {
+  const words = new Map<string, string>();
+  const unseen: string[] = [];
+  const pressed = sent.get('find') ?? undefined;
+  for (const [name, typed] of sent) {
+    if (!name.startsWith('q_')) continue;
+    const key = name.slice(2);
+    // The words the matches on the page were found with.
+    const was = sent.get(`was_${key}`);
+    // Something else is ticked than when they were shown: one was picked, so the rest are put away.
+    const picked = (sent.get(`f_${key}`) ?? '') !== (sent.get(`had_${key}`) ?? '');
+    const fresh = typed.trim() !== '' && typed !== was;
+    if (fresh && pressed === undefined && !sent.has('lists')) unseen.push(key);
+    if (pressed === key || fresh) words.set(key, typed.slice(0, SEARCH_LONGEST));
+    else if (was !== null && !picked) words.set(key, was.slice(0, SEARCH_LONGEST));
+  }
+  return { words, pressed, unseen };
+}
+
+// Whether the form is to be handed back with nothing saved.
+export function handedBack(sent: URLSearchParams): boolean {
+  return sent.has('lists') || sent.has('find') || findingIn(sent).unseen.length > 0;
+}
 
 // Browsers send a textarea's line breaks as CRLF, and a stored value may have either. Compared as LF.
 export function lineEndings(text: string): string {
@@ -71,6 +116,7 @@ export type EntryForm = {
   updated?: boolean;
   // By field key, one for each visible reference field.
   pickers: ReadonlyMap<string, Picker>;
+  finding?: Finding;
   // By field key, one for each picture field that has a picture in its box.
   shots?: ReadonlyMap<string, Shot>;
   // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
@@ -86,19 +132,33 @@ export type EntryForm = {
   back?: keyof typeof BACK;
 };
 
-export function pickersOf(store: Store, type: TypeRecord): Map<string, Picker> {
+export async function pickersOf(
+  store: Store,
+  type: TypeRecord,
+  // What each box holds, the words to find with, and the entry as someone else saved it.
+  { values, finding, current }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry },
+): Promise<Map<string, Picker>> {
   // Two fields may point at the same type, so each type's list is made once.
   const made = new Map<string, Picker>();
   const pickers = new Map<string, Picker>();
   for (const field of visibleFieldsOf(type)) {
     if (field.kind !== 'reference') continue;
-    let picker = made.get(field.target!);
-    if (!picker) {
-      const target = store.getType(field.target!)!;
-      picker = { target, options: pickerOptions(store, target, store.allEntries(target.key)) };
-      made.set(target.key, picker);
+    const target = store.getType(field.target!)!;
+    if (store.countEntries(target.key) <= DROPDOWN_MOST) {
+      let picker = made.get(target.key);
+      if (!picker) {
+        picker = { target, options: pickerOptions(store, target, store.allEntries(target.key)) };
+        made.set(target.key, picker);
+      }
+      pickers.set(field.key, picker);
+      continue;
     }
-    pickers.set(field.key, picker);
+    const words = finding?.words.get(field.key);
+    const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words);
+    const found = result.entries.map((entry) => entry.id);
+    const named = [values.get(field.key)?.trim() ?? '', textIn(current?.data, field.key), ...found];
+    const shown = [...new Set(named)].flatMap((id) => store.getEntry(target.key, id) ?? []);
+    pickers.set(field.key, { target, options: pickerOptions(store, target, shown), find: { words, found, more: result.more } });
   }
   return pickers;
 }
@@ -602,13 +662,17 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   // Where the keyboard starts, and the line at the top that's tied to that box, because a line that's on the page
   // when it loads is not announced (#36). After an add it's the first box. After updating the lists it's a dropdown
   // whose pick is gone, else the first one still at no answer, else the first one.
-  const dropdowns = fields.filter((field) => form.pickers.has(field.key));
+  const dropdowns = fields.filter((field) => form.pickers.get(field.key)?.find === undefined && form.pickers.has(field.key));
+  const finds = fields.filter((field) => form.pickers.get(field.key)?.find !== undefined);
+  // After Find, or words that nobody pressed Find for, the keyboard starts on that field's box.
+  const unseen = finds.filter((field) => form.finding?.unseen.includes(field.key));
+  const sought = finds.find((field) => field.key === form.finding?.pressed) ?? unseen[0];
   const unpicked = dropdowns.find((field) => {
     const value = form.values.get(field.key)?.trim();
     return !form.pickers.get(field.key)!.options.some((option) => option.id === value);
   });
-  const landing = form.updated ? (dropdowns.find((field) => gone.has(field.key)) ?? unpicked ?? dropdowns[0]) : form.added ? fields[0] : undefined;
-  const line = form.updated ? 'updated' : 'added';
+  const landing = form.updated ? (dropdowns.find((field) => gone.has(field.key)) ?? unpicked ?? dropdowns[0]) : sought ?? (form.added ? fields[0] : undefined);
+  const line = form.updated ? 'updated' : sought === undefined ? 'added' : unseen.length > 0 ? 'notyet' : `field-${fields.indexOf(sought)}-found`;
   return layout(
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
@@ -616,9 +680,14 @@ ${notice(form)}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}
+${unseen.length > 0 ? notYetLine(unseen) : ''}
 <form method="post" action="${action}" class="sheet" novalidate${
     fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
   }>
+${
+  // Enter in a box presses the first button of a form. That has to be Save, and the Find buttons come before the one you see.
+  finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">Save</button>`
+}
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
 ${
   entry && form.marks
@@ -642,7 +711,7 @@ ${
 }
 <p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : entry ? 'Save entry' : 'Add entry'}</button>${
       // After the main button, so that Enter in a box still saves.
-      form.pickers.size === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
+      dropdowns.length === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
     }</p>
 </form>
 ${
@@ -661,6 +730,12 @@ ${
 function addedLine(type: TypeRecord, entry: { id: string; name: string }, count: number): Html {
   const total = `${type.label} has ${count} ${count === 1 ? 'entry' : 'entries'} now.`;
   return html`<div role="status" id="added"><p>Added ${entry.name}${/[.!?…]$/.test(entry.name) ? '' : '.'} ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
+}
+
+// Words were typed to find something with, and Save or Enter pressed instead of Find.
+function notYetLine(fields: readonly FieldDef[]): Html {
+  const what = fields.map((field) => `${/^[aeio]/i.test(field.label) ? 'an' : 'a'} ${field.label}`).join(' and ');
+  return html`<div role="status"><p id="notyet">Not saved yet. Pick ${what} or leave ${fields.length === 1 ? 'it as it is' : 'them as they are'}, then save.</p></div>`;
 }
 
 // Says the button did something. The keyboard goes to a dropdown, which carries the first sentence only: a pick
@@ -718,7 +793,7 @@ const FORMATS: Record<string, string | undefined> = {
 
 // One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
 // inside its label and carries the attribute, so a screen reader announces it on the box.
-function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: 'added' | 'updated' | undefined, picker?: Picker): Html {
+function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: string | undefined, picker?: Picker): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
@@ -729,10 +804,42 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   const start = line === undefined ? html`` : html` autofocus`;
   const emptyId = `${id}-empty`;
   const empty = picker !== undefined && picker.options.length === 0;
-  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
-  const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
+  if (picker?.find) {
+    const found = picker.find;
+    const radio = (option: { id: string; name: string }, checked: boolean): Html =>
+      html`<p><label><input type="radio" name="f_${field.key}" value="${option.id}"${checked ? html` checked` : ''}> ${option.name}</label></p>`;
+    const picked = picker.options.find((option) => option.id === value.trim());
+    const matches = found.found.flatMap((match) => (match === picked?.id ? [] : (picker.options.find((option) => option.id === match) ?? [])));
+    // Only on the box the keyboard was sent to by Find.
+    const foundId = `${id}-found`;
+    // Enter in the box gets there by way of Save, whose line says nothing about what was found, so the box says that too.
+    const said = (line === foundId || line === 'notyet') && found.words !== undefined;
+    const none = found.words !== undefined && found.found.length === 0 ? `No ${picker.target.label} has "${found.words.trim()}" in its name.` : undefined;
+    // Nothing was looked for in an empty box, so nothing was "found".
+    const count = found.words?.trim() === '' ? `The ${found.found.length} newest.` : `${found.more ? 'More than ' : ''}${found.found.length} found.`;
+    // All the radios sit together under the box, the checked one first. Tab goes into a group of radios once, at the
+    // checked one, so a match above or below the box from it could only be reached with the mouse.
+    const noAnswer = radio({ id: '', name: 'No answer yet' }, !picked);
+    const described = [line ?? '', said && line === 'notyet' ? foundId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+    return html`<fieldset class="picks"><legend>${field.label}${requiredNote}</legend>
+<p><label for="${id}">Find by words in its name</label><br><span class="find"><input id="${id}" name="q_${field.key}" type="text" value="${found.words ?? ''}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"${
+      described.length === 0 ? '' : html` aria-describedby="${described.join(' ')}"`
+    }${invalid}${start}> <button name="find" value="${field.key}">Find</button></span>${
+      said ? html`<span id="${foundId}">${none ?? count}${line === foundId ? ' Nothing is saved yet.' : ''}</span>` : ''
+    }${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>
+${found.words === undefined ? '' : html`<input type="hidden" name="was_${field.key}" value="${found.words}"><input type="hidden" name="had_${field.key}" value="${value.trim()}">`}
+${none !== undefined && !said ? html`<p>${none}</p>` : ''}
+${picked ? radio(picked, true) : noAnswer}
+${matches.map((option) => radio(option, false))}
+${picked ? noAnswer : ''}
+${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</p>` : ''}
+<p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a></p>
+</fieldset>`;
+  }
+  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+  const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   if (field.kind === 'yes_no' || field.kind === 'choice') {
     // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
     // A choice is sent as its key and shown as its label.
@@ -765,7 +872,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   // so one is added after the tag to keep a value that starts with one.
   const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`

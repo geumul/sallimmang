@@ -222,7 +222,8 @@ A **reference** field holds the id of one entry of another type, the one `GET /a
 that something points at can't be deleted: that's a 409, and the message names what points at it. In the admin, pick
 **Reference** as the field's kind, then the other type under **Points at**; in a [type file](#the-same-type-on-another-sallimmang)
 it's `"kind": "reference"` and `"target": "person"`, the other type's key. On the entry form the field is a dropdown of
-those entries by name.
+those entries by name. When there are more than 200 of them, it's a box instead: type words from the name and press
+**Find**.
 
 A **picture** field reads as an object, or `null` when there's none:
 

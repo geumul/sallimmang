@@ -10,6 +10,7 @@ File layout: 7.
 - A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
+- A long text box grows with what you write, so an article isn't read through a six-line window.
 - After a save, the entry's page says what the other person changed and was kept, one line per field, with who did it when
   that's known: `Price is 12 now, changed by the token website while you had this open.` It's there even when nothing of
   yours was saved, so an undo after Back doesn't go quiet.
@@ -18,8 +19,12 @@ File layout: 7.
   entries but not save them or download them.
 - Stopping takes a second or so when somebody's click is still being answered. It could take over a minute, and Docker kills it
   after ten seconds.
+- Finding an entry by a word no longer holds everybody else up while it looks. In a type with 60,000 long entries that was
+  most of a second for each search, one after the other.
 - **Download all as CSV** no longer needs memory for the whole file, and nobody waits while it's made. Somebody may save while it
   runs: an entry is in the file as it was when its turn came.
+- A reference to a type with more than 200 entries has no dropdown any more. You type words from the name and press Find.
+  A dropdown of 60,000 made a form of megabytes, and everybody else waited while it was made.
 
 ## 0.3.0
 

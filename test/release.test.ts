@@ -1,5 +1,7 @@
 // What somebody has who installed a release: its file, and scripts that read it. Both have to survive an update.
 // `<version>.db` and `<version>.json` come from fixtures/make-release.ts, run on the commit that got the tag.
+// `<version>-<what>` is a second file from the same release, for something its first one has none of. 0.3.0-who is what
+// the script wrote when run on the v0.3.0 tag, after it had learnt to have people save over each other and delete.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,11 +14,11 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.ts';
 import { createEntry, restoreEntry, updateEntry } from '../src/entries.ts';
 import { linkFor, logIn, mayBeInAs } from '../src/people.ts';
-import { openStore, SCHEMA_VERSION } from '../src/store.ts';
+import { openStore, SCHEMA_VERSION, type Writer } from '../src/store.ts';
 import { VERSION } from '../src/version.ts';
 
 const FIXTURES = fileURLToPath(new URL('fixtures/', import.meta.url));
-const releases = readdirSync(FIXTURES).flatMap((name) => name.match(/^(\d+\.\d+\.\d+)\.db$/)?.[1] ?? []);
+const releases = readdirSync(FIXTURES).flatMap((name) => name.match(/^(\d+\.\d+\.\d+(-[a-z]+)?)\.db$/)?.[1] ?? []);
 
 // Since 0.2.0.
 type Picture = { url: string; type: string; sha256: string };
@@ -24,6 +26,10 @@ type Picture = { url: string; type: string; sha256: string };
 type Login = { name: string; password: string };
 type Invited = { name: string; link: string };
 type Said = { url: string; token: string; status: number; body: unknown };
+// Who saved what's been saved over, and who deleted.
+type Who = Record<'savedOver' | 'deleted', { id: string; by: string }>;
+// These were made before the script did that.
+const WITHOUT_WHO = ['0.1.0', '0.2.0', '0.2.1', '0.3.0'];
 
 // Everything that was said is still said. There may be more: properties are what we add.
 function stillSays(now: unknown, then: unknown, where: string): void {
@@ -48,7 +54,7 @@ test('there is a file from the first release', () => assert.ok(releases.includes
 
 for (const release of releases) {
   test(`a file from ${release} opens, and a script that read it reads the same`, async (t) => {
-    const { dal, gone, picture, person, out, invited, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; said: Said[] };
+    const { dal, gone, picture, person, out, invited, who, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; who?: Who; said: Said[] };
     const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-release-')), 'data.sqlite');
     copyFileSync(join(FIXTURES, `${release}.db`), path);
     // What was deleted is kept for 30 days, and this file gets older than that.
@@ -80,6 +86,13 @@ for (const release of releases) {
       const tokenBy = store.listTokens().find((token) => token.name === 'every')!.by;
       const saver = store.listEntries('person').entries.map((entry) => store.savedBy('person', entry.id)).find((by) => by !== null);
       for (const by of [tokenBy, saver]) assert.equal(typeof by === 'object' && by && 'person' in by && by.name, person.name, 'it still says who');
+    }
+
+    assert.ok(who || WITHOUT_WHO.includes(release));
+    if (who) {
+      const named = (by: Writer | null | undefined) => (by && typeof by === 'object' && 'person' in by ? by.name : by);
+      assert.equal(named(store.listSaves('person', who.savedOver.id)[0]?.by), who.savedOver.by, 'it still says who saved what was saved over');
+      assert.equal(named(store.getDeleted('person', who.deleted.id)?.by), who.deleted.by, 'and who deleted');
     }
 
     assert.ok(said.length > 0);
