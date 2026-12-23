@@ -88,12 +88,15 @@ test('what the refusal says to write is taken, and comes out as it was meant', (
 });
 
 test('a link goes to the web or to a mail address, and nowhere else', () => {
-  for (const good of ['https://a.example', 'http://a.example/b?c=d#e', 'HTTPS://A.EXAMPLE', 'mailto:ana@a.example', 'https://ko.wikipedia.org/wiki/그물', 'https://a.example/%28b%29'])
+  for (const good of ['https://a.example', 'http://a.example/b?c=d#e', 'HTTPS://A.EXAMPLE', 'mailto:ana@a.example', 'https://ko.wikipedia.org/wiki/그물', 'https://a.example/%28b%29',
+    'https://서울.kr', 'https://💩.example', 'https://xn--h32bi4v.kr/a', 'http://a_b.example:8080', 'http://a.example:', 'http://[::1]:80/', 'https://1.2.3.4', 'https://ana:p%40s@a.example/a@b', 'https://a.example/%', 'https://a.example?[b]|c'])
     assert.ok(isAddress(good), good);
   for (const bad of [
     '', 'a.example', '/a', '//a.example', '#a', 'javascript:alert(1)', 'JaVaScRiPt:a', 'data:text/html,a', 'file:///etc', 'https://', 'https:a', 'mailto:',
     ' https://a.example', 'https://a.example/a b', 'https://a.example/\n', 'https://a.example/\u0000', 'java\tscript:a', 'https://a.example/\u202E', 'https://a.example/"a', "https://a.example/<a>", 'https://a.example/(a)', 'https:\\\\a.example',
-    'https://a.example:99999', 'https://%',
+    'https://a.example:99999', 'https://%', 'https://.', 'https://ana@', 'https://a|b.example', 'https://[a.example', 'https://a.example:b', 'https:///a',
+    // Chrome's own parser takes these and Node's doesn't. The box and the server have to say the same.
+    'http://the%20latest%20figures', 'http://%20', 'http://[::1]\uFE0F',
   ]) assert.ok(!isAddress(bad), JSON.stringify(bad));
   assert.throws(() => writeRich([{ kind: 'paragraph', text: [{ text: 'a', link: 'javascript:a' }] }]));
 });
