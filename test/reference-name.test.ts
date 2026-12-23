@@ -54,6 +54,13 @@ test('a booking called by two references has neither said again under it', (t) =
   assert.deepEqual(said, [['Paid', 'Yes'], ['Nights', '2']]);
 });
 
+test('a value that is only half of a name with a dash in it is still said under it', (t) => {
+  const { store, type, add } = hotel(t);
+  type('Dish', [field('Title', 'text'), field('Season', 'text')]);
+  const dish = add('dish', { title: 'Soup – Winter', season: 'Winter' });
+  assert.deepEqual(rowDetails(store, store.getType('dish')!, [dish])[0], [['Season', 'Winter']]);
+});
+
 test('cutting a long name or value never leaves half an emoji', () => {
   assert.equal(cut('abc', 3), 'abc');
   assert.equal(cut('abcd', 3), 'abc…');
