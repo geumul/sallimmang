@@ -385,15 +385,16 @@ function doubledProblems(store: Store, type: TypeRecord, rows: PastedRow[], fiel
     }
     const name = type.label;
     for (const [value, numbers] of byValue) {
-      if (numbers.length > 1) {
-        const where = `Rows ${list(numbers.map(String), ROWS_NAMED)}, ${quote(field.label)}`;
-        problems.push(`${where}: they all say ${quote(value)}. No two ${name}s can have the same one. Change all but one in your spreadsheet.`);
-      }
       const held = store.holderOf(type.key, field.key, value);
+      const one = numbers.length === 1;
+      const where = `${one ? 'Row' : 'Rows'} ${list(numbers.map(String), ROWS_NAMED)}, ${quote(field.label)}`;
+      // One line for each value. When an entry has it, every one of these rows has to change, so it says only that.
       if (held) {
-        const one = numbers.length === 1;
-        const where = `${one ? 'Row' : 'Rows'} ${list(numbers.map(String), ROWS_NAMED)}, ${quote(field.label)}`;
-        problems.push(`${where}: ${one ? 'it says' : 'they say'} ${quote(value)}. Another ${name} has that already. Change ${one ? 'it' : 'them'} in your spreadsheet.`);
+        const fix = one ? 'Change it' : 'Give each its own';
+        problems.push(`${where}: ${one ? 'it says' : 'they say'} ${quote(value)}. Another ${name} has that already. ${fix} in your spreadsheet.`);
+      } else if (!one) {
+        const two = numbers.length === 2;
+        problems.push(`${where}: they ${two ? 'both' : 'all'} say ${quote(value)}. No two entries can have the same one. ${two ? 'Change one' : 'Change all but one'} in your spreadsheet.`);
       }
     }
   }
