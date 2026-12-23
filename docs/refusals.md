@@ -67,6 +67,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > If you've set your password, log in. If not, ask an owner for a new link.
 
+**An editor at an owner's page**
+
+> Only an owner can do this
+>
+> Nothing was changed. Back to types
+
 ## Admin: tokens
 
 **No name**
@@ -659,7 +665,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
 >
-> - Two fields of "Twins" are called "Note", so there's no telling which the column is for. Change one of the labels on the type, then paste again.
+> - Two fields of "Twins" are called "Note", so there's no telling which the column is for. One of the labels on the type has to change before you can paste.
 
 **A required name in a type with no text field**
 

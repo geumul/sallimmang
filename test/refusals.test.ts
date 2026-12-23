@@ -20,7 +20,7 @@ import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
 import { BUSY } from '../src/store-copy.ts';
 import { openStore, type Store } from '../src/store.ts';
-import { addPerson, makeLink } from '../src/people.ts';
+import { addPerson, logIn, makeLink, setPassword } from '../src/people.ts';
 import { issueToken } from '../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 import { FILE_VERSION } from '../src/type-file.ts';
@@ -34,7 +34,7 @@ const PASTE_ID = '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d';
 const HOST = 'localhost:3000';
 
 type Form = Record<string, string>;
-type Sent = { form?: Form; signedIn?: boolean; origin?: string };
+type Sent = { form?: Form; signedIn?: boolean; cookie?: string; origin?: string };
 
 // A fresh app on an empty file, with a way to use the admin and the API.
 async function world(t: TestContext) {
@@ -62,7 +62,7 @@ async function world(t: TestContext) {
 
   async function admin(method: 'GET' | 'POST', url: string, sent: Sent = {}): Promise<string> {
     const headers: Form = { host: HOST, origin: sent.origin ?? `http://${HOST}` };
-    if (sent.signedIn !== false) headers.cookie = cookie;
+    if (sent.signedIn !== false) headers.cookie = sent.cookie ?? cookie;
     if (sent.form) headers['content-type'] = 'application/x-www-form-urlencoded';
     const res = await app.inject({ method, url, headers, payload: sent.form && form(sent.form) });
     assert.ok(res.statusCode >= 400, `${method} ${url} was not refused: ${res.statusCode}`);
@@ -246,6 +246,10 @@ async function collect(t: TestContext): Promise<string> {
     say('A new password that is too short', await choose('ninechars'));
     say('The same again is something else', await choose('a long password', 'a long passwrod'));
     say('A link that was used, replaced, ran out or never was one', await admin('GET', '/admin/link/nothing', { signedIn: false }));
+    const hers = makeLink(store, added.person.id, null)!;
+    assert.ok((await setPassword(store, hers, 'a long password')).ok);
+    const cookie = `sallimmang_admin=${await logIn(store, 'Bo', 'a long password')}`;
+    say("An editor at an owner's page", await admin('GET', '/admin/tokens', { cookie }));
   }
 
   section('Admin: tokens');

@@ -16,6 +16,7 @@ import {
   loggedOutPage,
   exportRefusedPage,
   notFoundPage,
+  ownersOnlyPage,
   pasteTooBigPage,
   loggedOutPicturePage,
   picturesTooBigPage,
@@ -73,7 +74,7 @@ import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
-import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
+import { deadLinkPage, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
 import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
 import { foldName, linkFor, logIn, logOut, NAME_MAX, PASSWORD_MIN, passwordLength, setPassword, whoIs } from './people.ts';
@@ -89,6 +90,17 @@ const LOGOUT_PATH = '/admin/logout';
 const LOAD_PATH = '/admin/load-types';
 const NOT_UTF8 = 'not_utf8';
 
+// Who a page is for, said at every route: whoever's that or more may open it. An editor's an owner without types, tokens,
+// people and deleting for good. A route that doesn't say it stops the server from starting.
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    for?: 'stranger' | 'editor' | 'owner';
+  }
+}
+const STRANGER = { config: { for: 'stranger' } } as const;
+const EDITOR = { config: { for: 'editor' } } as const;
+const OWNER = { config: { for: 'owner' } } as const;
+
 // The most form text the admin reads, in bytes. A page that hands a form back holds it as one base64url box named
 // `again`, which is a third longer on the way in, so the web server's limit is that much higher.
 const MAX_FORM_BYTES = 1024 * 1024;
@@ -100,11 +112,11 @@ const MAX_BODY_BYTES = bodyBytes(MAX_FORM_BYTES);
 // character is 3 bytes of text and 9 in a form. So the two paste routes read more form than the rest.
 const MAX_PASTE_BYTES = 1024 * 1024;
 const MAX_PASTE_FORM_BYTES = 4 * 1024 * 1024;
-const PASTE_ROUTE = { bodyLimit: bodyBytes(MAX_PASTE_FORM_BYTES), config: { formBytes: MAX_PASTE_FORM_BYTES } };
+const PASTE_ROUTE = { bodyLimit: bodyBytes(MAX_PASTE_FORM_BYTES), config: { for: 'editor', formBytes: MAX_PASTE_FORM_BYTES } } as const;
 
 // The routes the entry form is sent to. With a picture field it's sent as multipart, the files in it, and only from
 // somebody logged in: see onRequest. The room on top of the pictures is for the rest of the form.
-const PICTURE_ROUTE = { bodyLimit: PICTURES_MAX_BYTES + MAX_BODY_BYTES, config: { pictures: true } };
+const PICTURE_ROUTE = { bodyLimit: PICTURES_MAX_BYTES + MAX_BODY_BYTES, config: { for: 'editor', pictures: true } } as const;
 
 // The text of a form as sent. A class of its own, so a JSON or plain text body is never taken for one.
 class FormBody {
@@ -132,7 +144,7 @@ export type AdminOptions = {
 export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
   const { store } = options;
   const copies = options.copies ?? (() => ({ on: false }));
-  const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request) });
+  const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request), owner: ownerHere(request) });
   app.decorate('late', late);
   const expected = digest(options.password);
   const guesses = new WrongGuesses(options.wrongGuessDelayMs ?? 1000);
@@ -162,6 +174,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return new FormBody(text);
   });
 
+  app.addHook('onRoute', ({ method, url, config }) => {
+    if (config?.for === undefined) throw new Error(`${String(method)} ${url} doesn't say who it's for`);
+  });
+
   app.addHook('onRequest', async (request, reply) => {
     reply.header('cache-control', 'no-store');
     reply.header(
@@ -180,19 +196,23 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       if (isMultipart(request) || !small) return sendHtml(reply, 401, loggedOutPicturePage());
     }
     if (isWayIn(request) || request.method === 'POST') return;
-    if (!loginOf(request)) return reply.redirect(LOGIN_PATH, 303);
+    const login = loginOf(request);
+    if (!login) return reply.redirect(LOGIN_PATH, 303);
+    if (!mayOpen(request, login)) return sendHtml(reply, 403, ownersOnlyPage());
   });
 
   // A POST is checked here and not above, because its body has been read by now and can be handed back.
   app.addHook('preHandler', async (request, reply) => {
-    const path = pathOf(request);
-    if (isWayIn(request) || loginOf(request)) {
-      // Shrunk here, so that nothing in a handler waits between looking something up and saving it.
-      if (!(request.body instanceof FormBody) || request.body.files.size === 0) return;
+    if (isWayIn(request)) return;
+    let login = loginOf(request);
+    // Shrunk here, so that nothing in a handler waits between looking something up and saving it.
+    if (login && request.body instanceof FormBody && request.body.files.size > 0) {
       request.body.uploads = await shrinkAll(request.body.files);
       // That takes a moment, and they may be out by now.
-      if (loginOf(request)) return;
+      login = loginOf(request);
     }
+    if (login) return mayOpen(request, login) ? undefined : sendHtml(reply, 403, ownersOnlyPage());
+    const path = pathOf(request);
     if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
     // Logged out while the form was on its way.
     if (takesPictures(request) && isMultipart(request)) return sendHtml(reply, 401, loggedOutPicturePage());
@@ -224,10 +244,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Login
 
-  const LOGIN_FORM = { bodyLimit: 16 * 1024 };
+  const LOGIN_FORM = { bodyLimit: 16 * 1024, config: { for: 'stranger' } } as const;
   const TOO_MANY = 'Too many people are logging in right now. Wait a few seconds and try again.';
 
-  app.get('/login', async (request, reply) => {
+  app.get('/login', STRANGER, async (request, reply) => {
     if (loginOf(request)) return reply.redirect('/admin', 303);
     return sendHtml(reply, 200, loginPage(store.hasPeople()));
   });
@@ -278,7 +298,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return reply.redirect('/admin', 303);
   });
 
-  app.post('/logout', async (request, reply) => {
+  app.post('/logout', EDITOR, async (request, reply) => {
     // First, so the browser forgets it even if the file can't be written to.
     reply.header('set-cookie', `${SESSION_COOKIE}=; ${cookieRules(request)}; Max-Age=0`);
     endLogin(request);
@@ -291,7 +311,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // one is the answer they see, so it logs them in with it.
   const justUsed = new Map<string, Person>();
 
-  app.get<{ Params: { secret: string } }>('/link/:secret', async (request, reply) => {
+  app.get<{ Params: { secret: string } }>('/link/:secret', STRANGER, async (request, reply) => {
     const person = linkFor(store, request.params.secret);
     if (!person) return sendHtml(reply, 404, deadLinkPage());
     return sendHtml(reply, 200, linkPage(linkShown(request, person)));
@@ -345,6 +365,23 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sessions.has(session) ? 'server password' : whoIs(store, session);
   }
 
+  // The one place that says who's an owner. A kind this version doesn't know isn't one.
+  const isOwner = (login: Person | 'server password' | undefined) => login === 'server password' || login?.kind === 'owner';
+
+  // An address with nothing at it is for whoever's logged in: it's the page that says so.
+  function mayOpen(request: FastifyRequest, login: Person | 'server password'): boolean {
+    return request.is404 || request.routeOptions.config.for === 'editor' || isOwner(login);
+  }
+
+  // Whether a page shows what only owners can do.
+  function ownerHere(request: FastifyRequest): boolean {
+    try {
+      return isOwner(loginOf(request));
+    } catch {
+      return false;
+    }
+  }
+
   // For before anything's decided: when the file can't be read just now, a login counts, and what comes after finds out.
   function maybeLoggedIn(request: FastifyRequest): boolean {
     try {
@@ -388,27 +425,27 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Home and types
 
-  app.get<{ Querystring: { loaded?: string; password?: string } }>('/', async (request, reply) =>
+  app.get<{ Querystring: { loaded?: string; password?: string } }>('/', EDITOR, async (request, reply) =>
     sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' })),
   );
 
-  app.get('/new-type', async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
+  app.get('/new-type', OWNER, async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
 
-  app.post('/types', async (request, reply) => {
+  app.post('/types', OWNER, async (request, reply) => {
     const sent = formOf(request);
     const draft = draftFromForm(undefined, sent);
     const result = createType(store, { key: sent.get('type_key') ?? undefined, label: draft.label, fields: changesOf(draft.rows) });
     return showOutcome(reply, result, draft);
   });
 
-  app.get<{ Params: { key: string }; Querystring: { saved?: string; purged?: string } }>('/types/:key', async (request, reply) => {
+  app.get<{ Params: { key: string }; Querystring: { saved?: string; purged?: string } }>('/types/:key', OWNER, async (request, reply) => {
     const current = store.getType(request.params.key);
     if (!current) return sendHtml(reply, 404, notFoundPage());
     const notes = { saved: request.query.saved === '1', purged: request.query.purged === '1' };
     return sendHtml(reply, 200, typeFormPage(withFilled(draftOf(current)), store.listTypes(), undefined, notes));
   });
 
-  app.post<{ Params: { key: string } }>('/types/:key', async (request, reply) => {
+  app.post<{ Params: { key: string } }>('/types/:key', OWNER, async (request, reply) => {
     const current = store.getType(request.params.key);
     if (!current) return sendHtml(reply, 404, notFoundPage());
     const sent = formOf(request);
@@ -458,7 +495,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Removing the values of a removed field. It asks first, like deleting an entry.
 
-  app.get<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/purge', async (request, reply) => {
+  app.get<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/purge', OWNER, async (request, reply) => {
     const type = store.getType(request.params.key);
     const field = type?.fields.find((f) => f.key === request.params.field);
     if (!type || !field) return sendHtml(reply, 404, notFoundPage());
@@ -467,7 +504,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, 200, purgePage(type, field, count, undefined, store.countDeletedValues(type.key, field.key)));
   });
 
-  app.post<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/purge', async (request, reply) => {
+  app.post<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/purge', OWNER, async (request, reply) => {
     const type = store.getType(request.params.key);
     const field = type?.fields.find((f) => f.key === request.params.field);
     if (!type || !field) return sendHtml(reply, 404, notFoundPage());
@@ -482,7 +519,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Types as a file, to take to another sallimmang. See type-file.ts.
 
-  app.get<{ Querystring: { type?: string } }>('/type-file', async (request, reply) => {
+  app.get<{ Querystring: { type?: string } }>('/type-file', OWNER, async (request, reply) => {
     const key = request.query.type;
     const types = key === undefined ? store.listTypes() : [store.getType(String(key))].filter((type) => type !== undefined);
     if (types.length === 0) return sendHtml(reply, 404, notFoundPage());
@@ -494,9 +531,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       .send(writeTypeFile(types));
   });
 
-  app.get('/load-types', async (_request, reply) => sendHtml(reply, 200, loadTypesPage()));
+  app.get('/load-types', OWNER, async (_request, reply) => sendHtml(reply, 200, loadTypesPage()));
 
-  app.post('/load-types', async (request, reply) => {
+  app.post('/load-types', OWNER, async (request, reply) => {
     const sent = formOf(request);
     if (sent.has(NOT_UTF8)) return sendHtml(reply, 422, loadTypesPage(notUtf8().message));
     const text = sent.get('file') ?? '';
@@ -506,7 +543,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return showLoad(reply, text, tryTypes(store, file.types));
   });
 
-  app.post('/load-types/yes', async (request, reply) => {
+  app.post('/load-types/yes', OWNER, async (request, reply) => {
     const sent = formOf(request);
     const text = sent.get('file') ?? '';
     const file = readTypeFile(text);
@@ -605,6 +642,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
+    EDITOR,
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
@@ -631,7 +669,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   );
 
   // Every entry of a type as a csv file, in the shape paste reads back (#121). A download, so nothing is changed by it.
-  app.get<{ Params: { key: string } }>('/types/:key/export.csv', async (request, reply) => {
+  app.get<{ Params: { key: string } }>('/types/:key/export.csv', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     if (type.fields.every((field) => field.hidden)) return reply.redirect(`/admin/types/${type.key}/entries`, 303);
@@ -651,6 +689,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.get<{ Params: { key: string }; Querystring: { added?: string; id?: string } }>(
     '/types/:key/entries/new',
+    EDITOR,
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
@@ -687,7 +726,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Rows from a spreadsheet. The paste page's address carries the id of this paste, like a blank entry form's.
   const pasteStart = (typeKey: string) => `/admin/types/${typeKey}/entries/paste?${new URLSearchParams({ id: randomUUID() })}`;
 
-  app.get<{ Params: { key: string }; Querystring: { id?: string } }>('/types/:key/entries/paste', async (request, reply) => {
+  app.get<{ Params: { key: string }; Querystring: { id?: string } }>('/types/:key/entries/paste', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const id = ourId(request.query.id);
@@ -736,6 +775,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string; back?: string } }>(
     '/types/:key/entries/:id',
+    EDITOR,
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
@@ -791,7 +831,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendForm(reply, 422, { type, entry, values, version, failure });
   });
 
-  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
@@ -800,7 +840,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, about));
   });
 
-  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', async (request, reply) => {
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const version = versionSent(formOf(request));
@@ -827,6 +867,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.get<{ Params: { key: string }; Querystring: { before?: string; removed?: string } }>(
     '/types/:key/entries/deleted',
+    EDITOR,
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
@@ -840,7 +881,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id', async (request, reply) => {
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const deleted = store.getDeleted(type.key, request.params.id);
@@ -885,7 +926,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendForm(reply, 422, { ...form, failure });
   });
 
-  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id/remove', async (request, reply) => {
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id/remove', OWNER, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const deleted = store.getDeleted(type.key, request.params.id);
@@ -893,7 +934,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, 200, removeEntryPage(type, deletedShown(type, deleted)));
   });
 
-  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id/remove', async (request, reply) => {
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id/remove', OWNER, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const { id } = request.params;
@@ -974,7 +1015,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return savePage(type, entry, entryName(store, type, entry, 'every'), save.version, save, changes, stale);
   }
 
-  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/saves', async (request, reply) => {
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/saves', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
@@ -994,6 +1035,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.get<{ Params: { key: string; id: string; version: string } }>(
     '/types/:key/entries/:id/saves/:version',
+    EDITOR,
     async (request, reply) => {
       const found = saveAt(request, reply);
       if (!found) return reply;
@@ -1048,6 +1090,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // The version is the one the entry had on the list of saves, so that a save made while it was being read keeps them.
   app.get<{ Params: { key: string; id: string }; Querystring: { version?: string } }>(
     '/types/:key/entries/:id/saves/remove',
+    OWNER,
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
@@ -1062,7 +1105,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/saves/remove', async (request, reply) => {
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/saves/remove', OWNER, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
@@ -1077,7 +1120,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   });
 
   // Pictures. Held, deleted and earlier ones too, which the public address doesn't answer for.
-  app.get<{ Params: { id: string } }>('/pictures/:id', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/pictures/:id', EDITOR, async (request, reply) => {
     const picture = store.pictureBytes(request.params.id);
     if (!picture) return sendHtml(reply, 404, notFoundPage());
     return reply.type(picture.mime).send(picture.bytes);
@@ -1087,11 +1130,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   const tokens = (options: Parameters<typeof tokensPage>[2] = {}) => tokensPage(store.listTokens(), store.listTypes(), options);
 
-  app.get<{ Querystring: { deleted?: string } }>('/tokens', async (request, reply) =>
+  app.get<{ Querystring: { deleted?: string } }>('/tokens', OWNER, async (request, reply) =>
     sendHtml(reply, 200, tokens({ deleted: request.query.deleted !== undefined })),
   );
 
-  app.post('/tokens', async (request, reply) => {
+  app.post('/tokens', OWNER, async (request, reply) => {
     const form = formOf(request);
     const name = (form.get('name') ?? '').trim();
     const access = form.get('access');
@@ -1111,14 +1154,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   const tokenAt = (id: string) => store.listTokens().find((token) => String(token.id) === id);
 
-  app.get<{ Params: { id: string } }>('/tokens/:id/revoke', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/tokens/:id/revoke', OWNER, async (request, reply) => {
     const token = tokenAt(request.params.id);
     // Gone already, from another tab or by Back: the list says what there is.
     if (!token) return reply.redirect('/admin/tokens', 303);
     return sendHtml(reply, 200, tokenDeletePage(token, store.listTypes()));
   });
 
-  app.post<{ Params: { id: string } }>('/tokens/:id/revoke', async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/tokens/:id/revoke', OWNER, async (request, reply) => {
     const token = tokenAt(request.params.id);
     if (token) {
       const made = formOf(request).get('made');
@@ -1165,8 +1208,7 @@ async function pictureForm(contentType: string, body: Buffer): Promise<FormBody>
 
 // The pages for somebody who isn't logged in. Their forms have passwords in them, which are never handed back.
 function isWayIn(request: FastifyRequest): boolean {
-  const path = pathOf(request);
-  return path === LOGIN_PATH || path.startsWith(LINK_PATH);
+  return request.routeOptions.config?.for === 'stranger';
 }
 
 function sessionIn(request: FastifyRequest): string | undefined {

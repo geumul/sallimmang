@@ -112,7 +112,7 @@ function columnsOf(
       for (const one of matches) unsure.add(one);
       problems.push(
         `Two fields of "${type.label}" are called ${quote(name)}, so there's no telling which the column is for. ` +
-          'Change one of the labels on the type, then paste again.',
+          'One of the labels on the type has to change before you can paste.',
       );
     } else if (field.kind === 'picture') {
       // An empty one, from a sheet that has every field, is no trouble.
