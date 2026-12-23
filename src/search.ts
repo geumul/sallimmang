@@ -7,7 +7,7 @@
 
 import { dayTimeShown } from './day-time.ts';
 import { namesOf, textIn } from './entry-name.ts';
-import { wordsOfRich } from './rich-text.ts';
+import { MARKS_BETWEEN, wordsOfRich } from './rich-text.ts';
 import type { Entry, EntryPage, FieldDef, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
 
@@ -34,13 +34,27 @@ export function folded(text: string): string {
 //
 // What a pattern can't see is a letter that's written another way and folds into one of the word's. A text with anything
 // like that in it is folded. For English and Korean words there's little to look for, which is what makes it quick.
-export function couldHave(word: string): (text: string) => boolean {
-  // The one capital that folds to two letters. A pattern that ignores capitals doesn't know it.
-  const pattern = word.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replaceAll('i\u0307', '(?:i\u0307|\u0130)').replace(/i$/, '[i\u0130]').replace(/^\u0307/, '[\u0307\u0130]');
-  const seen = new RegExp(pattern, 'iu');
+//
+// `between` is a pattern of what may stand between two letters of a word in the text, for one that still has its marks in it.
+export function couldHave(word: string, between = ''): (text: string) => boolean {
+  // The start of it will do: a megabyte of one letter and a word of two hundred of them would take seconds.
+  const letters = (word.match(/i\u0307|./gsu) ?? []).slice(0, 12);
+  const pattern = letters.map((letter, i) => {
+    // The one capital that folds to two letters. A pattern that ignores capitals doesn't know it.
+    if (letter === 'i\u0307') return `(?:i${between}\u0307|\u0130)`;
+    if ((letter === 'i' && i === letters.length - 1) || (letter === '\u0307' && i === 0)) return `[${letter}\u0130]`;
+    return letter.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&');
+  });
+  const seen = new RegExp(pattern.join(between), 'iu');
   // Two marks in Unicode that are a ; and a ` by another number.
   const otherwise = /^[^\u0080-\uffff;`]*$/.test(word) ? undefined : /^[\u0000-\u007f\uac00-\ud7a3]*$/.test(word) && !/[;`]/.test(word) ? JAMO : LOOSE;
   return (text) => seen.test(text) || otherwise?.test(text) === true;
+}
+
+// The same for formatted text as it's kept, with its marks still in it. Never for a plain field: there anybody can write eighty
+// stars in a row, and looking past them takes seconds. Nor for a word with a mark of its own.
+export function couldHaveMarked(word: string): (text: string) => boolean {
+  return /[*[\]\\]/.test(word) ? () => true : couldHave(word, MARKS_BETWEEN);
 }
 
 // The pieces of a Korean syllable.
@@ -56,7 +70,7 @@ const LOOSE = /[^\u0000-\u02ff\u2010-\u2027\u3041-\u3096\u30a1-\u30fa\u4e00-\u9f
 const ROWS_AT_ONCE = 200;
 const TEXT_AT_ONCE = 512 * 1024;
 
-type Wanted = { word: string; could: (text: string) => boolean };
+type Wanted = { word: string; could: (text: string) => boolean; couldMarked: (text: string) => boolean };
 type Found = { entry: Entry; seq: number };
 
 // One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
@@ -71,8 +85,8 @@ export async function searchEntries(
   options: { limit: number; before?: number; gone?: () => boolean },
 ): Promise<EntryPage | undefined> {
   const { limit, gone } = options;
-  const wanted = words.map(folded).map((word) => ({ word, could: couldHave(word) }));
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
+  const wanted = words.map(folded).map((word) => ({ word, could: couldHave(word), couldMarked: couldHaveMarked(word) }));
   // More than fit: then there is a next page.
   const found: Found[] = [];
   let newest = 0;
@@ -116,23 +130,25 @@ export function readSome(store: Store, typeKey: string, fields: readonly FieldDe
 
 function matching(store: Store, fields: readonly FieldDef[], wanted: readonly Wanted[], some: readonly Found[]): Found[] {
   const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, some.map(({ entry }) => entry)) : new Map<string, string>();
+  const [formatted, plain] = [fields.filter((field) => field.kind === 'rich_text'), fields.filter((field) => field.kind !== 'rich_text')];
   return some.filter(({ entry }) => {
     // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.
-    const text = fields.map((field) => readAs(field, entry, names)).join('\n');
-    if (!wanted.every(({ could }) => could(text))) return false;
-    const whole = folded(text);
+    const text = plain.map((field) => readAs(field, entry, names)).join('\n');
+    // With its marks in it first: taking them out of every article is slower than looking past them.
+    const marked = formatted.map((field) => textIn(entry.data, field.key)).join('\n');
+    if (!wanted.every(({ could, couldMarked }) => could(text) || (marked !== '' && couldMarked(marked)))) return false;
+    // The words, not the marks: "the very best" is in "the **very** best".
+    const whole = folded(`${text}\n${wordsOfRich(marked)}`);
     return wanted.every(({ word }) => whole.includes(word));
   });
 }
 
-// What a person reads in a field.
+// What a person reads in a field, for any kind but formatted text.
 function readAs(field: FieldDef, { data }: Entry, names: ReadonlyMap<string, string>): string {
   const stored = textIn(data, field.key);
   if (field.kind === 'choice') return field.choices?.find((choice) => choice.key === stored)?.label ?? '';
   if (field.kind === 'picture') return (data[field.key] as PictureRef | null | undefined)?.description ?? '';
   if (field.kind === 'reference') return names.get(stored) ?? '';
-  // The words, not the marks: "the very best" is in "the **very** best".
-  if (field.kind === 'rich_text') return wordsOfRich(stored);
   return field.kind === 'date_time' ? dayTimeShown(stored) : stored;
 }
 
