@@ -72,11 +72,21 @@ assert.ok(lee.ok);
 const person = { name: lee.person.name, password: 'opens only this file' };
 made(await setPassword(store, makeLink(store, lee.person.id, null)!, person.password));
 made(updateEntry(store, 'person', kim.id, kim.version, { name: 'Kim Lee', boss: ana.id }, { person: lee.person.id, name: lee.person.name }));
+// And somebody they let in, who was taken out.
+const bo = addPerson(store, { name: 'Bo', kind: 'editor' });
+assert.ok(bo.ok);
+const out = { name: bo.person.name, password: 'opens nothing any more' };
+made(await setPassword(store, makeLink(store, bo.person.id, lee.person.id)!, out.password));
+store.takeOut(bo.person.id);
 // The secrets are written out in release.test.ts. They open nothing but these files.
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
-store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every' });
+store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every', by: { person: lee.person.id, name: lee.person.name } });
 store.createToken({ name: 'people', hash: hash('slm_release_people'), access: 'read', types: ['person'] });
 
+// And a link that was sent and hasn't been opened.
+const cho = addPerson(store, { name: 'Cho', kind: 'editor' });
+assert.ok(cho.ok);
+const invited = { name: cho.person.name, link: makeLink(store, cho.person.id, lee.person.id)! };
 const app = buildApp({ store, password: 'pw' });
 const said = [];
 for (const url of [
@@ -99,4 +109,4 @@ assert.equal(res.statusCode, 200);
 const picture = { url: `/pictures/${photoId}`, type: res.headers['content-type'], sha256: createHash('sha256').update(res.rawPayload).digest('hex') };
 await app.close();
 store.close();
-writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, said }, null, 1)}\n`);
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, said }, null, 1)}\n`);

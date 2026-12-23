@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.ts';
 import { createEntry, restoreEntry, updateEntry } from '../src/entries.ts';
-import { logIn } from '../src/people.ts';
+import { linkFor, logIn, mayBeInAs } from '../src/people.ts';
 import { openStore, SCHEMA_VERSION } from '../src/store.ts';
 import { VERSION } from '../src/version.ts';
 
@@ -20,8 +20,9 @@ const releases = readdirSync(FIXTURES).flatMap((name) => name.match(/^(\d+\.\d+\
 
 // Since 0.2.0.
 type Picture = { url: string; type: string; sha256: string };
-// Since the first release after 0.2.1.
+// Since 0.3.0. `out` was let in by `person`, and taken out.
 type Login = { name: string; password: string };
+type Invited = { name: string; link: string };
 type Said = { url: string; token: string; status: number; body: unknown };
 
 // Everything that was said is still said. There may be more: properties are what we add.
@@ -47,12 +48,14 @@ test('there is a file from the first release', () => assert.ok(releases.includes
 
 for (const release of releases) {
   test(`a file from ${release} opens, and a script that read it reads the same`, async (t) => {
-    const { dal, gone, picture, person, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; said: Said[] };
+    const { dal, gone, picture, person, out, invited, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; said: Said[] };
     const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-release-')), 'data.sqlite');
     copyFileSync(join(FIXTURES, `${release}.db`), path);
     // What was deleted is kept for 30 days, and this file gets older than that.
     const raw = new DatabaseSync(path);
     raw.prepare('UPDATE past SET gone = ?').run(new Date().toISOString());
+    // So does a link, after 7.
+    if (invited) raw.prepare('UPDATE invite SET made = ?').run(new Date().toISOString());
     const before = (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
     raw.close();
 
@@ -65,6 +68,19 @@ for (const release of releases) {
     assert.equal(store.layoutBefore, before === SCHEMA_VERSION ? undefined : before);
 
     if (person) assert.ok(await logIn(store, person.name, person.password), 'a password that worked in it works');
+    if (person && out) {
+      assert.equal(await logIn(store, out.name, out.password), undefined, 'somebody taken out stays out');
+      const [who, gone] = [person, out].map(({ name }) => store.listPeople().find((one) => one.name === name)!);
+      assert.ok(gone!.out);
+      assert.ok(mayBeInAs(store, who!.id).has(gone!.id), 'who let them in is still known');
+    }
+
+    if (invited) assert.equal(linkFor(store, invited.link)?.name, invited.name, 'a link sent before still works');
+    if (person && invited) {
+      const tokenBy = store.listTokens().find((token) => token.name === 'every')!.by;
+      const saver = store.listEntries('person').entries.map((entry) => store.savedBy('person', entry.id)).find((by) => by !== null);
+      for (const by of [tokenBy, saver]) assert.equal(typeof by === 'object' && by && 'person' in by && by.name, person.name, 'it still says who');
+    }
 
     assert.ok(said.length > 0);
     for (const { url, token, status, body } of said) {
