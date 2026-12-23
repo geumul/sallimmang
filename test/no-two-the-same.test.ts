@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { openStore, type Store } from '../src/store.ts';
 import { createEntry, updateEntry } from '../src/entries.ts';
 import { readPaste } from '../src/paste.ts';
+import { sentBoxes } from '../src/admin-entries.ts';
 import { readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange, type RuleResult } from '../src/types.ts';
 
@@ -118,7 +119,7 @@ test('a second entry with the same value is refused, and the first one is named;
   const first = createEntry(store, 'article', { title: 'Council meeting moves to May', web_address: 'council-meeting' });
   assert.equal(first.ok, true);
   const second = createEntry(store, 'article', { title: 'Another', web_address: 'council-meeting' });
-  assert.equal(second.ok, false);
+  assert.ok(second.ok === false && second.reason === 'invalid');
   assert.equal(second.ok ? '' : second.message, 'Not saved: 1 field needs fixing.');
   assert.equal(
     second.ok ? '' : second.fields[0]!.message,
@@ -127,7 +128,7 @@ test('a second entry with the same value is refused, and the first one is named;
   // Saving the entry that has it again is not a double of itself.
   if (first.ok) {
     const again = updateEntry(store, 'article', first.entry.id, first.entry.version, { title: 'Council meeting moves to 12 May' });
-    assert.equal(again.ok, true, again.ok ? '' : again.message);
+    assert.ok(again.ok, again.ok ? '' : JSON.stringify(again));
   }
   store.close();
 });
@@ -137,7 +138,7 @@ test('spaces at the ends are taken off when saved, so they never make a double',
   const first = createEntry(store, 'article', { title: 'Budget', web_address: '  budget ' });
   assert.equal(first.ok && first.entry.data.web_address, 'budget');
   const second = createEntry(store, 'article', { title: 'Budget again', web_address: 'budget' });
-  assert.equal(second.ok, false);
+  assert.ok(second.ok === false && second.reason === 'invalid');
   store.close();
 });
 
@@ -145,7 +146,7 @@ test('a value longer than 200 letters is refused, not looked up', () => {
   const { store } = withTicked();
   const long = 'a'.repeat(201);
   const result = createEntry(store, 'article', { title: 'Long', web_address: long });
-  assert.equal(result.ok, false);
+  assert.ok(result.ok === false && result.reason === 'invalid');
   assert.match(result.ok ? '' : result.fields[0]!.message, /can be 200 letters at most\. This one is 201\./);
   store.close();
 });
@@ -162,5 +163,17 @@ test('a paste that says the same twice, or what an entry has, is refused before 
     assert.match(read.problems[0]!, /^Rows 2 and 3, "Web address": they all say "council"/);
     assert.match(read.problems[1]!, /^Row 4, "Web address": it says "budget"\. Another Article has that already/);
   }
+  store.close();
+});
+
+test('a half of an emoji is refused, and so is a save pressed twice with a space at the end (#219)', () => {
+  const { store } = withTicked();
+  const broken = createEntry(store, 'article', { title: 'Broken', web_address: '\ud800x' });
+  assert.ok(broken.ok === false && broken.reason === 'invalid');
+  assert.match(broken.ok ? '' : broken.fields[0]!.message, /has a character that can't be read/);
+  // The admin's pair of saves: the same value with and without the space is one change, not a clash.
+  const sent = new URLSearchParams({ f_web_address: 'budget ', m_web_address: '' });
+  const [box] = sentBoxes(store.getType('article')!, sent);
+  assert.equal(box!.value, 'budget');
   store.close();
 });
