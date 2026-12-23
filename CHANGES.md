@@ -10,6 +10,8 @@ File layout: 7.
 - A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
+- **Download all as CSV** no longer needs memory for the whole file, and nobody waits while it's made. Somebody may save while it
+  runs: an entry is in the file as it was when its turn came.
 
 ## 0.3.0
 

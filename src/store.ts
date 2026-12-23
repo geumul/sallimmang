@@ -880,6 +880,28 @@ export class Store {
     for (const row of rows) yield toEntry(row as EntryRow);
   }
 
+  // Entries of a type one at a time, oldest created first, each with the number to go on from (`after`), so a reader can
+  // stop, let others at the file, and carry on. Nothing may write while it runs.
+  *entriesByCreated(type: string, after = 0): Generator<{ entry: Entry; seq: number }> {
+    const rows = this.#db
+      .prepare('SELECT * FROM entry WHERE type = ? AND created_seq > ? ORDER BY created_seq')
+      .iterate(type, after);
+    for (const row of rows) yield { entry: toEntry(row as EntryRow), seq: (row as EntryRow).created_seq };
+  }
+
+  // An entry that this field of some entry points at, with nothing in its field `by`. Without `by`, any it points at.
+  // Asks about what's pointed at first, since that's usually far fewer than what points.
+  pointedWithout(type: string, field: string, target: string, by?: string): string | undefined {
+    const row = this.#db
+      .prepare(
+        `SELECT id FROM entry AS pointed WHERE type = ? AND (? IS NULL OR coalesce(data ->> ?, '') = '') AND EXISTS (` +
+          'SELECT 1 FROM ref JOIN entry AS pointing ON pointing.id = ref.source ' +
+          'WHERE ref.target = pointed.id AND ref.field = ? AND pointing.type = ?) ORDER BY created_seq LIMIT 1',
+      )
+      .get(target, by ?? null, `$."${by ?? ''}"`, field, type) as { id: string } | undefined;
+    return row?.id;
+  }
+
   // Entries of a type one at a time, newest saved first, each with the number a next page starts from (`before`).
   // Nothing may write while it runs.
   *entriesBySaved(type: string, before?: number): Generator<{ entry: Entry; seq: number }> {

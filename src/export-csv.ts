@@ -12,7 +12,7 @@
 import { pictureIn } from './admin-picture.ts';
 import { textIn } from './entry-name.ts';
 import { pictureUrl } from './pictures.ts';
-import type { Data, FieldDef, Store, TypeRecord } from './store.ts';
+import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 
 // Kinds whose cells are text, so a quote goes on them and paste takes it off again.
 const TEXT_KINDS = new Set(['text', 'long_text', 'choice', 'reference']);
@@ -57,64 +57,94 @@ function csvCell(text: string): string {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-// Why one cell can't be written: the reference points at something with no text field to name it by, or at an entry
-// whose name is empty. Either way the file would lose the link.
-type Unnamed = { unnamed: 'no-text' } | { unnamed: 'blank'; id: string };
-
 export type Exported =
-  | { ok: true; text: string }
+  // The file, a piece at a time: all of it at once was 1.6 GB of memory for 60,000 articles (#172).
+  | { ok: true; pieces: AsyncGenerator<string> }
   // `blank` is the id of the entry to fill in, when one entry with no name is what's in the way.
   | { ok: false; problem: string; from: TypeRecord; target: TypeRecord; blank?: string };
 
-// What a reference's cells say: the name of the entry, by the first text field of the type it points at.
-type Names = { target: TypeRecord; by: FieldDef | undefined; named: Map<string, string> };
-
 // `site` is this sallimmang's address, see ownAddress.
+//
+// A reference with no name to write would be lost in the file, so that's looked for first, while it can still be refused.
 export function entriesAsCsv(store: Store, type: TypeRecord, site: string): Exported {
   const fields = type.fields.filter((field) => !field.hidden);
-  const names = new Map<string, Names>();
   for (const field of fields) {
     if (field.kind !== 'reference') continue;
     const target = store.getType(field.target!)!;
-    const by = target.fields.find((f) => !f.hidden && f.kind === 'text');
-    const named = new Map<string, string>();
-    if (by) for (const entry of store.allEntries(target.key)) named.set(entry.id, textIn(entry.data, by.key));
-    names.set(field.key, { target, by, named });
-  }
-
-  // Refused, not written with the cells empty: a reference with no name to write would be lost in the file.
-  const unnamed = new Map<FieldDef, Unnamed>();
-  const lines = [fields.map((field) => csvCell(field.label)).join(',')];
-  for (const entry of store.allEntries(type.key)) {
-    lines.push(
-      fields
-        .map((field) => {
-          const cell = cellOf(field, entry.data, names.get(field.key), site);
-          if (typeof cell !== 'string') {
-            if (!unnamed.has(field)) unnamed.set(field, cell);
-            return '';
-          }
-          return csvCell(cell);
-        })
-        .join(','),
-    );
-  }
-  if (unnamed.size > 0) {
-    const [field, why] = [...unnamed][0]!;
-    const { target, by } = names.get(field.key)!;
+    const by = namedBy(target);
+    const unnamed = store.pointedWithout(type.key, field.key, target.key, by?.key);
+    if (unnamed === undefined) continue;
     const problem =
-      why.unnamed === 'no-text'
+      by === undefined
         ? `"${type.label}" can't be written to a file yet: "${field.label}" points at ${target.label} entries, and ${target.label} has no text field to name them by. ` +
           `${type.label} can be downloaded once ${target.label} has one, filled in.`
-        : `"${type.label}" can't be written to a file yet: "${field.label}" points at a ${target.label} entry with nothing in "${by!.label}", so there's no name to write. ` +
+        : `"${type.label}" can't be written to a file yet: "${field.label}" points at a ${target.label} entry with nothing in "${by.label}", so there's no name to write. ` +
           'Fill it in, then download again.';
-    return { ok: false, problem, from: type, target, ...(why.unnamed === 'blank' && { blank: why.id }) };
+    return { ok: false, problem, from: type, target, ...(by && { blank: unnamed }) };
   }
-  return { ok: true, text: `${BOM}${lines.join('\r\n')}\r\n` };
+  return { ok: true, pieces: pieces(store, type.key, fields.map((field) => field.key), site) };
 }
 
-// The cell of one field for one entry, or why a reference can't be named.
-function cellOf(field: FieldDef, data: Data, names: Names | undefined, site: string): string | Unnamed {
+// What a reference is written as: the first text field of the type it points at, which is what paste looks for.
+function namedBy(target: TypeRecord): FieldDef | undefined {
+  return target.fields.find((field) => !field.hidden && field.kind === 'text');
+}
+
+// How much is read before the others get a turn: whichever comes first, so that neither many small entries nor a few huge
+// ones hold everybody up.
+const ROWS_AT_ONCE = 200;
+const TEXT_AT_ONCE = 512 * 1024;
+
+// People go on working while this runs, so an entry is as it is when its turn comes. The columns are the ones there were at
+// the start; the type is read again each time, for a choice that's been added since. If a name goes missing halfway, it
+// throws, and the browser says the download failed: better than a file with a hole in it that nobody was told about.
+async function* pieces(store: Store, typeKey: string, columns: readonly string[], site: string): AsyncGenerator<string> {
+  let after: number | undefined = 0;
+  let piece = BOM + rowOf(fieldsOf(store, typeKey, columns).map((field) => field.label));
+  while (after !== undefined) {
+    const fields = fieldsOf(store, typeKey, columns);
+    const entries: Entry[] = [];
+    let size = 0;
+    let last: number | undefined;
+    for (const { entry, seq } of store.entriesByCreated(typeKey, after)) {
+      entries.push(entry);
+      last = seq;
+      for (const { key } of fields) size += textIn(entry.data, key).length;
+      if (entries.length >= ROWS_AT_ONCE || size >= TEXT_AT_ONCE) break;
+    }
+    const names = namesFor(store, fields, entries);
+    for (const { data } of entries) piece += rowOf(fields.map((field) => cellOf(field, data, names.get(field.key), site)));
+    if (piece !== '') yield piece;
+    piece = '';
+    after = last;
+    // A stream that's read quickly would otherwise never let anybody else in.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+function rowOf(cells: readonly string[]): string {
+  return `${cells.map(csvCell).join(',')}\r\n`;
+}
+
+function fieldsOf(store: Store, typeKey: string, columns: readonly string[]): FieldDef[] {
+  const { fields } = store.getType(typeKey)!;
+  return columns.map((key) => fields.find((field) => field.key === key)!);
+}
+
+// The names of what these entries point at, by field and then by id.
+function namesFor(store: Store, fields: readonly FieldDef[], entries: readonly Entry[]): Map<string, Map<string, string>> {
+  return new Map(
+    fields.flatMap((field): [string, Map<string, string>][] => {
+      if (field.kind !== 'reference') return [];
+      const by = namedBy(store.getType(field.target!)!);
+      const ids = new Set(entries.map(({ data }) => textIn(data, field.key)).filter((id) => id !== ''));
+      const targets = by && ids.size > 0 ? store.entriesWithIds([...ids]).values() : [];
+      return [[field.key, new Map(Array.from(targets, ({ id, data }) => [id, textIn(data, by!.key)]))]];
+    }),
+  );
+}
+
+function cellOf(field: FieldDef, data: Data, names: ReadonlyMap<string, string> | undefined, site: string): string {
   const value = Object.hasOwn(data, field.key) ? data[field.key] : null;
   if (value === null || value === undefined) return '';
   switch (field.kind) {
@@ -137,10 +167,8 @@ function cellOf(field: FieldDef, data: Data, names: Names | undefined, site: str
       return guard(choice.label);
     }
     case 'reference': {
-      if (!names?.by) return { unnamed: 'no-text' };
-      const name = names.named.get(String(value));
-      if (name === undefined) throw new Error(`entry points at "${String(value)}", which is not an entry of its type`);
-      if (name === '') return { unnamed: 'blank', id: String(value) };
+      const name = names?.get(String(value));
+      if (!name) throw new Error(`"${field.key}" points at "${String(value)}", which has no name to write any more`);
       return guard(name);
     }
     default:
