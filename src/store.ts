@@ -1099,10 +1099,11 @@ export class Store {
 
   // The entry of this type, other than `except`, that holds this exact text in this field (#219). Looked up in `field_item`,
   // so a text longer than 200 letters, which has no row, is never found here: the caller refuses it before asking.
+  // CROSS JOIN, not JOIN: SQLite would otherwise start at `entry` and read every entry of the type on each save (#219).
   holderOf(type: string, field: string, value: string, except?: string): Entry | undefined {
     const row = this.#db
       .prepare(
-        'SELECT e.* FROM field_item AS f JOIN entry AS e ON e.created_seq = f.created_seq AND e.type = f.type ' +
+        'SELECT e.* FROM field_item AS f CROSS JOIN entry AS e ON e.created_seq = f.created_seq AND e.type = f.type ' +
           'WHERE f.type = ? AND f.field = ? AND f.item = ? AND e.id <> ? LIMIT 1',
       )
       .get(type, field, value, except ?? '') as EntryRow | undefined;
