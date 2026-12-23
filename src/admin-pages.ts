@@ -758,6 +758,15 @@ ${notice({ message: "That's too much text for one save, so nothing was saved. It
   );
 }
 
+export function pasteTooBigPage(signedIn: boolean): Html {
+  return layout(
+    'Not added',
+    html`<h1>Not added</h1>
+${notice({ message: "That's too much to paste in one go, so nothing was added. It can be 1 MB of text at most. Go back, and paste fewer rows at a time, each time with the row of field names on top." })}`,
+    signedIn,
+  );
+}
+
 export function notFoundPage(): Html {
   return layout('Not found', html`<h1>Not found</h1><p>There is no such page here. Check the address.</p>`, false);
 }

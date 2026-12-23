@@ -26,6 +26,7 @@ const file = fileURLToPath(new URL('../docs/refusals.md', import.meta.url));
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 
 const PASSWORD = 'correct horse';
+const PASTE_ID = '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d';
 const HOST = 'localhost:3000';
 
 type Form = Record<string, string>;
@@ -399,6 +400,56 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(createEntry(store, 'pet', { name: 'Rex', owner: ana.entry.id }).ok);
     const forPets = issueToken(store, { name: 'pets', access: 'read+write', types: ['person', 'pet'] }).secret;
     say('The same, with some the token can see too', await api('DELETE', `/types/person/entries/${ana.entry.id}?version=1`, { token: forPets }));
+  }
+
+  section('Admin: pasting rows from a spreadsheet');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
+    for (const name of ['Ana', 'Ana', 'Kim']) assert.ok(createEntry(store, 'person', { name }).ok);
+    assert.ok(createType(store, { label: 'Box', fields: [{ label: 'Full', kind: 'yes_no', required: false }] }).ok);
+    const fields: FieldChange[] = [
+      title,
+      minutes,
+      { label: 'Made on', kind: 'date', required: false },
+      { label: 'Vegan', kind: 'yes_no', required: false },
+      { label: 'Season', kind: 'choice', required: false, choices: [{ label: 'Spring' }, { label: 'Winter' }] },
+      { label: 'Cook', kind: 'reference', required: false, target: 'person' },
+      { label: 'Tester', kind: 'reference', required: true, target: 'person' },
+      { label: 'Kept in', kind: 'reference', required: false, target: 'box' },
+    ];
+    assert.ok(createType(store, { label: 'Recipe', fields }).ok);
+    const paste = (text: string) =>
+      admin('POST', '/admin/types/recipe/entries/paste', { form: { id: PASTE_ID, text } });
+
+    say('Nothing pasted', await paste(''));
+    say('Only the row of names', await paste('Title\tTester'));
+    say('No row of names', await paste('Soup\t10'));
+    say('A column with no name, one that is no field, one twice, and a required field left out', await paste('Title\t\tCost\tTitle\nSoup\tx\t1\tSoup'));
+    say('More rows than one paste takes', await paste(`Title\tTester\n${'Soup\tKim\n'.repeat(1001)}`));
+    const cells = (name: string, ...values: string[]) => `Title\tTester\t${name}\n${values.map((v) => `Soup\tKim\t${v}`).join('\n')}`;
+    say('A number that is not one, on two rows', await paste(cells('Minutes', 'ten', 'a few')));
+    say('A number the spreadsheet rounded', await paste(cells('Minutes', '1.2E+15')));
+    say('A percent', await paste(cells('Minutes', '25%')));
+    say('A number too big to keep', await paste(cells('Minutes', '9007199254740993')));
+    say('A date with the day first', await paste(cells('Made on', '24/12/2026')));
+    say('A day that does not exist', await paste(cells('Made on', '2026-02-30')));
+    say('A yes or no that is neither', await paste(cells('Vegan', 'maybe')));
+    say('A choice that is not on the list', await paste(cells('Season', 'Fall')));
+    say('A name nothing has', await paste(cells('Cook', 'Lee')));
+    say('A name two entries have', await paste(cells('Cook', 'Ana')));
+    say('A name in a type with no text field', await paste(cells('Kept in', 'Blue')));
+    say('A required cell left empty, and a required name nothing has', await paste('Title\tTester\n\tKim\nSoup\tLee'));
+    say('A required name two entries have', await paste('Title\tTester\nSoup\tAna'));
+    const yes = { form: { id: PASTE_ID, text: 'Title\tTester\nSoup\tKim' } };
+    const added = await admin('POST', '/admin/types/recipe/entries/paste/yes', yes).catch(() => 'added');
+    assert.equal(added, 'added');
+    say('The button that adds, pressed again', await admin('POST', '/admin/types/recipe/entries/paste/yes', yes));
+    say('Too much text in one paste', await paste('x'.repeat(1_100_000)));
+    assert.ok(createType(store, { label: 'Twins', fields: [{ label: 'Note', key: 'a', kind: 'text', required: false }, { label: 'Note', key: 'b', kind: 'text', required: false }] }).ok);
+    say('Two fields with one name', await admin('POST', '/admin/types/twins/entries/paste', { form: { id: PASTE_ID, text: 'Note\nhello' } }));
+    assert.ok(createType(store, { label: 'Drawer', fields: [{ label: 'Spare', kind: 'reference', required: true, target: 'box' }] }).ok);
+    say('A required name in a type with no text field', await admin('POST', '/admin/types/drawer/entries/paste', { form: { id: PASTE_ID, text: 'Spare\nBlue' } }));
   }
 
   section('API');

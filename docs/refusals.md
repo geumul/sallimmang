@@ -454,6 +454,142 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not deleted: 1 entry points at "Ana" through "Owner". Change it first, then delete. It is: Rex. 2 entries this token can't see also point at "Ana". Try deleting it in the admin, at /admin/types/person/entries/ID/delete: the page there says what to do.
 
+## Admin: pasting rows from a spreadsheet
+
+**Nothing pasted**
+
+> Nothing was added.
+>
+> - Nothing was pasted. Select the cells in your spreadsheet, the row of names too, copy, and paste them into the box.
+
+**Only the row of names**
+
+> Nothing was added.
+>
+> - Only the row of names was pasted. Select the rows under it too, then copy and paste again.
+
+**No row of names**
+
+> Nothing was added.
+>
+> - The first row has to be the names of the fields, and none of it matches. Copy that row too. The fields of "Recipe" are: Title, Minutes, Made on, Vegan, Season, Cook, Tester, Kept in.
+
+**A column with no name, one that is no field, one twice, and a required field left out**
+
+> Nothing was added.
+>
+> - Column 2 has no name in the first row. Name it after a field of "Recipe" (Title, Minutes, Made on, Vegan, Season, Cook, Tester, Kept in), or copy without it.
+> - Two columns are called "Title". Copy only one of them.
+> - "Recipe" has no field called "Cost". The fields are: Title, Minutes, Made on, Vegan, Season, Cook, Tester, Kept in. Rename the column in your spreadsheet, or copy without it.
+> - "Tester" is required, and no column is called that. Add the column to your spreadsheet.
+
+**More rows than one paste takes**
+
+> Nothing was added.
+>
+> - That's 1001 rows, and 1000 can be pasted at a time. Paste them in parts, each with the row of field names on top.
+
+**A number that is not one, on two rows**
+
+> Nothing was added.
+>
+> - Rows 2 and 3, "Minutes": they say "ten" and "a few". Write a number, like 12, 12,000 or 2.5.
+
+**A number the spreadsheet rounded**
+
+> Nothing was added.
+>
+> - Row 2, "Minutes": it says "1.2E+15". The spreadsheet shows this number rounded. Set the format of the column to Number, then copy again.
+
+**A percent**
+
+> Nothing was added.
+>
+> - Row 2, "Minutes": it says "25%". A percent can be read two ways. Write 25 or 0.25, whichever you mean.
+
+**A number too big to keep**
+
+> Nothing was added.
+>
+> - Row 2, "Minutes": it says "9007199254740993". A number this big would not be kept exactly. Keep long ones, like serial numbers, in a text field.
+
+**A date with the day first**
+
+> Nothing was added.
+>
+> - Row 2, "Made on": it says "24/12/2026". Write the date year-month-day, like 2026-12-24: set the format of the column to that, then copy again.
+
+**A day that does not exist**
+
+> Nothing was added.
+>
+> - Row 2, "Made on": it says "2026-02-30". There is no such day.
+
+**A yes or no that is neither**
+
+> Nothing was added.
+>
+> - Row 2, "Vegan": it says "maybe". Write yes or no.
+
+**A choice that is not on the list**
+
+> Nothing was added.
+>
+> - Row 2, "Season": it says "Fall". The choices are: Spring, Winter. Write one of them.
+
+**A name nothing has**
+
+> Nothing was added.
+>
+> - Row 2, "Cook": it says "Lee". No "Person" has that as its "Name". Fix it in your spreadsheet, or leave the cell empty and pick it afterwards.
+
+**A name two entries have**
+
+> Nothing was added.
+>
+> - Row 2, "Cook": it says "Ana". More than one "Person" has that as its "Name", so there's no telling which you mean. Leave the cell empty and pick it afterwards.
+
+**A name in a type with no text field**
+
+> Nothing was added.
+>
+> - Row 2, "Kept in": it says "Blue". "Box" has no text field, so nothing in it can be found by name. Leave these cells empty and pick them afterwards.
+
+**A required cell left empty, and a required name nothing has**
+
+> Nothing was added.
+>
+> - Row 2, "Title": it's empty. "Title" is required. Fill it in.
+> - Row 3, "Tester": it says "Lee". No "Person" has that as its "Name". Fix it in your spreadsheet, or add it to "Person" first.
+
+**A required name two entries have**
+
+> Nothing was added.
+>
+> - Row 2, "Tester": it says "Ana". More than one "Person" has that as its "Name", so there's no telling which you mean. Rename one of them in "Person" first.
+
+**The button that adds, pressed again**
+
+> These rows were added before, so nothing was added twice.
+>
+> Look at the list to see what's there. To paste other rows, start again from "Paste rows from a spreadsheet" on that page.
+
+**Too much text in one paste**
+
+> That's too much to paste in one go, so nothing was added. It can be 1 MB of text at most. Go back, and paste fewer rows at a time, each time with the row of field names on top.
+
+**Two fields with one name**
+
+> Nothing was added.
+>
+> - Two fields of "Twins" are called "Note", so there's no telling which the column is for. Change one of the labels on the type, then paste again.
+
+**A required name in a type with no text field**
+
+> Nothing was added.
+>
+> - Row 2, "Spare": it says "Blue". "Box" has no text field, so nothing in it can be found by name. Add a text field to "Box" and fill it in, then paste again.
+
 ## API
 
 **No token**
