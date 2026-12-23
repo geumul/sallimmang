@@ -10,6 +10,8 @@ File layout: 7.
 - A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
+- Finding an entry by a word no longer holds everybody else up while it looks. In a type with 60,000 long entries that was
+  most of a second for each search, one after the other.
 
 ## 0.3.0
 

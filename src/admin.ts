@@ -6,6 +6,7 @@
 // loggedOutPage).
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   brokenPage,
@@ -662,6 +663,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
+  // Searches still going. Stopping cuts them off: ten at once in a big type can take longer than the ten seconds docker
+  // gives us.
+  const searches = new Set<ServerResponse>();
+  app.addHook('preClose', async () => {
+    for (const waiting of searches) waiting.destroy();
+  });
+
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
     EDITOR,
@@ -674,7 +682,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // An address with two of them comes in as a list, and nobody typed that into the box.
       const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
       const options = { limit: LIST_SHOWN, before: safe };
-      const page = words.length > 0 ? searchEntries(store, type, words, options) : store.listEntries(type.key, options);
+      if (words.length > 0) {
+        searches.add(reply.raw);
+        reply.raw.once('close', () => searches.delete(reply.raw));
+      }
+      const gone = () => reply.raw.destroyed;
+      const page = words.length > 0 ? await searchEntries(store, type, words, { ...options, gone }) : store.listEntries(type.key, options);
+      // Whoever asked has left, or we're stopping.
+      if (!page) return reply.hijack();
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
       const notes = {
         deleted: request.query.deleted === '1',

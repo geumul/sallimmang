@@ -30,7 +30,8 @@ function world(t: TestContext) {
     ],
   });
   const add = (data: Data, type = 'recipe') => store.createEntry(type, data).id;
-  const find = (text: string) => searchEntries(store, store.getType('recipe')!, wordsOf(text), { limit: 20 }).entries.map((e) => e.data.title);
+  const find = async (text: string) =>
+    (await searchEntries(store, store.getType('recipe')!, wordsOf(text), { limit: 20 }))!.entries.map((e) => e.data.title);
   return { store, add, find };
 }
 
@@ -44,57 +45,57 @@ async function admin(t: TestContext, store: ReturnType<typeof world>['store']) {
   return async (query = '') => (await app.inject({ url: `/admin/types/recipe/entries${query}`, headers: { host: HOST, cookie } })).body;
 }
 
-test('an entry is found by a word in any field a person reads', (t) => {
+test('an entry is found by a word in any field a person reads', async (t) => {
   const { add, find } = world(t);
   const ana = add({ name: 'Ana Kim', phone: '555' }, 'person');
   add({ title: 'Soup', method: 'Boil.\nServe with parsley.', price: 12.5, made_on: '2026-12-24', vegan: true, season: 's1', cook: ana, old: 'gone' });
   add({ title: 'Bread', season: 's2' });
-  for (const word of ['soup', 'PARSLEY', 'arsl', '12.5', '2026-12', 'late summer', 'ana', 'kim soup']) assert.deepEqual(find(word), ['Soup'], word);
+  for (const word of ['soup', 'PARSLEY', 'arsl', '12.5', '2026-12', 'late summer', 'ana', 'kim soup']) assert.deepEqual(await find(word), ['Soup'], word);
   // A choice taken off the list still shows on the entries that have it.
-  assert.deepEqual(find('winter'), ['Bread']);
+  assert.deepEqual(await find('winter'), ['Bread']);
   // What nobody sees in the entry: a key, a yes or no, an id, a removed field, what else is in the entry it points at.
-  for (const word of ['s1', 'true', ana, 'gone', '555', 'title']) assert.deepEqual(find(word), [], word);
+  for (const word of ['s1', 'true', ana, 'gone', '555', 'title']) assert.deepEqual(await find(word), [], word);
 });
 
-test('every word has to be in the entry, in any order, and none runs from one field into the next', (t) => {
+test('every word has to be in the entry, in any order, and none runs from one field into the next', async (t) => {
   const { add, find } = world(t);
   add({ title: 'Kimchi stew', method: 'Fry the kimchi.' });
   add({ title: 'Kimchi pancake', method: 'Mix.' });
-  assert.deepEqual(find('fry kimchi'), ['Kimchi stew']);
-  assert.deepEqual(find('kimchi'), ['Kimchi pancake', 'Kimchi stew']);
-  assert.deepEqual(find('stewfry'), []);
-  assert.deepEqual(find('100%'), []);
-  assert.deepEqual(find('_'), []);
+  assert.deepEqual(await find('fry kimchi'), ['Kimchi stew']);
+  assert.deepEqual(await find('kimchi'), ['Kimchi pancake', 'Kimchi stew']);
+  assert.deepEqual(await find('stewfry'), []);
+  assert.deepEqual(await find('100%'), []);
+  assert.deepEqual(await find('_'), []);
 });
 
-test('quotes, commas and brackets around the words are not looked for', (t) => {
+test('quotes, commas and brackets around the words are not looked for', async (t) => {
   const { add, find } = world(t);
   add({ title: 'Lemon tart 12"' });
   add({ title: "O'Brien's soup" });
-  for (const text of ['"lemon tart"', '“lemon” tart', "'Tart'", '12"']) assert.deepEqual(find(text), ['Lemon tart 12"'], text);
-  for (const text of ['tart, lemon', 'lemon (tart)', 'Lemon tart.', 'lemon; 12?']) assert.deepEqual(find(text), ['Lemon tart 12"'], text);
+  for (const text of ['"lemon tart"', '“lemon” tart', "'Tart'", '12"']) assert.deepEqual(await find(text), ['Lemon tart 12"'], text);
+  for (const text of ['tart, lemon', 'lemon (tart)', 'Lemon tart.', 'lemon; 12?']) assert.deepEqual(await find(text), ['Lemon tart 12"'], text);
   add({ title: 'Eggs', price: 12.5, made_on: '2026-12-24' });
-  assert.deepEqual(find('12.5, 2026-12-24'), ['Eggs']);
-  assert.deepEqual(find("o'brien's"), ["O'Brien's soup"]);
+  assert.deepEqual(await find('12.5, 2026-12-24'), ['Eggs']);
+  assert.deepEqual(await find("o'brien's"), ["O'Brien's soup"]);
   assert.deepEqual(wordsOf('"'), []);
 });
 
-test('Korean is found whichever way it is written', (t) => {
+test('Korean is found whichever way it is written', async (t) => {
   const { add, find } = world(t);
   add({ title: '김치찌개'.normalize('NFD') });
-  assert.equal(find('김치').length, 1);
+  assert.equal((await find('김치')).length, 1);
   add({ title: '된장국' });
-  assert.deepEqual(find('된장'.normalize('NFD')), ['된장국']);
+  assert.deepEqual(await find('된장'.normalize('NFD')), ['된장국']);
 });
 
-test('the pages of a search go on where the last one ended, each entry once', (t) => {
+test('the pages of a search go on where the last one ended, each entry once', async (t) => {
   const { store, add } = world(t);
   for (let i = 0; i < 95; i++) add({ title: i % 2 === 0 ? `Soup ${i}` : `Bread ${i}` });
   const type = store.getType('recipe')!;
   const seen: unknown[] = [];
   let before: number | undefined;
   for (let pages = 1; ; pages++) {
-    const page = searchEntries(store, type, ['soup'], { limit: 16, before });
+    const page = (await searchEntries(store, type, ['soup'], { limit: 16, before }))!;
     seen.push(...page.entries.map((e) => e.data.title));
     if (page.next === null) {
       // 48 is three full pages, and no fourth, empty one.
@@ -106,17 +107,17 @@ test('the pages of a search go on where the last one ended, each entry once', (t
   assert.deepEqual(seen, Array.from({ length: 48 }, (_, i) => `Soup ${94 - 2 * i}`));
 });
 
-test('entries far down the list are found by what they point at, and only what is pointed at is read', (t) => {
+test('entries far down the list are found by what they point at, and only what is pointed at is read', async (t) => {
   const { store, add } = world(t);
   const [ana, ben] = ['Ana', 'Ben'].map((name) => add({ name }, 'person'));
   store.transaction(() => {
     for (let i = 0; i < 450; i++) add({ title: `Dish ${i}`, cook: i % 150 === 0 ? ana : i % 2 === 0 ? ben : null });
   });
   const everybody = t.mock.method(store, 'allEntries');
-  const page = (before?: number) => searchEntries(store, store.getType('recipe')!, ['ana'], { limit: 2, before });
-  const first = page();
+  const page = async (before?: number) => (await searchEntries(store, store.getType('recipe')!, ['ana'], { limit: 2, before }))!;
+  const first = await page();
   assert.deepEqual(first.entries.map((e) => e.data.title), ['Dish 300', 'Dish 150']);
-  const second = page(first.next!);
+  const second = await page(first.next!);
   assert.deepEqual(second.entries.map((e) => e.data.title), ['Dish 0']);
   assert.equal(second.next, null);
   assert.equal(everybody.mock.callCount(), 0);
@@ -160,3 +161,89 @@ test('the page says what the search came to, and the way back is on it', async (
   // What was typed stays in the box, and can't get out of it.
   assert.match(await list(`?q=${encodeURIComponent('a"><b>x')}`), /name="q" type="text" value="a&quot;&gt;&lt;b&gt;x"/);
 });
+
+// People go on working while a search that finds nothing goes through a big type (#171).
+test('others get a turn during a search, and it is right for when it is done', async (t) => {
+  const { store, add } = world(t);
+  const ids: string[] = [];
+  store.transaction(() => {
+    for (let i = 0; i < 1000; i++) ids.push(add({ title: `Dish ${i}`, method: i % 100 === 0 ? 'Add plums.' : 'Boil.' }));
+  });
+  const type = store.getType('recipe')!;
+  const search = searchEntries(store, type, ['plums'], { limit: 20 });
+  // The newest 200 have been read: 900 and 800 are found, the others aren't reached yet.
+  let done = false;
+  void search.then(() => (done = true));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(done, false);
+  store.updateEntry('recipe', ids[900]!, 1, { title: 'Dish 900', method: 'Plums again.' });
+  store.updateEntry('recipe', ids[800]!, 1, { title: 'Dish 800', method: 'Boil.' });
+  store.updateEntry('recipe', ids[0]!, 1, { title: 'Dish 0', method: 'More plums.' });
+  store.updateEntry('recipe', ids[1]!, 1, { title: 'Dish 1', method: 'Plums now.' });
+  store.deleteEntry('recipe', ids[100]!, 1);
+  add({ title: 'New', method: 'Boil.' });
+  const page = (await search)!;
+  assert.deepEqual(page.entries.map((e) => e.data.title), ['Dish 1', 'Dish 0', 'Dish 900', 'Dish 700', 'Dish 600', 'Dish 500', 'Dish 400', 'Dish 300', 'Dish 200']);
+  assert.equal(page.next, null);
+});
+
+test('what was saved during a search pushes the rest to the next page, and none is lost or there twice', async (t) => {
+  const { store, add } = world(t);
+  const ids: string[] = [];
+  store.transaction(() => {
+    for (let i = 0; i < 1000; i++) ids.push(add({ title: `Dish ${i}`, method: i % 200 === 0 ? 'Add plums.' : 'Boil.' }));
+  });
+  const type = store.getType('recipe')!;
+  const search = searchEntries(store, type, ['plums'], { limit: 3 });
+  store.updateEntry('recipe', ids[1]!, 1, { title: 'Dish 1', method: 'Plums now.' });
+  const first = (await search)!;
+  assert.deepEqual(first.entries.map((e) => e.data.title), ['Dish 1', 'Dish 800', 'Dish 600']);
+  const second = (await searchEntries(store, type, ['plums'], { limit: 3, before: first.next! }))!;
+  assert.deepEqual(second.entries.map((e) => e.data.title), ['Dish 400', 'Dish 200', 'Dish 0']);
+  assert.equal(second.next, null);
+  // One of a full page goes: what's after it is still on the next.
+  const again = searchEntries(store, type, ['plums'], { limit: 2 });
+  store.deleteEntry('recipe', ids[1]!, 2);
+  const shorter = (await again)!;
+  const rest = (await searchEntries(store, type, ['plums'], { limit: 9, before: shorter.next! }))!;
+  assert.deepEqual([...shorter.entries, ...rest.entries].map((e) => e.data.title), ['Dish 800', 'Dish 600', 'Dish 400', 'Dish 200', 'Dish 0']);
+});
+
+test('huge entries are read a few at a time', async (t) => {
+  const { store, add } = world(t);
+  for (let i = 0; i < 6; i++) add({ title: `Dish ${i}`, method: 'x'.repeat(400_000) });
+  const reads = t.mock.method(store, 'entriesBySaved');
+  await searchEntries(store, store.getType('recipe')!, ['nowhere'], { limit: 20 });
+  // Three with two in each, one that finds no more, and a look at the top.
+  assert.equal(reads.mock.callCount(), 5);
+});
+
+for (const [who, leave] of [
+  ['a person who leaves', async (app: ReturnType<typeof buildApp>, asked: AbortController) => asked.abort()],
+  ['a stop', async (app: ReturnType<typeof buildApp>) => void app.close()],
+] as const) {
+  test(`${who} ends a search that is still going`, async (t) => {
+    const { store, add } = world(t);
+    store.transaction(() => {
+      for (let i = 0; i < 20_000; i++) add({ title: `Dish ${i}` });
+    });
+    const app = buildApp({ store, password: PASSWORD, wrongGuessDelayMs: 0 });
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    t.after(() => app.close());
+    const headers = { origin: base, 'content-type': 'application/x-www-form-urlencoded' };
+    const login = await fetch(`${base}/admin/login`, { method: 'POST', redirect: 'manual', headers, body: new URLSearchParams({ password: PASSWORD }) });
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const reads = t.mock.method(store, 'entriesBySaved');
+    const asked = new AbortController();
+    const search = fetch(`${base}/admin/types/recipe/entries?q=nowhere`, { headers: { cookie }, signal: asked.signal });
+    const refused = assert.rejects(search);
+    while (reads.mock.callCount() < 5) await new Promise((resolve) => setImmediate(resolve));
+    await leave(app, asked);
+    await refused;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const read = reads.mock.callCount();
+    assert.ok(read < 100, `${read} of 100 reads`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(reads.mock.callCount(), read, 'nothing is read any more');
+  });
+}
