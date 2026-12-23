@@ -32,7 +32,7 @@ export type Kept = { ok: true; id: string; waiting?: Waiting } | Refused;
 // anything is. `live` is the mark of what the page said apps get, for a box where that's something else. `pick` and
 // `shown` answer a refused Publish: the waiting one (`yours`) or what apps get (`theirs`), and the mark of what the
 // screen said apps get.
-export type WaitingBox = SentBox & { live?: string; pick?: 'yours' | 'theirs'; shown?: string };
+export type WaitingBox = SentBox & { live?: string };
 
 // What a box is published as, or was when it was changed. The value and not the text of a form, so that a later version
 // that shows a value another way doesn't find everything changed. An empty box is the same whether it's there or not.
