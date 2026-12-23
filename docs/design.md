@@ -12,8 +12,9 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
   page's task on: save, make, load, log in, send again. Deleting, removing, logging out and anything that
   saves nothing stay outlined. At most one filled button in a form. A link that starts the page's main task
   (**Add an entry**) is `class="button main"`, inside `class="actions"`.
-- **A list of things to open** is `class="rows"`: the name in `<b>` inside the link, what else there is to say under it.
-  The whole row is the first link's to click; a second link (**Change**) sits above it.
+- **A list of things** is `class="rows"`: the name in `<b>`, what else there is to say under it. Where a row opens
+  something, the name is inside the link, the whole row is that link's to click and it lights up under the pointer; a second
+  link (**Change**) sits above it. A row that opens nothing (a token) has its button at the bottom and doesn't light up.
 - **Boxes** (text, password, file, dropdown, long text) fill the column and are at least 44px tall. Buttons too. The
   column is 40rem at most. A refused box is outlined in the refusal's colour.
 - **A saved field** on the type form is folded to one line (`.field`): its name, its kind, and whether it's required,
@@ -29,5 +30,4 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
 
 ## Done so far
 
-The header, colours, buttons, boxes and messages are on every page. The types page, the entry list, the type form, the
-entry form and the delete page are laid out. Tokens and the file pages still have their old layout.
+Every page under `/admin` has had its pass. The two apps have their own looks.
