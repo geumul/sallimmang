@@ -470,7 +470,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - Starts has to be a real day and time, written like 2026-12-24 19:00, not "2026-12-24 7pm". A script writes 2026-12-24T19:00, without seconds or a time zone.
+> - Starts has to be a real day and time, written like 2026-12-24 19:00, not "2026-12-24 7pm".
 
 **Saving an entry somebody else saved in the meantime**
 

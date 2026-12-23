@@ -7,6 +7,9 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 7.
 
+- A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
+  one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
+  bring back are as they were.
 - A field can be a date and time, `2026-12-24 19:00`. No time zone: what you type is what everybody sees. A date field
   that has entries can't be turned into one, add a new field next to it.
 

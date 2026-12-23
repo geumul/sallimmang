@@ -49,8 +49,11 @@ import {
   pastePage,
   pastePreviewPage,
   pickersOf,
+  marksOf,
+  marksSent,
   readEntryForm,
   rowDetails,
+  sentBoxes,
   valuesOf,
   versionSent,
   visibleFieldsOf,
@@ -69,7 +72,7 @@ import {
 } from './admin-deleted.ts';
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
-import { createEntry, deleteEntry, pictureGone, restoreEntry, updateEntry } from './entries.ts';
+import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry } from './entries.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
@@ -803,7 +806,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const back = request.query.back;
       const said = back !== undefined && Object.hasOwn(BACK, back) ? (back as keyof typeof BACK) : undefined;
       const notes = { saved: request.query.saved === '1', back: said };
-      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, ...notes });
+      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, marks: marksOf(type, entry), ...notes });
     },
   );
 
@@ -829,16 +832,22 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     const failed = withPictures(request, type, sent, stored.data);
     const { values, data, lost } = readEntryForm(type, sent, stored);
+    // The marks are carried as they came, so a page handed back here still says what the form was opened on (#127).
+    const marks = marksSent(type, sent, stored);
     if (lost.length > 0) {
-      return sendForm(reply, 422, { type, entry: stored, values, version, failure: lostFailure(store, lost) });
+      return sendForm(reply, 422, { type, entry: stored, values, version, marks, failure: lostFailure(store, lost) });
     }
     if (failed.size > 0) {
-      return sendForm(reply, 422, { type, entry: stored, values, version, failure: pictureFailure(type, failed) });
+      return sendForm(reply, 422, { type, entry: stored, values, version, marks, failure: pictureFailure(type, failed) });
     }
     // The version stays the one the form was opened at, so saving after this is still refused if someone saved first.
-    if (sent.has('lists')) return sendForm(reply, 200, { type, entry: stored, values, version, updated: true });
-    const result = updateEntry(store, type.key, request.params.id, version, data, writerOf(request));
-    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
+    if (sent.has('lists')) return sendForm(reply, 200, { type, entry: stored, values, version, marks, updated: true });
+    // An older version than the one there is now: the boxes are merged by their marks. No version at all is refused.
+    const result =
+      version === stored.version || Number.isNaN(version)
+        ? updateEntry(store, type.key, request.params.id, version, data, writerOf(request))
+        : mergeEntry(store, type.key, request.params.id, sentBoxes(type, sent), (entry) => valuesOf(type, entry), writerOf(request));
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}${result.unchanged ? '' : '?saved=1'}`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
     // The entry as it is now, so a stale form can show what someone else saved.
@@ -847,7 +856,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       result.reason === 'stale'
         ? { message: '', fields: [], stale: true, current: entry }
         : { message: result.message, fields: result.fields };
-    return sendForm(reply, 422, { type, entry, values, version, failure });
+    return sendForm(reply, 422, { type, entry, values, version, marks, failure });
   });
 
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', EDITOR, async (request, reply) => {

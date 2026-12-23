@@ -1,7 +1,7 @@
 // The one validator. Every write goes through here, form or API, and the type rules run their
 // "would every entry still pass" check through it too. No database: it takes values and returns values.
 
-import { isDayTime, isRealDay } from './day-time.ts';
+import { dayTimeFrom, isDayTime, isRealDay } from './day-time.ts';
 import type { Data, FieldDef } from './store.ts';
 
 export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date', 'date_time', 'choice', 'reference', 'picture'] as const;
@@ -134,10 +134,14 @@ export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | un
         ? undefined
         : `${field.label} has to be a real date, written year-month-day like 2026-12-24, not ${JSON.stringify(value)}.`;
     case 'date_time':
-      return typeof value === 'string' && isDayTime(value)
-        ? undefined
-        : `${field.label} has to be a real day and time, written like 2026-12-24 19:00, not ${JSON.stringify(value)}. ` +
-            'A script writes 2026-12-24T19:00, without seconds or a time zone.';
+      if (typeof value === 'string' && isDayTime(value)) return undefined;
+      return (
+        `${field.label} has to be a real day and time, written like 2026-12-24 19:00, not ${JSON.stringify(value)}.` +
+        // Only when it can't be from the form, which has made what a person typed into this by now.
+        (typeof value !== 'string' || /\dT\d/.test(value) || dayTimeFrom(value) !== value
+          ? ' A script writes 2026-12-24T19:00, without seconds or a time zone.'
+          : '')
+      );
     default:
       throw new Error(`field "${field.key}" has a kind this version doesn't know: "${field.kind}"`);
   }

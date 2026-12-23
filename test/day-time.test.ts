@@ -32,17 +32,16 @@ test('a day and a time is one written form, a real day and a real minute, and no
   for (const good of ['2026-12-24T19:00', '2028-02-29T00:00', '2026-12-31T23:59']) {
     assert.deepEqual(validateEntry([field], { starts: good }), { ok: true, data: { starts: good } });
   }
-  for (const bad of [
-    '2026-12-24', '2026-12-24 19:00', '2026-12-24T7:00', '2026-12-24T24:00', '2026-12-24T19:60', '2026-02-31T19:00', '2026-12-24T19:00:00',
-    '2026-12-24T19:00Z', '2026-12-24T19:00+09:00', ' 2026-12-24T19:00', '2026-12-24T19:00\n', '7pm', 202612241900, true,
-  ]) {
+  const script = ' A script writes 2026-12-24T19:00, without seconds or a time zone.';
+  for (const [bad, more] of [
+    ['2026-12-24', ''], ['7pm', ''], ['2026-12-24 7pm', ''], ['2026-02-31 19:00', ''], ['Tuesday 19:00', ''],
+    ['2026-12-24 19:00', script], ['2026-12-24T7:00', script], ['2026-12-24T24:00', script], ['2026-12-24T19:60', script],
+    ['2026-02-31T19:00', script], ['2026-12-24T19:00:00', script], ['2026-12-24T19:00Z', script], ['2026-12-24T19:00+09:00', script],
+    [' 2026-12-24T19:00', script], ['2026-12-24T19:00\n', script], [202612241900, script], [true, script],
+  ] as const) {
     const refused = validateEntry([field], { starts: bad });
     assert.ok(!refused.ok, String(bad));
-    assert.equal(
-      refused.fields[0]!.message,
-      `Starts has to be a real day and time, written like 2026-12-24 19:00, not ${JSON.stringify(bad)}. ` +
-        'A script writes 2026-12-24T19:00, without seconds or a time zone.',
-    );
+    assert.equal(refused.fields[0]!.message, `Starts has to be a real day and time, written like 2026-12-24 19:00, not ${JSON.stringify(bad)}.${more}`);
   }
 });
 
@@ -76,6 +75,20 @@ test('the form takes and shows it with a space, and the wrong one stays in the b
   const saves = await send('GET', `${ENTRIES}/${id}/saves`);
   assert.equal(saves.status, 200);
   assert.doesNotMatch(saves.page, /Starts/);
+});
+
+test('Save pressed twice on 9:30 is one change, and one person', async (t) => {
+  const { add, send, stored } = await calendar(t);
+  const { id } = add('event', { title: 'Choir', starts: '2026-12-24T19:00' });
+  const { page } = await send('GET', `${ENTRIES}/${id}`);
+  const marks = Object.fromEntries([...page.matchAll(/name="(m_\w+)" value="([^"]*)"/g)].map(([, name, mark]) => [name!, mark!]));
+  assert.deepEqual(Object.keys(marks), ['m_title', 'm_starts']);
+  const form = { version: '1', f_title: 'Choir', f_starts: '2026-12-24 9:30', ...marks };
+  for (const press of [1, 2]) {
+    const saved = await send('POST', `${ENTRIES}/${id}`, form);
+    assert.equal(saved.status, 303, `press ${press}`);
+    assert.equal(stored(id), '2026-12-24T09:30');
+  }
 });
 
 test('removed while the form was open, an untouched time is not something typed that would be lost', async (t) => {

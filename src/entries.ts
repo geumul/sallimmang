@@ -3,6 +3,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { entryName, listNames } from './entry-name.ts';
+import { markOf } from './marks.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { isPicture, validateEntry, type FieldError, type Lookup, type Validation } from './validate.ts';
 
@@ -66,7 +67,9 @@ export function pictureGone(label: string): string {
   return `The picture you picked for "${label}" was only held for a day. Pick it again.`;
 }
 
-export type Saved = { ok: true; type: TypeRecord; entry: Entry } | Refusal;
+// `unchanged`: a plain Save that had nothing of its own left to save. Nothing is written, and `entry` is what's there.
+// Not set when what the person changed is already in (a second press): that one is saved, and is said so.
+export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: boolean } | Refusal;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
 // the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
@@ -97,6 +100,67 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
     const checked = withPictures(store, type, validateEntry(type.fields, sent, current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const written = store.updateEntry(typeKey, id, version, checked.data, by);
+    if (!written.ok) {
+      return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };
+    }
+    return { ok: true, type, entry: written.entry };
+  });
+}
+
+// One box the admin's form sent: what it says (`text`), what it was opened on (`opened`, its mark, absent if the
+// form sent none), and the value the validator reads.
+export type SentBox = { key: string; text: string; value: unknown; opened?: string };
+
+// A plain Save from a form that was opened on an older version (#127). Each box is compared by mark with what it was
+// opened on and with what's saved now, in the same transaction as the write:
+//   - saved now is what the form showed, and the box changed: mine, saved;
+//   - saved now changed since, and the box is still what the form showed: theirs, kept;
+//   - both changed it, to the same thing: nothing to do;
+//   - both changed it, to different things: a clash. Nothing is saved, and it's refused as stale.
+// A box with no mark is refused as stale: nothing is guessed about it.
+export function mergeEntry(
+  store: Store,
+  typeKey: string,
+  id: string,
+  boxes: readonly SentBox[],
+  // What the form would show for an entry, so each mark is of what a person saw.
+  shownOf: (entry: Entry) => Map<string, string>,
+  by?: Writer,
+): Saved {
+  return store.transaction((): Saved => {
+    const type = store.getType(typeKey);
+    if (!type) return { ok: false, reason: 'no-type' };
+    const current = store.getEntry(typeKey, id);
+    if (!current) return { ok: false, reason: 'no-entry' };
+    // A form with no boxes at all wasn't made by the admin's form: nothing is guessed, so it's refused.
+    if (boxes.length === 0) return { ok: false, reason: 'stale', currentVersion: current.version };
+    const shown = shownOf(current);
+    const pairs: [string, unknown][] = [];
+    // Something of ours is in already (a second press): it's saved, so it's said so. Only a save with nothing of ours is quiet.
+    let ours = false;
+    for (const box of boxes) {
+      if (box.opened === undefined) return { ok: false, reason: 'stale', currentVersion: current.version };
+      const there = markOf(shown.get(box.key) ?? '');
+      const mine = markOf(box.text);
+      if (box.opened === there) {
+        if (mine !== box.opened) {
+          pairs.push([box.key, box.value]);
+          ours = true;
+        }
+        continue;
+      }
+      if (mine === box.opened) continue;
+      if (mine === there) {
+        ours = true;
+        continue;
+      }
+      return { ok: false, reason: 'stale', currentVersion: current.version };
+    }
+    // Only what's theirs was left: nothing of ours to save, so nothing is written (no new version, no name on it).
+    if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: !ours };
+    const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)));
+    if (!checked.ok) return { ...checked, reason: 'invalid' };
+    const written = store.updateEntry(typeKey, id, current.version, checked.data, by);
     if (!written.ok) {
       return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };
     }
