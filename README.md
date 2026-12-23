@@ -399,7 +399,8 @@ tar -xf sallimmang.tar.gz -C /opt/sallimmang --strip-components=1
 sudo systemctl start sallimmang
 ```
 
-The copy it made is called `sallimmang-copy-…` and is never thrown away for you.
+The copy it made is called `sallimmang-copy-…` and is never thrown away for you. If CHANGES.md says your file gets a
+new layout, that copy is your way back.
 
 ### Another proxy
 
