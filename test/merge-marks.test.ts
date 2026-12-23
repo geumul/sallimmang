@@ -169,10 +169,37 @@ test('I changed nothing, they changed the price, I press Save: nothing is writte
   const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
 
   assert.equal(res.statusCode, 303);
-  assert.equal(res.headers.location, `${URL}${id}`, 'no saved=1');
+  assert.equal(res.headers.location, `${URL}${id}?moved=cook_time&by=someone`, 'not called saved, and the price is said');
   const kept = store.getEntry('recipe', id)!;
   assert.equal(kept.version, 2, 'no new version');
   assert.equal(kept.data['cook_time'], 9);
+});
+
+test('the page after a save says what they changed and was kept, next to Saved. for what was mine', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 }, 'admin');
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza Dhal', cook_time: '5' }));
+  assert.equal(res.statusCode, 303);
+  assert.match(res.headers.location as string, /\?saved=1&moved=cook_time&by=the\+admin$/);
+
+  const page = await send('GET', res.headers.location as string);
+  assert.equal(page.statusCode, 200);
+  assert.match(page.body, /Cook time is 9 now, changed by the admin while you had this open\./);
+  assert.match(page.body, /Saved\./, 'my title was saved, so it is said');
+});
+
+test('a later save of someone else, after mine, is not blamed on them: the page says someone', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 }, 'admin');
+  store.updateEntry('recipe', id, 2, { title: 'Monza', cook_time: 11 }, 'admin');
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
+  assert.equal(res.headers.location, `${URL}${id}?moved=cook_time&by=someone`);
 });
 
 test('an old version with no boxes at all is refused as stale, not saved', async (t) => {
@@ -221,5 +248,6 @@ test('a second press of my Save, with my change already in, is saved and says so
 
   store.updateEntry('recipe', id, 2, { title: 'Monza Dhal', cook_time: 9 });
   const nothing = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
-  assert.equal(nothing.headers.location, `${URL}${id}`, 'I changed nothing: no saved=1');
+  assert.equal(nothing.statusCode, 303);
+  assert.doesNotMatch(nothing.headers.location as string, /saved=1/, 'I changed nothing: no saved=1');
 });

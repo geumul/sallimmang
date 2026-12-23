@@ -14,7 +14,7 @@ import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
-import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord } from './store.ts';
+import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList } from './admin-saves.ts';
@@ -60,6 +60,8 @@ export type EntryForm = {
   newId?: string;
   failure?: EntryFailure;
   saved?: boolean;
+  // What the other person changed and was kept, said after a save (movedLines).
+  moved?: Html;
   // The entry just added, named above the blank form for the next one.
   added?: { id: string; name: string };
   // How many entries the type has, said next to that name: somebody typing in a stack of them counts.
@@ -159,6 +161,28 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
     return text === undefined ? [] : [[label, field.kind === 'reference' ? text : cut(text.trim(), 80)]];
   });
   return [...fields, ['Saved', personTime(entry.updatedAt)]];
+}
+
+// Who a line says changed a field: `the admin`, a person's name, `the token website`, or `someone` when it isn't known.
+export function writtenBy(by: Writer | null): string {
+  if (by === null) return 'someone';
+  if (by === 'admin') return 'the admin';
+  return 'person' in by ? by.name : `the token ${by.token}`;
+}
+
+// What the other person changed, and was kept, said on the entry's page after a save (#127 clauses 9, 13 and 14). One
+// line each. Long text is a short line, with the new text closed under it. A field that's gone since is not named.
+export function movedLines(store: Store, type: TypeRecord, entry: Entry, keys: readonly string[], by: string | undefined): Html {
+  const fields = visibleFieldsOf(type).filter((field) => keys.includes(field.key));
+  const who = by ?? 'someone';
+  return html`${fields.map((field) => {
+    const text = field.kind === 'picture' ? undefined : filledAs(store, field, entry.data)?.trim();
+    if (field.kind === 'picture') return html`<p>${field.label} was changed by ${who} while you had this open.</p>`;
+    if (text === undefined) return html`<p>${field.label} is empty now, changed by ${who} while you had this open.</p>`;
+    if (text.length <= 80) return html`<p>${field.label} is ${text} now, changed by ${who} while you had this open.</p>`;
+    return html`<p>${field.label} was changed by ${who} while you had this open.</p>
+<details><summary>Show the new ${field.label}</summary><p>${text}</p></details>`;
+  })}`;
 }
 
 // What a person reads for one filled field: a choice by its label, a reference by name. Nothing for an empty one. A
@@ -556,6 +580,7 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
+${form.moved ?? ''}
 ${form.back ? status(BACK[form.back]) : ''}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}

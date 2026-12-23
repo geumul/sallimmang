@@ -69,7 +69,10 @@ export function pictureGone(label: string): string {
 
 // `unchanged`: a plain Save that had nothing of its own left to save. Nothing is written, and `entry` is what's there.
 // Not set when what the person changed is already in (a second press): that one is saved, and is said so.
-export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: boolean } | Refusal;
+// `moved`: the fields the other person changed, and were kept (#127 clause 9). `by` is who, when exactly one save came
+// between the form and now, and null (someone) otherwise.
+export type Moved = { keys: string[]; by: Writer | null };
+export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: boolean; moved?: Moved } | Refusal;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
 // the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
@@ -122,6 +125,8 @@ export function mergeEntry(
   store: Store,
   typeKey: string,
   id: string,
+  // The version the form was opened at.
+  version: number,
   boxes: readonly SentBox[],
   // What the form would show for an entry, so each mark is of what a person saw.
   shownOf: (entry: Entry) => Map<string, string>,
@@ -136,6 +141,7 @@ export function mergeEntry(
     if (boxes.length === 0) return { ok: false, reason: 'stale', currentVersion: current.version };
     const shown = shownOf(current);
     const pairs: [string, unknown][] = [];
+    const keys: string[] = [];
     // Something of ours is in already (a second press): it's saved, so it's said so. Only a save with nothing of ours is quiet.
     let ours = false;
     for (const box of boxes) {
@@ -149,7 +155,10 @@ export function mergeEntry(
         }
         continue;
       }
-      if (mine === box.opened) continue;
+      if (mine === box.opened) {
+        keys.push(box.key);
+        continue;
+      }
       if (mine === there) {
         ours = true;
         continue;
@@ -157,14 +166,16 @@ export function mergeEntry(
       return { ok: false, reason: 'stale', currentVersion: current.version };
     }
     // Only what's theirs was left: nothing of ours to save, so nothing is written (no new version, no name on it).
-    if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: !ours };
+    // Who changed what they changed is only known when that was the one save since the form was opened.
+    const moved: Moved | undefined = keys.length === 0 ? undefined : { keys, by: current.version === version + 1 ? store.savedBy(typeKey, id) : null };
+    if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: !ours, moved };
     const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const written = store.updateEntry(typeKey, id, current.version, checked.data, by);
     if (!written.ok) {
       return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };
     }
-    return { ok: true, type, entry: written.entry };
+    return { ok: true, type, entry: written.entry, moved };
   });
 }
 

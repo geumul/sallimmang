@@ -61,6 +61,8 @@ import {
   type EntryForm,
   type Lost,
   type Picker,
+  movedLines,
+  writtenBy,
 } from './admin-entries.ts';
 import {
   deletedEntryPage,
@@ -795,7 +797,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // An entry that isn't there, with the way back to it if it was deleted lately.
   const gone = (typeKey: string, id: string) => entryGonePage(typeKey, store.getDeleted(typeKey, id) ? id : undefined);
 
-  app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string; back?: string } }>(
+  app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string; back?: string; moved?: string; by?: string } }>(
     '/types/:key/entries/:id',
     EDITOR,
     async (request, reply) => {
@@ -806,7 +808,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const back = request.query.back;
       const said = back !== undefined && Object.hasOwn(BACK, back) ? (back as keyof typeof BACK) : undefined;
       const notes = { saved: request.query.saved === '1', back: said };
-      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, marks: marksOf(type, entry), ...notes });
+      const moved = movedLines(store, type, entry, request.query.moved?.split(',') ?? [], request.query.by);
+      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, marks: marksOf(type, entry), ...notes, moved });
     },
   );
 
@@ -846,8 +849,17 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const result =
       version === stored.version || Number.isNaN(version)
         ? updateEntry(store, type.key, request.params.id, version, data, writerOf(request))
-        : mergeEntry(store, type.key, request.params.id, sentBoxes(type, sent), (entry) => valuesOf(type, entry), writerOf(request));
-    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}${result.unchanged ? '' : '?saved=1'}`, 303);
+        : mergeEntry(store, type.key, request.params.id, version, sentBoxes(type, sent), (entry) => valuesOf(type, entry), writerOf(request));
+    if (result.ok) {
+      const after = new URLSearchParams();
+      if (!result.unchanged) after.set('saved', '1');
+      if (result.moved) {
+        after.set('moved', result.moved.keys.join(','));
+        after.set('by', writtenBy(result.moved.by));
+      }
+      const query = after.size > 0 ? `?${after}` : '';
+      return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}${query}`, 303);
+    }
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
     // The entry as it is now, so a stale form can show what someone else saved.
