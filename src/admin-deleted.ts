@@ -71,7 +71,7 @@ export function deletedEntryPage(type: TypeRecord, { deleted, name, contents }: 
   const at = `${list}/${deleted.entry.id}`;
   return layout(
     `Deleted: ${name}`,
-    html`<h1>Deleted entry</h1>
+    ({ owner }) => html`<h1>Deleted entry</h1>
 ${stale ? movedOn : ''}
 <p>"${name}" was deleted ${when(deleted)}. It will be gone for good after ${lastDay(deleted)}.</p>
 <dl class="sheet">${contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
@@ -79,7 +79,7 @@ ${stale ? movedOn : ''}
 <input type="hidden" name="version" value="${deleted.entry.version}">
 <p><button class="main">Bring back</button></p>
 </form>
-<p class="actions"><a href="${list}">Back to deleted entries</a> <a href="${at}/remove">Delete for good</a></p>`,
+<p class="actions"><a href="${list}">Back to deleted entries</a>${owner ? html` <a href="${at}/remove">Delete for good</a>` : ''}</p>`,
     true,
   );
 }
@@ -88,7 +88,7 @@ export function removeEntryPage(type: TypeRecord, { deleted, name, contents }: D
   const at = `${deletedList(type.key)}/${deleted.entry.id}`;
   return layout(
     'Delete this entry for good?',
-    (copies) => html`<h1>Delete this entry for good?</h1>
+    ({ copies }) => html`<h1>Delete this entry for good?</h1>
 ${stale ? movedOn : ''}
 <p>"${name}" and everything saved in it will be gone. This can't be undone.</p>
 ${inCopiesToo(copies)}

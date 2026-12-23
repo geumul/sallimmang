@@ -12,7 +12,7 @@ import sharp from 'sharp';
 import { buildApp } from '../src/app.ts';
 import { createEntry } from '../src/entries.ts';
 import { addPerson, foldName, makeLink, setPassword } from '../src/people.ts';
-import { openStore, type Person } from '../src/store.ts';
+import { openStore, type Person, type PersonKind } from '../src/store.ts';
 import { createType } from '../src/types.ts';
 import { Turns, WrongGuesses } from '../src/turns.ts';
 import { start, withStore } from './server.ts';
@@ -49,14 +49,14 @@ async function setUp(t: TestContext, { wrongGuessDelayMs = 0 } = {}) {
     };
   }
 
-  function add(name: string): Person {
-    const added = addPerson(store, { name, kind: 'editor' });
+  function add(name: string, kind: PersonKind = 'editor'): Person {
+    const added = addPerson(store, { name, kind });
     assert.ok(added.ok);
     return added.person;
   }
   const linkOf = (person: Person) => `/admin/link/${makeLink(store, person.id, null)}`;
-  async function withPassword(name: string): Promise<Person> {
-    const person = add(name);
+  async function withPassword(name: string, kind?: PersonKind): Promise<Person> {
+    const person = add(name, kind);
     assert.ok((await setPassword(store, makeLink(store, person.id, null)!, GOOD)).ok);
     return person;
   }
@@ -160,7 +160,7 @@ test('a link opened while logged in as somebody else says so, and ends that logi
 test('what somebody does is theirs, and what the server password does is the admin', async (t) => {
   const { store, browser, withPassword } = await setUp(t);
   assert.ok(createType(store, { label: 'Tool', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
-  const ana = await withPassword('Ana');
+  const ana = await withPassword('Ana', 'owner');
   const by = { person: ana.id, name: 'Ana' };
   const hers = browser();
   await hers.logIn('ana', GOOD);

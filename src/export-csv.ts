@@ -105,7 +105,7 @@ export function entriesAsCsv(store: Store, type: TypeRecord, site: string): Expo
     const problem =
       why.unnamed === 'no-text'
         ? `"${type.label}" can't be written to a file yet: "${field.label}" points at ${target.label} entries, and ${target.label} has no text field to name them by. ` +
-          `Add one to ${target.label} and fill it in, then download again.`
+          `${type.label} can be downloaded once ${target.label} has one, filled in.`
         : `"${type.label}" can't be written to a file yet: "${field.label}" points at a ${target.label} entry with nothing in "${by!.label}", so there's no name to write. ` +
           'Fill it in, then download again.';
     return { ok: false, problem, from: type, target, ...(why.unnamed === 'blank' && { blank: why.id }) };

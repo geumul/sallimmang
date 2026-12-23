@@ -112,7 +112,7 @@ function columnsOf(
       for (const one of matches) unsure.add(one);
       problems.push(
         `Two fields of "${type.label}" are called ${quote(name)}, so there's no telling which the column is for. ` +
-          'Change one of the labels on the type, then paste again.',
+          'One of the labels on the type has to change before you can paste.',
       );
     } else if (field.kind === 'picture') {
       // An empty one, from a sheet that has every field, is no trouble.
@@ -202,7 +202,7 @@ function reference(store: Store, field: FieldDef): Reader {
     const why =
       `"${target.label}" has no text field, so nothing in it can be found by name. ` +
       (field.required
-        ? `Add a text field to "${target.label}" and fill it in, then paste again.`
+        ? `These rows can be pasted once "${target.label}" has one, filled in.`
         : 'Leave these cells empty and pick them afterwards.');
     return () => ({ why });
   }

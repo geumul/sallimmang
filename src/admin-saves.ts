@@ -29,7 +29,7 @@ export function savesListPage(type: TypeRecord, entry: Entry, name: string, now:
   const list = savesList(type.key, entry.id);
   return layout(
     `Earlier saves: ${name}`,
-    html`<h1>Earlier saves</h1>
+    ({ owner }) => html`<h1>Earlier saves</h1>
 <p><a href="${entryPath(type.key, entry.id)}">${name}</a></p>
 <p>Now: ${saved(now)}.</p>
 ${
@@ -41,7 +41,7 @@ ${
           row.changes.length === 0 ? 'Same as now.' : row.changes.map(([label, text], i) => html`${i > 0 ? ' · ' : ''}${label}: ${text}`)
         }${row.more > 0 ? ` · and ${row.more} more` : ''}</p></li>`,
       )}</ul>
-<p><a href="${list}/remove?version=${entry.version}">Delete earlier saves</a></p>`
+${owner ? html`<p><a href="${list}/remove?version=${entry.version}">Delete earlier saves</a></p>` : ''}`
 }`,
     true,
   );
@@ -92,7 +92,7 @@ export function removeSavesPage(type: TypeRecord, entry: Entry, name: string, co
   const all = count === 1 ? 'The earlier save' : `All ${count} earlier saves`;
   return layout(
     'Delete earlier saves?',
-    (copies) => html`<h1>Delete earlier saves?</h1>
+    ({ copies }) => html`<h1>Delete earlier saves?</h1>
 ${
   stale
     ? html`<div role="alert" tabindex="-1" autofocus>
