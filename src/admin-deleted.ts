@@ -48,7 +48,7 @@ ${
       ? ''
       : html`<p>Nothing older than this. <a href="${list}">Back to the last deleted</a></p>`
     : html`<ul class="rows" role="list">${deleted.map(
-        (one, i) => html`<li><a href="${list}/${one.entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">deleted ${when(one)}</span></a>${
+        (one, i) => html`<li><a href="${list}/${one.entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">deleted ${when(one)}${one.neverOut ? ', never published' : ''}</span></a>${
           details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
         }</li>`,
       )}</ul>`
@@ -66,18 +66,32 @@ const movedOn = html`<div role="alert" tabindex="-1" autofocus>
 <p>This entry was brought back and deleted again after you opened this page, so nothing was done. Here it is as it was last deleted.</p>
 </div>`;
 
-export function deletedEntryPage(type: TypeRecord, { deleted, name, contents }: DeletedShown, stale = false): Html {
+// `unsaid`: Bring back was pressed on a page from before publishing was turned off, for one that was never published.
+export function deletedEntryPage(type: TypeRecord, { deleted, name, contents }: DeletedShown, stale = false, unsaid = false): Html {
   const list = deletedList(type.key);
   const at = `${list}/${deleted.entry.id}`;
   return layout(
     `Deleted: ${name}`,
     ({ owner }) => html`<h1>Deleted entry</h1>
 ${stale ? movedOn : ''}
+${
+  unsaid
+    ? html`<div role="alert" tabindex="-1" autofocus><p>Not brought back. This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps. Press Bring back again if that's what you want.</p></div>`
+    : ''
+}
 <p>"${name}" was deleted ${when(deleted)}. It will be gone for good after ${lastDay(deleted)}.</p>
 <dl class="sheet">${contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
+${
+  !deleted.neverOut
+    ? ''
+    : type.publishing
+      ? html`<p>It was never published. Brought back, it still isn't.</p>`
+      : html`<p id="at-once">This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps.</p>`
+}
 <form method="post" action="${at}">
 <input type="hidden" name="version" value="${deleted.entry.version}">
-<p><button class="main">Bring back</button></p>
+${deleted.neverOut && !type.publishing ? html`<input type="hidden" name="live" value="1">` : ''}
+<p><button class="main"${deleted.neverOut && !type.publishing ? html` aria-describedby="at-once"` : ''}>Bring back</button></p>
 </form>
 <p class="actions"><a href="${list}">Back to deleted entries</a>${owner ? html` <a href="${at}/remove">Delete for good</a>` : ''}</p>`,
     true,

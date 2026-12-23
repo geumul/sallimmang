@@ -15,10 +15,17 @@ export type Found = { entries: Entry[]; more: boolean };
 // reads a few hundred at a time and lets other requests in between. People go on saving meanwhile, so at the end it looks at
 // what moved: what's offered is right for when it's handed over. No words is the newest entries. Undefined when `gone` says
 // nobody is waiting for it any more.
-export async function findByName(store: Store, type: TypeRecord, typed: string, gone?: () => boolean): Promise<Found | undefined> {
+export async function findByName(
+  store: Store,
+  type: TypeRecord,
+  typed: string,
+  gone?: () => boolean,
+  // Also new ones that aren't published: for a form where one can be picked (#201).
+  unpublished = false,
+): Promise<Found | undefined> {
   const wanted = wordsOf(typed).map(folded);
   if (wanted.length === 0) {
-    const page = store.listEntries(type.key, { limit: FOUND_SHOWN });
+    const page = unpublished ? store.listWithNew(type.key, { limit: FOUND_SHOWN }) : store.listEntries(type.key, { limit: FOUND_SHOWN });
     return { entries: page.entries, more: page.next !== null };
   }
   const whole = folded(typed.trim());
@@ -66,11 +73,12 @@ export async function findByName(store: Store, type: TypeRecord, typed: string, 
     moved.push(entry);
   }
   const since = matching(moved);
+  const news = unpublished ? matching(store.newEntries(type.key).map((one) => one.entry)) : [];
   const still = (entry: Entry): boolean => store.getEntry(type.key, entry.id)?.version === entry.version;
   const all = [
-    ...since.filter((match) => match.exact).map((match) => match.entry),
+    ...[...news, ...since].filter((match) => match.exact).map((match) => match.entry),
     ...exact.filter(still),
-    ...since.filter((match) => !match.exact).map((match) => match.entry),
+    ...[...news, ...since].filter((match) => !match.exact).map((match) => match.entry),
     ...others.filter(still),
   ];
   return { entries: all.slice(0, FOUND_SHOWN), more: dropped || all.length > FOUND_SHOWN };
