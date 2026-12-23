@@ -312,8 +312,8 @@ test('a token gets the types ticked, and says which', async (t) => {
 
   issueToken(store, { name: 'old', access: 'read', types: 'every' });
   const listed = await send('GET', '/admin/tokens');
-  assert.match(listed.body, /<br>Types: Menu<\/p>/);
-  assert.match(listed.body, /<br>Types: every type, also ones added later<\/p>/);
+  assert.match(listed.body, /<p>Types: Menu<\/p>/);
+  assert.match(listed.body, /<p>Types: every type, also ones added later<\/p>/);
 });
 
 test('a refused token form comes back as it was sent', async (t) => {
