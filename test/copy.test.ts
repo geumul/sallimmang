@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -248,7 +248,7 @@ test('a copy keeps the layout the file has, also one this version would change',
   }
 });
 
-test('without a name the copy lands where you are, and says so', () => {
+test('without a name the copy lands where you are, in a folder if you name one, and it says so', () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sallimmang-named-')));
   const file = join(dir, 'data.sqlite');
   openStore(file).close();
@@ -257,6 +257,14 @@ test('without a name the copy lands where you are, and says so', () => {
   const [copy] = readdirSync(dir).filter((name) => name !== 'data.sqlite');
   assert.match(copy!, /^sallimmang-copy-\d{4}-\d\d-\d\d-\d{6}\.sqlite$/);
   assert.ok(run.stdout.includes(join(dir, copy!)), run.stdout);
+
+  const stick = join(dir, 'usb stick');
+  mkdirSync(stick);
+  const there = runCopy(file, stick);
+  assert.equal(there.status, 0, there.stderr);
+  const [other] = readdirSync(stick);
+  assert.match(other!, /^sallimmang-copy-.*\.sqlite$/);
+  assert.ok(there.stdout.includes(join(stick, other!)), there.stdout);
 });
 
 test('stopping while something else reads the file still stops, and loses nothing', () => {

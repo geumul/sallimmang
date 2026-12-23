@@ -253,14 +253,14 @@ npm run copy
 ```
 
 The last line says where the copy is. Start another sallimmang on it and everything's there. To put it somewhere else, on another
-disk say, name the file: `npm run copy /media/usb/monday.sqlite`. If you start sallimmang with `SALLIMMANG_DB`, set that
-here too.
+disk say, name that folder: `npm run copy /media/usb`. If you start sallimmang with `SALLIMMANG_DB`, set that here too. If PowerShell
+says running scripts is disabled, it's `npm.cmd` again.
 
 sallimmang can keep running while you do this. With a big file and saves coming in all the time it may not get through, and then
 it tells you to stop sallimmang first.
 
 **Don't copy `sallimmang.sqlite` by hand while sallimmang runs,** or when there's a `sallimmang.sqlite-journal` next to it. That
-copy can be broken, and you'd find out the day you need it.
+copy can be broken, and you'd find out the day you need it. `npm run copy` is fine with either.
 
 Giving the copy to somebody else? **Deleted entries are in it for 30 days.** To leave one out, open it under Deleted
 entries and choose **Delete for good** before you copy.
