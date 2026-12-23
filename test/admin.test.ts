@@ -692,7 +692,7 @@ test('two fields that can no longer be required are both linked and marked', asy
 // A message that's on the page when it loads is mostly not announced; one the keyboard starts on is read (#36).
 const FOCUSED = / tabindex="-1" autofocus>/;
 
-test('the keyboard starts on the message after a save and after a refused type', async (t) => {
+test('the keyboard starts on the message after a save and after a refusal', async (t) => {
   const { send, logIn } = await setUp(t);
   await logIn();
   const saved = await send('GET', '/admin/types/recipe?saved=1');
@@ -704,6 +704,9 @@ test('the keyboard starts on the message after a save and after a refused type',
   const refused = await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: 'Title', new_kind_0: 'text' } });
   assert.equal(refused.statusCode, 422);
   assert.match(refused.body, /<div role="alert" tabindex="-1" autofocus>/);
+  const entry = await send('POST', '/admin/types/recipe/entries', { form: { f_title: '' } });
+  assert.equal(entry.statusCode, 422);
+  assert.match(entry.body, /<div role="alert" tabindex="-1" autofocus>/);
   // Nothing happened yet: nothing to start on.
   assert.doesNotMatch((await send('GET', '/admin/types/recipe')).body, FOCUSED);
 });
