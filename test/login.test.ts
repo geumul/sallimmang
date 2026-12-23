@@ -415,3 +415,16 @@ function sendRaw(base: string, path: string): Promise<number> {
     request({ hostname, port, path }, (res) => res.resume().on('end', () => resolve(res.statusCode!))).on('error', reject).end();
   });
 }
+}
+
+test('a used link stops logging in after a minute', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { browser, add, linkOf } = await setUp(t);
+  const link = linkOf(add('Ana'));
+  const set = () => browser().post(link, { password: GOOD, same: GOOD });
+  assert.equal((await set()).status, 303);
+  t.mock.timers.tick(59_000);
+  assert.equal((await set()).status, 303);
+  t.mock.timers.tick(1000);
+  assert.equal((await set()).status, 404);
+});
