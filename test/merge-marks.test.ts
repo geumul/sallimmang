@@ -204,3 +204,22 @@ test('a box that was not on the form, filled from what is saved, comes back with
   assert.equal(again.statusCode, 303);
   assert.equal(store.getEntry('recipe', id)!.data['title'], 'Monza Dhal');
 });
+
+test('a second press of my Save, with my change already in, is saved and says so; a press with nothing of mine is quiet', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  const first = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza Dhal', cook_time: '5' }));
+  assert.equal(first.statusCode, 303);
+  assert.equal(first.headers.location, `${URL}${id}?saved=1`);
+
+  const again = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza Dhal', cook_time: '5' }));
+  assert.equal(again.statusCode, 303);
+  assert.equal(again.headers.location, `${URL}${id}?saved=1`, 'my change is in, so it is said');
+  assert.equal(store.getEntry('recipe', id)!.version, 2, 'no new version on the second press');
+
+  store.updateEntry('recipe', id, 2, { title: 'Monza Dhal', cook_time: 9 });
+  const nothing = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
+  assert.equal(nothing.headers.location, `${URL}${id}`, 'I changed nothing: no saved=1');
+});

@@ -68,7 +68,8 @@ export function pictureGone(label: string): string {
 }
 
 // `unchanged`: a plain Save that had nothing of its own left to save. Nothing is written, and `entry` is what's there.
-export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: true } | Refusal;
+// Not set when what the person changed is already in (a second press): that one is saved, and is said so.
+export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: boolean } | Refusal;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
 // the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
@@ -135,19 +136,28 @@ export function mergeEntry(
     if (boxes.length === 0) return { ok: false, reason: 'stale', currentVersion: current.version };
     const shown = shownOf(current);
     const pairs: [string, unknown][] = [];
+    // Something of ours is in already (a second press): it's saved, so it's said so. Only a save with nothing of ours is quiet.
+    let ours = false;
     for (const box of boxes) {
       if (box.opened === undefined) return { ok: false, reason: 'stale', currentVersion: current.version };
       const there = markOf(shown.get(box.key) ?? '');
       const mine = markOf(box.text);
       if (box.opened === there) {
-        if (mine !== box.opened) pairs.push([box.key, box.value]);
+        if (mine !== box.opened) {
+          pairs.push([box.key, box.value]);
+          ours = true;
+        }
         continue;
       }
-      if (mine === box.opened || mine === there) continue;
+      if (mine === box.opened) continue;
+      if (mine === there) {
+        if (mine !== box.opened) ours = true;
+        continue;
+      }
       return { ok: false, reason: 'stale', currentVersion: current.version };
     }
     // Only what's theirs was left: nothing of ours to save, so nothing is written (no new version, no name on it).
-    if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: true };
+    if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: !ours };
     const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const written = store.updateEntry(typeKey, id, current.version, checked.data, by);

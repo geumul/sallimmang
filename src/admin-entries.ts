@@ -248,7 +248,8 @@ export function sentBoxes(type: TypeRecord, sent: URLSearchParams): SentBox[] {
     const name = `f_${field.key}`;
     if (!sent.has(name)) return [];
     const box = field.kind === 'picture' ? sentBox(sent, field.key) : undefined;
-    const text = box ? boxText(box) : (sent.get(name) ?? '');
+    // A picture ticked to be removed says what's stored for a removed one, so the same removal by both is the same change.
+    const text = box ? boxText(box.remove ? { id: '', description: '' } : box) : (sent.get(name) ?? '');
     const value = box ? boxValue(box) : valueOf(field.kind, text);
     return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined }];
   });
