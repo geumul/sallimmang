@@ -108,7 +108,7 @@ test('the server stopped and its one file copied: a clean server on the copy has
   await clean.stop();
 });
 
-test("what's saved over or deleted for good isn't in the file anymore, so it doesn't go along with a copy", () => {
+test("what's saved over or deleted, and then removed for good, isn't in the file anymore, so it doesn't go along with a copy", () => {
   const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-deleted-')), 'data.sqlite');
   // Short ones share a page of the file, long ones get pages of their own. SQLite leaves things behind in both.
   const long = 'x'.repeat(20_000);
@@ -119,6 +119,7 @@ test("what's saved over or deleted for good isn't in the file anymore, so it doe
         store.createEntry('recipe', { name: `kept-${i} ${filler}` });
         const changed = store.createEntry('recipe', { name: `${filler} old-words-${i}` });
         store.updateEntry('recipe', changed.id, 1, { name: 'new' });
+        store.removeSaves('recipe', changed.id);
         const deleted = store.createEntry('recipe', { name: `${filler} deleted-words-${i}` });
         store.deleteEntry('recipe', deleted.id, 1);
         store.removeDeleted('recipe', deleted.id);
@@ -155,6 +156,7 @@ test("what's deleted for good isn't left behind where SQLite moved it from, eith
       dead.push(entry.mark);
       if (what < 7) {
         store.updateEntry('recipe', entry.id, entry.version++, { name: value(mark) });
+        store.removeSaves('recipe', entry.id);
         entry.mark = mark;
       } else {
         store.deleteEntry('recipe', entry.id, entry.version);

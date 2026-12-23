@@ -36,9 +36,11 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 
     No type is ever deleted, and `token_type` leans on that. If that changes, tokens come first: a type made later under
     the old key must not fall to an old token.
-12. A deleted entry is kept in `past` for 30 days, and only the admin sees it. Nothing goes into `past` that no page can
-    show and drop. It holds nobody back: type changes and deletes don't look at it, so what comes back goes through the
-    validator, and its version goes on from the last one. Removing a field's values takes them out of `past` too.
+12. What entries were is kept in `past`, and only the admin sees it. A deleted entry is kept for 30 days, its earlier
+    saves with it. Of an entry that's there: the newest 20 versions that saves replaced, however old, and for 30 days the
+    first one replaced on each UTC day. A save that changes nothing keeps nothing. Nothing goes into `past` that no page
+    can show and drop. It holds nobody back: type changes and deletes don't look at it, so what comes back goes through
+    the validator, and its version goes on from the last one. Removing a field's values takes them out of `past` too.
 
 ## Rules for the code
 

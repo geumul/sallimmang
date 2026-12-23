@@ -16,6 +16,7 @@ import { personTime } from './person-time.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
+import { savesList } from './admin-saves.ts';
 import type { FieldError } from './validate.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
@@ -67,9 +68,13 @@ export type EntryForm = {
   bringing?: boolean;
   // By field key: why what a deleted entry had there can't stay.
   why?: ReadonlyMap<string, string>;
-  // Said once, on the way back from the deleted entries: it came back just now, it was back already, or it was back and
-  // so wasn't deleted for good.
-  restored?: 'now' | 'already' | 'kept';
+  // This form puts an earlier save back, one that no longer fits the type as it is. It's that save's version.
+  putting?: number;
+  // The entry has earlier saves to look at.
+  earlier?: boolean;
+  // Said once, on the way back: a deleted entry came back just now, it was back already, or it was back and so wasn't
+  // deleted for good; an earlier save was put back; the earlier saves were deleted.
+  back?: keyof typeof BACK;
 };
 
 export function pickersOf(store: Store, type: TypeRecord): Map<string, Picker> {
@@ -147,7 +152,7 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
 }
 
 // What a person reads for one filled field: a choice by its label, a reference by name. Nothing for an empty one.
-function filledAs(store: Store, field: FieldDef, data: Data): string | undefined {
+export function filledAs(store: Store, field: FieldDef, data: Data): string | undefined {
   const stored = textIn(data, field.key).trim();
   if (stored === '') return undefined;
   if (field.kind !== 'reference') return shownAs(field, textIn(data, field.key));
@@ -442,18 +447,30 @@ ${read.rows.map(
   );
 }
 
-const RESTORED = {
+export const BACK = {
   now: 'Brought back.',
   already: 'This entry was already back.',
   kept: "This entry had been brought back, so it wasn't deleted for good.",
+  put: 'Put back. What was there before is under Earlier saves.',
+  cleared: 'Earlier saves deleted.',
 };
 
 export function entryFormPage(form: EntryForm): Html {
-  const { type, entry, failure, bringing = false } = form;
+  const { type, entry, failure, bringing = false, putting } = form;
   const fields = visibleFieldsOf(type);
-  const heading = bringing ? `Bring back this ${type.label} entry` : entry ? `Change this ${type.label} entry` : `New ${type.label} entry`;
+  const heading = bringing
+    ? `Bring back this ${type.label} entry`
+    : putting !== undefined
+      ? `Put back an earlier ${type.label} save`
+      : entry
+        ? `Change this ${type.label} entry`
+        : `New ${type.label} entry`;
   const list = `/admin/types/${type.key}/entries`;
-  const action = entry ? `${list}/${bringing ? 'deleted/' : ''}${entry.id}` : list;
+  const action = !entry
+    ? list
+    : putting !== undefined
+      ? `${savesList(type.key, entry.id)}/${putting}`
+      : `${list}/${bringing ? 'deleted/' : ''}${entry.id}`;
   // A picked entry that isn't in the list any more was deleted. The validator's words for that are for a script.
   const gone = new Map(
     fields.flatMap((field): [string, string][] => {
@@ -480,7 +497,7 @@ export function entryFormPage(form: EntryForm): Html {
     heading,
     html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
-${form.restored ? status(RESTORED[form.restored]) : ''}
+${form.back ? status(BACK[form.back]) : ''}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(type, entry, refused, form.pickers) : ''}
@@ -491,7 +508,7 @@ ${
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
     : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), field === landing ? line : undefined, form.pickers.get(field.key)))
 }
-<p><button class="main">${bringing ? 'Save and bring back' : entry ? 'Save entry' : 'Add entry'}</button>${
+<p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : entry ? 'Save entry' : 'Add entry'}</button>${
       // After the main button, so that Enter in a box still saves.
       form.pickers.size === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
     }</p>
@@ -499,9 +516,11 @@ ${
 ${
   bringing
     ? html`<p><a href="${action}">Cancel, leave it deleted</a></p>`
-    : html`<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
-        entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''
-      }</p>`
+    : putting !== undefined
+      ? html`<p><a href="${list}/${entry!.id}">Cancel, keep it as it is</a></p>`
+      : html`<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
+          entry && form.earlier ? html` <a href="${savesList(type.key, entry.id)}">Earlier saves</a>` : ''
+        }${entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''}</p>`
 }`,
     true,
   );
