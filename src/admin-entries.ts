@@ -764,19 +764,20 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
     const matches = found.found.flatMap((match) => (match === picked?.id ? [] : (picker.options.find((option) => option.id === match) ?? [])));
     // Only on the box the keyboard was sent to by Find.
     const foundId = `${id}-found`;
-    const said = line === foundId && found.words !== undefined;
+    // Enter in the box gets there by way of Save, whose line says nothing about what was found, so the box says that too.
+    const said = (line === foundId || line === 'notyet') && found.words !== undefined;
     const none = found.words !== undefined && found.found.length === 0 ? `No ${picker.target.label} has "${found.words.trim()}" in its name.` : undefined;
     // Nothing was looked for in an empty box, so nothing was "found".
     const count = found.words?.trim() === '' ? `The ${found.found.length} newest.` : `${found.more ? 'More than ' : ''}${found.found.length} found.`;
     // All the radios sit together under the box, the checked one first. Tab goes into a group of radios once, at the
     // checked one, so a match above or below the box from it could only be reached with the mouse.
     const noAnswer = radio({ id: '', name: 'No answer yet' }, !picked);
-    const described = [line ?? '', error === undefined ? '' : errorId].filter((s) => s !== '');
+    const described = [line ?? '', said && line === 'notyet' ? foundId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
     return html`<fieldset class="picks"><legend>${field.label}${requiredNote}</legend>
 <p><label for="${id}">Find by words in its name</label><br><span class="find"><input id="${id}" name="q_${field.key}" type="text" value="${found.words ?? ''}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"${
       described.length === 0 ? '' : html` aria-describedby="${described.join(' ')}"`
     }${invalid}${start}> <button name="find" value="${field.key}">Find</button></span>${
-      said ? html`<span id="${foundId}">${none ?? count} Nothing is saved yet.</span>` : ''
+      said ? html`<span id="${foundId}">${none ?? count}${line === foundId ? ' Nothing is saved yet.' : ''}</span>` : ''
     }${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>
 ${found.words === undefined ? '' : html`<input type="hidden" name="was_${field.key}" value="${found.words}"><input type="hidden" name="had_${field.key}" value="${value.trim()}">`}
 ${none !== undefined && !said ? html`<p>${none}</p>` : ''}
