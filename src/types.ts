@@ -31,6 +31,8 @@ export type FieldChange = {
   choices?: ChoiceChange[];
   // Only for a choice field: choices removed on another sallimmang, whose keys are reserved here.
   removedChoices?: RemovedChoice[];
+  // Only a text field can be "No two the same". Absent keeps what the field has now.
+  unique?: boolean;
 };
 
 // A field that was removed on another sallimmang, listed in a type file. Its key is taken here too, or a new field could
@@ -43,6 +45,7 @@ export type RemovedField = {
   target?: string;
   // Each choice keeps whether it was taken off on its own, so a choice that was still on the list comes back on it.
   choices?: { key: string; label: string; hidden: boolean }[];
+  unique?: boolean;
 };
 
 export type TypeChange = {
@@ -414,6 +417,11 @@ function planFields(
 
     const planned = planChoices(before, change, { label, index, hasEntries });
     if (!planned.ok) return planned;
+    const unique = change.unique ?? before?.unique === true;
+    if (unique) {
+      const problem = uniqueProblem(label, change.kind, before?.unique === true);
+      if (problem) return refuse(problem, at('kind'));
+    }
     const field: FieldDef = {
       key,
       label,
@@ -422,6 +430,7 @@ function planFields(
       hidden: false,
       ...(change.kind === 'reference' ? { target: target! } : {}),
       ...(planned.choices === undefined ? {} : { choices: planned.choices }),
+      ...(unique ? { unique: true } : {}),
     };
     kept.push(field);
 
@@ -454,6 +463,10 @@ function planFields(
       if (choiceProblem) return refuse(choiceProblem);
     }
     const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: choice.hidden }));
+    if (field.unique) {
+      const problem = uniqueProblem(field.label, field.kind, false);
+      if (problem) return refuse(problem);
+    }
     kept.push({
       key: field.key,
       label: field.label,
@@ -462,6 +475,7 @@ function planFields(
       hidden: true,
       ...(field.kind === 'reference' ? { target: field.target! } : {}),
       ...(choices === undefined ? {} : { choices }),
+      ...(field.unique ? { unique: true } : {}),
     });
   }
   return { ok: true, fields: kept, stricter };
@@ -699,6 +713,14 @@ function entriesBlocking(
     }
   }
   return { ok: false, message: sentences.join(' '), entries: [...ids], pointers };
+}
+
+// "No two the same" is only for a text field. Turning it on needs the entries checked for doubles, which isn't built yet,
+// so for now it's refused unless it was already on.
+function uniqueProblem(label: string, kind: string, wasOn: boolean): string | undefined {
+  if (kind !== 'text') return `"${label}" isn't a text field, so it can't be "No two the same". Take that off, or make it a text field.`;
+  if (!wasOn) return `"${label}" can't be "No two the same" yet: the entries can't be checked for doubles yet.`;
+  return undefined;
 }
 
 function refuse(message: string, pointers: Pointer[] = []): Refusal {

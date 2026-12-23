@@ -415,7 +415,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: a misspelled name**
 
-> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, target, choices.
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, target, choices, unique.
 
 **Changed by hand: something missing**
 
@@ -460,6 +460,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **Publishing in a file that says version 7 (changed by hand)**
 
 > Nothing was loaded, because this file can't be read as types. Type "recipe" has publishing on, which a file saved as version 7 can't hold. If you wrote it by hand, change "sallimmang" at the top to 8 and load it again. Otherwise, save the file again from a sallimmang that has publishing.
+
+**"No two the same" in a file that says version 7 (changed by hand)**
+
+> Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is "No two the same", which a file saved as version 7 can't hold. If you wrote it by hand, change "sallimmang" at the top to 8 and load it again. Otherwise, save the file again from a sallimmang that has "No two the same", or turn it off.
 
 **Asks for something the entries here don't meet**
 
