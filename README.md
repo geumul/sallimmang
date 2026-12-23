@@ -430,6 +430,9 @@ sudo install -o sallimmang -g sallimmang -m 600 back.sqlite /var/lib/sallimmang/
 sudo systemctl start sallimmang
 ```
 
+Then look under **People** and **Tokens** before you do anything else:
+[what a copy brings back](#your-data-is-one-file).
+
 ### Update it on a server
 
 Read [CHANGES.md](CHANGES.md) first. This stops it, makes a copy, puts the newest release over the old one and starts
@@ -563,9 +566,16 @@ behind in there, and the copy leaves it out.
 **People's passwords are in it too,** scrambled so nobody can read them, but somebody with the file can keep guessing at a
 short one. So a copy is for people you'd trust with that.
 
-**After you put a copy back, look under People.** It has everybody as they were that day, so somebody you took out since is
-in again, with their old password. Copies sallimmang made have no links and no logins in them, and everybody logs in
-again. A file you copied yourself, with sallimmang stopped, still has both.
+**After you put a copy back, look under People and Tokens.** Both are as they were that day, so:
+
+- Somebody you took out since is in again, with their old password. Take them out again.
+- Somebody who chose a new password since has the old one back. If they changed it because somebody else knew it, take
+  them out and let them back in.
+- A token you deleted since works again. Delete it again.
+- A person or a token you added since is gone. Add them again, and give whatever used the token a new one.
+
+Copies sallimmang made have no links and no logins in them, and everybody logs in again. A file you copied yourself,
+with sallimmang stopped, still has both.
 
 **To update sallimmang** (on a server set up as above, do [this](#update-it-on-a-server) instead):
 
