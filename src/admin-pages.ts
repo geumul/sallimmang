@@ -706,7 +706,7 @@ export function tokensPage(
   return layout(
     'Tokens',
     html`<h1>Tokens</h1>
-<p>A token is a password for a program. With one it can see the entries of the types you tick, or also change them, without your admin password.</p>
+<p>A token is a password for a program. With one it can see the entries of the types you tick, or also change them, without your password.</p>
 ${options.created ? created(options.created, named(options.created.types)) : ''}
 ${options.deleted ? status("Token deleted. A program that used it can't get in with it any more.") : ''}
 ${notice(options.notice)}
