@@ -808,6 +808,11 @@ ${notice({ message: "Nothing was added. That's too much for one paste, so copy f
   );
 }
 
+// A download that can't be written: nothing is downloaded, and the reason is said in words.
+export function exportRefusedPage(problem: string): Html {
+  return layout('Not downloaded', html`<h1>Not downloaded</h1><p>${problem}</p>`, true);
+}
+
 export function notFoundPage(): Html {
   return layout('Not found', html`<h1>Not found</h1><p>There is no such page here. Check the address.</p>`, false);
 }

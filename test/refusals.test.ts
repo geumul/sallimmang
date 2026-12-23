@@ -503,6 +503,12 @@ async function collect(t: TestContext): Promise<string> {
     say('Two fields with one name', await admin('POST', '/admin/types/twins/entries/paste', { form: { id: PASTE_ID, text: 'Note\nhello' } }));
     assert.ok(createType(store, { label: 'Drawer', fields: [{ label: 'Spare', kind: 'reference', required: true, target: 'box' }] }).ok);
     say('A required name in a type with no text field', await admin('POST', '/admin/types/drawer/entries/paste', { form: { id: PASTE_ID, text: 'Spare\nBlue' } }));
+    // A download of a type whose reference would be written with no name to write.
+    assert.ok(createType(store, { label: 'Shelf', fields: [{ label: 'Holds', kind: 'reference', required: false, target: 'box' }] }).ok);
+    const crate = createEntry(store, 'box', { full: true });
+    assert.ok(crate.ok);
+    assert.ok(createEntry(store, 'shelf', { holds: crate.entry.id }).ok);
+    say('A download of a type with a reference to a type with no text field', await admin('GET', '/admin/types/shelf/export.csv'));
   }
 
   section('API');

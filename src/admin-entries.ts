@@ -317,7 +317,9 @@ ${
 }
 <p class="actions"><a href="${list}/new" class="button main">Add an entry</a> ${
       // With no field there is no column a sheet could have.
-      visibleFieldsOf(type).length === 0 ? '' : html`<a href="${list}/paste">Paste from a spreadsheet</a> `
+      visibleFieldsOf(type).length === 0
+        ? ''
+        : html`<a href="${list}/paste">Paste from a spreadsheet</a> <a href="/admin/types/${type.key}/export.csv">Download as CSV</a> `
     }<a href="/admin/types/${type.key}">Change this type</a></p>
 ${
   // With one page of entries there is nothing to look for that isn't on it.
