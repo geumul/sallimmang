@@ -95,6 +95,13 @@ function ownNames(type: TypeRecord, entry: Entry): { kind: string; text: string 
     const stored = textIn(entry.data, field.key).trim();
     const text = field.kind === 'choice' ? (field.choices?.find((choice) => choice.key === stored)?.label ?? stored) : stored;
     if (text === '') return [];
-    return [{ kind: field.kind, text: text.length > 80 ? `${text.slice(0, 80)}…` : text }];
+    return [{ kind: field.kind, text: cut(text, 80) }];
   });
+}
+
+export function cut(text: string, most: number): string {
+  if (text.length <= most) return text;
+  // Not between the two halves of an emoji, which would print as a �.
+  const end = /[\uD800-\uDBFF]/.test(text[most - 1]!) ? most - 1 : most;
+  return `${text.slice(0, end)}…`;
 }

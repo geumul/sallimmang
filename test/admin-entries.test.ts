@@ -70,14 +70,14 @@ test('the list shows the newest saved first, twenty at a time, with a link to th
   assert.equal(res.statusCode, 200);
   assert.equal([...res.body.matchAll(/<li><a href="\/admin\/types\/recipe\/entries\/[0-9a-f-]+">/g)].length, 20);
   assert.match(res.body, /Dish 21/);
-  assert.doesNotMatch(res.body, /Dish 0,/);
+  assert.doesNotMatch(res.body, /Dish 0</);
   assert.match(res.body, /22 in all, newest saved first\./);
   const older = res.body.match(/href="(\/admin\/types\/recipe\/entries\?before=\d+)">Older entries/);
   assert.ok(older, 'an Older entries link');
   const rest = await send('GET', older[1]!.replace(/&amp;/g, '&'));
-  assert.match(rest.body, /Dish 0,/);
-  assert.match(rest.body, /Dish 1,/);
-  assert.doesNotMatch(rest.body, /Dish 2,/);
+  assert.match(rest.body, /Dish 0</);
+  assert.match(rest.body, /Dish 1</);
+  assert.doesNotMatch(rest.body, /Dish 2</);
   assert.doesNotMatch(rest.body, /Older entries/, 'no further link on the last page');
 });
 
@@ -413,13 +413,24 @@ test('a field keyed "constructor" that an entry has nothing in is empty in the f
   assert.deepEqual(store.getEntry('recipe', id)?.data, { title: 'Spa' });
 });
 
+// Safari drops the list role from a list whose bullets are styled away, unless the page says it again.
+test('the lists drawn without bullets still say they are lists', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createEntry('recipe', { title: 'Soup' });
+  for (const url of ['/admin', '/admin/types/recipe/entries']) {
+    const { body } = await send('GET', url);
+    assert.match(body, /<ul class="rows[^"]*" role="list">/);
+    assert.match(body, /<nav aria-label="Admin">\n<ul role="list">/);
+  }
+});
+
 test('the whole entry line is the link, so the date is in its name too', async (t) => {
   const { store, send } = await setUp(t);
   const made = store.createEntry('recipe', { title: 'Soup' });
   const list = await send('GET', '/admin/types/recipe/entries');
   assert.match(
     list.body,
-    new RegExp(`<a href="/admin/types/recipe/entries/${made.id}">Soup,\\s+saved <time datetime="${made.updatedAt}">[^<]+</time></a></li>`),
+    new RegExp(`<a href="/admin/types/recipe/entries/${made.id}"><b>Soup</b><span class="hush">, </span><span class="when">saved <time datetime="${made.updatedAt}">[^<]+</time></span></a></li>`),
   );
 });
 
@@ -437,7 +448,7 @@ test('a yes or no is a dropdown that saves true, false, or nothing, and an entry
   const page = await send('GET', `/admin/types/recipe/entries/${entry.id}`);
   assert.match(page.body, /<option value="false" selected>No<\/option>/);
   const list = await send('GET', '/admin/types/recipe/entries');
-  assert.match(list.body, /Soup,/);
+  assert.match(list.body, />Soup</);
 
   const yes = await send('POST', `/admin/types/recipe/entries/${entry.id}`, { version: String(entry.version), f_vegetarian: 'true' });
   assert.equal(yes.statusCode, 303);
@@ -482,8 +493,8 @@ test('a choice is a dropdown of its labels that saves the key, and the list and 
   assert.deepEqual(entry.data, { course: 'soup', title: 'Tomato' });
   const list = await send('GET', '/admin/types/recipe/entries');
   // The first field with text names the entry. A choice is an answer, not a name: Title wins over Course.
-  assert.match(list.body, /Tomato,/);
-  assert.doesNotMatch(list.body, /Soup,/);
+  assert.match(list.body, />Tomato</);
+  assert.doesNotMatch(list.body, />Soup</);
   assert.doesNotMatch(list.body, /soup,/);
   const page = await send('GET', `/admin/types/recipe/entries/${entry.id}`);
   assert.match(page.body, /<option value="soup" selected>Soup<\/option>/);
@@ -510,7 +521,7 @@ test('an entry with only a choice filled is named by the choice label, and an em
   assert.equal(res.statusCode, 303);
   await send('POST', '/admin/types/recipe/entries', {});
   const list = await send('GET', '/admin/types/recipe/entries');
-  assert.match(list.body, /Soup,/);
+  assert.match(list.body, />Soup</);
   assert.match(list.body, /Untitled entry/);
   assert.equal(store.listEntries('recipe').entries.length, 2);
 });
@@ -667,4 +678,27 @@ test('an address with no id we could have made goes to a blank form with a fresh
   }
   const res = await send('GET', `${NEW}?added=${entry.id}`);
   assert.match(String(res.headers.location), new RegExp(`^${NEW}\\?added=${entry.id}&id=[0-9a-f-]{36}$`));
+});
+
+test('a row says its first three filled fields, not what the name already says, and never long text', async (t) => {
+  const { store, send } = await setUp(t, [
+    { key: 'title', label: 'Title', kind: 'text', required: false, hidden: false },
+    { key: 'method', label: 'Method', kind: 'long_text', required: false, hidden: false },
+    { key: 'minutes', label: 'Minutes', kind: 'number', required: false, hidden: false },
+    { key: 'veg', label: 'Vegetarian', kind: 'yes_no', required: false, hidden: false },
+    { key: 'note', label: 'Note', kind: 'text', required: false, hidden: false },
+    { key: 'fourth', label: 'Fourth', kind: 'text', required: false, hidden: false },
+  ]);
+  const long = 'n'.repeat(70);
+  store.createEntry('recipe', { title: 'Soup', method: 'Chop it all.', minutes: 40, veg: false, note: long, fourth: 'too many' });
+  const res = await send('GET', '/admin/types/recipe/entries');
+  assert.ok(res.body.includes(`<p>Minutes: 40 · Vegetarian: No · Note: ${long.slice(0, 60)}…</p>`), res.body);
+  assert.doesNotMatch(res.body, /Title:|Chop it all|too many/);
+});
+
+test('an older page whose entries are gone says so, with a way back', async (t) => {
+  const { store, send } = await setUp(t);
+  store.createEntry('recipe', { title: 'Soup' });
+  const res = await send('GET', '/admin/types/recipe/entries?before=1');
+  assert.match(res.body, /Nothing older than this\. <a href="\/admin\/types\/recipe\/entries">Back to the newest<\/a>/);
 });

@@ -84,21 +84,60 @@ const PART_NAMES: Record<FieldPart, string> = {
 };
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
+// Colours are named once, at the top: a rule below never writes one of its own, or dark mode misses it.
 const CSS = html`
-body { overflow-wrap: anywhere; font-family: system-ui, sans-serif; line-height: 1.5; max-width: 40rem; margin: 0 auto; padding: 1rem; }
-fieldset { margin: 1rem 0; min-width: 0; }
+:root { color-scheme: light dark; --ground: #f5f4ef; --surface: #fff; --ink: #1c2324; --muted: #556062; --line: #d8dcd7; --edge: #737e80; --accent: #0d5c63; --on-accent: #fff; --danger: #a40000; --ok: #1c6b1c; }
+@media (prefers-color-scheme: dark) {
+:root { --ground: #121718; --surface: #1b2223; --ink: #e7ecea; --muted: #a6b1b1; --line: #333e3f; --edge: #758486; --accent: #7fcfcf; --on-accent: #062628; --danger: #ff8f85; --ok: #85d18f; }
+}
+body { overflow-wrap: anywhere; font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; background: var(--ground); color: var(--ink); }
+header { background: var(--surface); border-bottom: 1px solid var(--line); }
+header > div, main { box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: 0.5rem 1rem; }
+header > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
+header p { margin: 0.5rem 0; font-weight: 700; }
+header p a { color: var(--ink); text-decoration: none; }
+header button { border-color: var(--edge); color: var(--ink); font-weight: 400; }
+main { padding-top: 1rem; padding-bottom: 3rem; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.25rem; margin: 2rem 0 0.5rem; }
+a { color: var(--accent); text-underline-offset: 0.2em; }
+fieldset { margin: 1rem 0; min-width: 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+legend { font-weight: 700; padding: 0 0.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 nav ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
 nav form { margin: 0; }
 input, select, textarea, button { font: inherit; }
-input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; }
-button { min-height: 2.75rem; padding: 0 1rem; border: 2px solid #1c3f94; border-radius: 4px; background: #fff; color: #1c3f94; cursor: pointer; }
-button.main { background: #1c3f94; color: #fff; }
-button:focus-visible { outline: 3px solid #1c3f94; outline-offset: 2px; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: 0.4rem 0.6rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
+[aria-invalid=true] { outline: 2px solid var(--danger); }
+button, .button { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer; }
+button.main, .button.main { background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+dt { color: var(--muted); }
+dd { margin: 0 0 0.75rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
+.quiet { color: var(--muted); }
+.rows { list-style: none; margin: 1rem 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.rows li { position: relative; padding: 0.75rem 1rem; border-top: 1px solid var(--line); }
+.rows li:first-child { border-top: 0; }
+.rows li:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+/* Not flex: NVDA reads each flex item as a line of its own, so a row took two presses to get past. */
+.rows a { display: block; text-decoration: none; }
+.rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
+.rows li > a:first-child:focus-visible { outline: none; }
+.rows li > a:first-child:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 7px; }
+.rows b { margin-right: 1rem; font-size: 1.1rem; }
+.rows .when { display: inline-block; }
+.rows .when, .rows p { color: var(--muted); font-size: 0.9rem; }
+.rows p { margin: 0.15rem 0 0; }
+.types li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
+.types li > a:first-child { font-size: 1.1rem; font-weight: 700; }
+.types li > a + a { position: relative; padding: 0.25rem 0; text-decoration: underline; }
+.hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
 fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at) { display: none }
-[role=alert] { border: 2px solid #a40000; padding: 0.5rem 1rem; }
-[role=status] { border: 2px solid #1c6b1c; padding: 0.5rem 1rem; }
+[role=alert], [role=status] { border: 2px solid var(--danger); border-left-width: 6px; border-radius: 6px; background: var(--surface); padding: 0.25rem 1rem; margin: 1rem 0; }
+[role=status] { border-color: var(--ok); }
 [tabindex]:focus { outline-offset: 2px; }
 `;
 
@@ -123,8 +162,10 @@ export function layout(title: string, body: Html, signedIn: boolean): Html {
 </head>
 <body>
 <header>
+<div>
 <p><a href="/admin">sallimmang admin</a></p>
 ${signedIn ? nav() : ''}
+</div>
 </header>
 <main>
 ${body}
@@ -135,7 +176,7 @@ ${body}
 
 function nav(): Html {
   return html`<nav aria-label="Admin">
-<ul>
+<ul role="list">
 <li><a href="/admin">Types</a></li>
 <li><a href="/admin/tokens">Tokens</a></li>
 <li>
@@ -164,12 +205,12 @@ export function homePage(types: TypeRecord[], loaded = false): Html {
     'Types',
     html`<h1>Types</h1>
 ${loaded ? status('Loaded.') : ''}
-<p><a href="/admin/new-type">Make a type</a> · <a href="/admin/load-types">Load types from a file</a></p>
+<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>
 ${
   types.length === 0
     ? html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
-    : html`<ul>${types.map(
-        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> · <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
+    : html`<ul class="rows types" role="list">${types.map(
+        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
       )}</ul>
 <p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`
 }`,

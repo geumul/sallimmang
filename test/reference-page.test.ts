@@ -175,9 +175,9 @@ test('two entries with one name are told apart in the list and in a refused type
   assert.ok(createEntry(store, 'person', { name: 'Bo', town: 'Daegu' }).ok);
 
   const list = (await get('/admin/types/person/entries')).body;
-  assert.match(list, />Ana, Busan,\nsaved /);
-  assert.match(list, />Ana, Seoul,\nsaved /);
-  assert.match(list, />Bo,\nsaved /);
+  assert.match(list, /<b>Ana, Busan<\/b><span class="hush">, <\/span><span class="when">saved /);
+  assert.match(list, /<b>Ana, Seoul<\/b><span class="hush">, <\/span><span class="when">saved /);
+  assert.match(list, /<b>Bo<\/b><span class="hush">, <\/span><span class="when">saved /);
 
   // Making a field required that nobody has stops at all three, by name.
   const person = store.getType('person')!;

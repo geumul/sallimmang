@@ -39,6 +39,7 @@ import {
   ourId,
   pickersOf,
   readEntryForm,
+  rowDetails,
   valuesOf,
   versionSent,
   type EntryFailure,
@@ -371,7 +372,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const page = store.listEntries(type.key, { limit: LIST_SHOWN, before: safe });
       const notes = { deleted: request.query.deleted === '1' };
       const names = listNames(store, type, page.entries, 'every');
-      return sendHtml(reply, 200, entryListPage(type, page, names, store.countEntries(type.key), notes));
+      const details = rowDetails(store, type, page.entries);
+      return sendHtml(reply, 200, entryListPage(type, page, names, details, store.countEntries(type.key), notes));
     },
   );
 

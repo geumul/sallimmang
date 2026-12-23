@@ -1,13 +1,27 @@
 # How the admin looks
 
-The styles are one constant, `CSS` in `src/admin-pages.ts`. Use what's there before adding to it.
+It's for somebody who doesn't code, adding one thing after another. Calm and plain: a warm ground, white sheets on it,
+one deep water colour for what you can press. Light and dark follow the computer.
 
+The styles are one constant, `CSS` in `src/admin-pages.ts`. Use what's there before adding to it. No framework, no
+JavaScript, nothing fetched from elsewhere, and the computer's own font.
+
+- **Colours** are the named ones on `:root`, set twice: light and dark. A rule that writes its own colour is wrong in
+  one of them.
 - **Buttons** are outlined unless marked `class="main"`, which fills them. `main` is for the one button that carries the
   page's task on: save, make, load, log in, send again. Deleting, removing, logging out and anything that
-  saves nothing stay outlined. At most one filled button in a form.
+  saves nothing stay outlined. At most one filled button in a form. A link that starts the page's main task
+  (**Add an entry**) is `class="button main"`, inside `class="actions"`.
+- **A list of things to open** is `class="rows"`: the name in `<b>` inside the link, what else there is to say under it.
+  The whole row is the first link's to click; a second link (**Change**) sits above it.
 - **Boxes** (text, password, file, dropdown, long text) fill the column and are at least 44px tall. Buttons too. The
-  column is 40rem at most.
+  column is 40rem at most. A refused box is outlined in the refusal's colour.
 - **A red border** (`role="alert"`) is a refusal. **A green one** (`role="status"`) says something happened.
 - **Words** are for somebody who doesn't code. What only a program needs (a key) goes in a closed `<details>` whose
   summary shows the value, open when a refusal is about it (`keyBox`).
-- **Check a change** at 375px wide and with the keyboard alone.
+- **Check a change** at 375px wide, in light and dark, and with the keyboard alone.
+
+## Done so far
+
+The header, colours, buttons, boxes and messages are on every page. The types page and the entry list are laid out. The
+type form, the entry form, tokens and the file pages still have their old layout.
