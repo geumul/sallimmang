@@ -89,7 +89,8 @@ test('words nobody pressed Find for are looked up, and nothing is saved until th
   assert.equal(store.getEntry('recipe', soup.id)!.version, 1);
   assert.match(back.page, /<div role="status"><p id="notyet">Not saved yet\. Pick a Cook or leave it as it is, then save\.<\/p><\/div>/);
   assert.match(back.page, /name="q_cook" type="text" value="whitby"[^>]*aria-describedby="notyet" autofocus>/);
-  assert.deepEqual(radios(back.page).slice(0, 3).map((radio) => [radio.name, radio.checked]), [['Person 40', true], ['No answer yet', false], ['Whitby', false]]);
+  assert.deepEqual(radios(back.page).slice(0, 3).map((radio) => [radio.name, radio.checked]), [['Person 40', true], ['Whitby', false], ['Whitby Library 29', false]]);
+  assert.equal(names(back.page).at(-1), 'No answer yet');
 
   const again = await send('POST', url, { ...form, was_cook: 'whitby' });
   assert.equal(again.status, 303, again.page);

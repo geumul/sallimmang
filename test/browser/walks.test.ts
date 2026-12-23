@@ -330,7 +330,11 @@ test('with a Find button on the form, Enter saves from any other box and finds f
   assert.deepEqual(await accessibilityProblems(page), []);
   assert.ok(((await page.evaluate('document.documentElement.scrollWidth')) as number) <= 375);
 
-  await page.check(`label:has-text("${LONG}") input`);
+  // By keyboard: past Find, into the radios, and down to the match. Tab goes into a group of radios at the checked one only.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.isChecked(`label:has-text("${LONG}") input`), true);
   await Promise.all([page.waitForURL('**?saved=1'), press(page, 'Save entry')]);
   assert.equal(await page.isChecked(`label:has-text("${LONG}") input`), true);
 });
