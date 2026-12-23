@@ -52,13 +52,12 @@ test('a type changes, and every refused change is tried: old entries read back t
   };
   const withData = (entries: ApiEntry[], edit: (data: ApiEntry['data']) => ApiEntry['data']): ApiEntry[] =>
     entries.map((entry) => ({ ...entry, data: edit(entry.data) }));
-  // The way a script does it: read an entry, send all of it back. Nothing may change but the version.
+  // The way a script does it: read an entry, send all of it back. Nothing may change, the version neither.
   const saveUntouched = async (): Promise<void> => {
     for (const entry of await read()) {
       const res = await server.call(secret, 'PATCH', `${path}/${entry.id}`, { version: entry.version, data: entry.data });
       assert.equal(res.status, 200, JSON.stringify(res.body));
-      assert.equal(res.body.version, entry.version + 1);
-      assert.deepEqual(res.body.data, entry.data);
+      assert.deepEqual(res.body, entry);
     }
   };
 

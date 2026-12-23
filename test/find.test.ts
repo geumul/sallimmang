@@ -209,11 +209,11 @@ test('what was saved or deleted while it looked is as it is when it answers', as
   const change = (i: number, name: string) => assert.ok(store.updateEntry('person', ids[i]!, 1, { name }).ok);
   change(649, 'Whitby Pier'); // read already, so only the look at the end sees it
   change(29, 'Harbour'); // not read yet
-  change(28, 'Whitby Library 28');
+  change(28, 'Whitby Library 28b');
   assert.ok(store.deleteEntry('person', ids[0]!, 1).ok); // the exact one
   const found = (await search)!;
   const names = found.entries.map((entry) => entry.data.name);
-  assert.deepEqual(names.slice(0, 3), ['Whitby Library 28', 'Whitby Pier', 'Whitby Library 27']);
+  assert.deepEqual(names.slice(0, 3), ['Whitby Library 28b', 'Whitby Pier', 'Whitby Library 27']);
   assert.equal(names.length, 20);
   assert.equal(new Set(names).size, 20);
   assert.equal(found.more, true);
@@ -225,11 +225,11 @@ test('one that was read and then saved or deleted is offered once, or not at all
   const search = findByName(store, type, 'person 24');
   // Person 240 to 249 have been read.
   await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(store.updateEntry('person', ids[245]!, 1, { name: 'Person 245' }).ok);
+  assert.ok(store.updateEntry('person', ids[245]!, 1, { name: 'Person 245b' }).ok);
   assert.ok(store.updateEntry('person', ids[244]!, 1, { name: 'Somebody' }).ok);
   assert.ok(store.deleteEntry('person', ids[243]!, 1).ok);
   const found = (await search)!;
-  assert.deepEqual(found.entries.map((entry) => entry.data.name), [245, 249, 248, 247, 246, 242, 241, 240, 224, 124].map((i) => `Person ${i}`));
+  assert.deepEqual(found.entries.map((entry) => entry.data.name), ['245b', 249, 248, 247, 246, 242, 241, 240, 224, 124].map((i) => `Person ${i}`));
   assert.equal(found.more, false);
 });
 

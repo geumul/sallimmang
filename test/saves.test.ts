@@ -22,17 +22,30 @@ const save = (store: Store, id: string, data: Record<string, unknown>) => {
   assert.ok(done.ok, JSON.stringify(done));
 };
 
-test('a save keeps what was there, and one that changes nothing keeps nothing', async (t) => {
+test('a save keeps what was there, and one that changes nothing is no save at all', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: start });
   const { store, add } = await world(t);
   const soup = add('recipe', { title: 'Soup' });
   assert.deepEqual(titles(store, soup.id), []);
   save(store, soup.id, { title: 'Stew' });
   assert.deepEqual(titles(store, soup.id), ['Soup']);
-  // The same again, and an empty field sent as empty: neither is a change.
+  add('recipe', { title: 'Pie' });
+  const then = store.getEntry('recipe', soup.id)!;
+  const list = () => store.listEntries('recipe', { limit: 9 }).entries.map((entry) => entry.data.title);
+  assert.deepEqual(list(), ['Pie', 'Stew']);
+  t.mock.timers.setTime(start + DAY);
+  // The same again, and an empty field sent as empty: neither is a change. The day, the version and its place in the list stay
+  // (#183), and it's still the one who changed it last who saved it.
   save(store, soup.id, { title: 'Stew' });
   save(store, soup.id, { note: null });
+  assert.ok(updateEntry(store, 'recipe', soup.id, then.version, { title: 'Stew' }, { token: 'nightly', made: '2026-01-01T00:00:00.000Z' }).ok);
   assert.deepEqual(titles(store, soup.id), ['Soup']);
-  assert.equal(store.getEntry('recipe', soup.id)!.version, 4);
+  assert.deepEqual(store.getEntry('recipe', soup.id), then);
+  assert.deepEqual(list(), ['Pie', 'Stew']);
+  assert.equal(store.savedBy('recipe', soup.id), 'admin');
+  // Who read it before somebody's change is told, whether theirs would change anything or not.
+  const stale = updateEntry(store, 'recipe', soup.id, 1, { title: 'Stew' });
+  assert.equal(!stale.ok && stale.reason, 'stale');
 });
 
 test('the last 20 are kept, and each day what was there first, so a script in a loop can\'t push it out', async (t) => {
