@@ -18,6 +18,7 @@ import {
   notFoundPage,
   pasteTooBigPage,
   refusedOriginPage,
+  tokenDeletePage,
   tokensPage,
   tooBigPage,
   purgePage,
@@ -551,7 +552,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   const tokens = (options: Parameters<typeof tokensPage>[2] = {}) => tokensPage(store.listTokens(), store.listTypes(), options);
 
-  app.get('/tokens', async (_request, reply) => sendHtml(reply, 200, tokens()));
+  app.get<{ Querystring: { deleted?: string } }>('/tokens', async (request, reply) =>
+    sendHtml(reply, 200, tokens({ deleted: request.query.deleted !== undefined })),
+  );
 
   app.post('/tokens', async (request, reply) => {
     const form = formOf(request);
@@ -571,10 +574,23 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, 200, tokens({ created: { name, secret, types: token.types } }));
   });
 
+  const tokenAt = (id: string) => store.listTokens().find((token) => String(token.id) === id);
+
+  app.get<{ Params: { id: string } }>('/tokens/:id/revoke', async (request, reply) => {
+    const token = tokenAt(request.params.id);
+    // Gone already, from another tab or by Back: the list says what there is.
+    if (!token) return reply.redirect('/admin/tokens', 303);
+    return sendHtml(reply, 200, tokenDeletePage(token, store.listTypes()));
+  });
+
   app.post<{ Params: { id: string } }>('/tokens/:id/revoke', async (request, reply) => {
-    const id = Number(request.params.id);
-    if (Number.isSafeInteger(id)) store.deleteToken(id);
-    return reply.redirect('/admin/tokens', 303);
+    const token = tokenAt(request.params.id);
+    if (token) {
+      // Not sent from the page that asks about this token, so ask.
+      if (formOf(request).get('made') !== token.created) return sendHtml(reply, 409, tokenDeletePage(token, store.listTypes()));
+      store.deleteToken(token.id);
+    }
+    return reply.redirect('/admin/tokens?deleted=1', 303);
   });
 }
 
