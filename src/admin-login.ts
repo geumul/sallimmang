@@ -43,14 +43,16 @@ export type LinkFor = {
 
 export function linkPage({ secret, name, instead }: LinkFor, message?: string): Html {
   const now = instead === undefined ? undefined : instead === 'server password' ? 'with the server password' : `as ${instead.person}`;
+  // The keyboard starts below these, so the box says them.
+  const about = [message === undefined ? '' : 'refusal', now === undefined ? '' : 'instead', 'password-format'].filter(Boolean).join(' ');
   return layout(
     `Choose a password for ${name}`,
     html`<h1>Choose a password for ${name}</h1>
 ${refusal(message)}
-${now === undefined ? '' : html`<p>You're logged in ${now}. This link is for ${name}. If you set a password here, you'll be logged in as ${name}.</p>`}
+${now === undefined ? '' : html`<p id="instead">You're logged in ${now}. This link is for ${name}. If you set a password here, you'll be logged in as ${name}.</p>`}
 <form method="post" action="${LINK_PATH}${secret}">
 <p><label for="name">Name</label><br><input id="name" type="text" value="${name}" autocomplete="username" readonly></p>
-<p><label for="password">New password</label><br><input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="${message === undefined ? '' : 'refusal '}password-format" autofocus><br><span id="password-format" class="quiet">At least ${PASSWORD_MIN} characters.</span></p>
+<p><label for="password">New password</label><br><input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="${about}" autofocus><br><span id="password-format" class="quiet">At least ${PASSWORD_MIN} characters.</span></p>
 <p><label for="same">The same again</label><br><input id="same" name="same" type="password" autocomplete="new-password" required></p>
 <p><button class="main">Set password</button></p>
 </form>`,
