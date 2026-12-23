@@ -16,6 +16,8 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
   The whole row is the first link's to click; a second link (**Change**) sits above it.
 - **Boxes** (text, password, file, dropdown, long text) fill the column and are at least 44px tall. Buttons too. The
   column is 40rem at most. A refused box is outlined in the refusal's colour.
+- **A saved field** on the type form is folded to one line (`.field`): its name, its kind, and whether it's required,
+  removed or about to be. A refusal about it opens it; one that points at no box opens them all. New fields aren't folded.
 - **A red border** (`role="alert"`) is a refusal. **A green one** (`role="status"`) says something happened.
 - **Words** are for somebody who doesn't code. What only a program needs (a key) goes in a closed `<details>` whose
   summary shows the value, open when a refusal is about it (`keyBox`).
@@ -23,5 +25,5 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
 
 ## Done so far
 
-The header, colours, buttons, boxes and messages are on every page. The types page and the entry list are laid out. The
-type form, the entry form, tokens and the file pages still have their old layout.
+The header, colours, buttons, boxes and messages are on every page. The types page, the entry list and the type form are
+laid out. The entry form, tokens and the file pages still have their old layout.
