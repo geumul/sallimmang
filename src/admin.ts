@@ -813,7 +813,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const failed = withPictures(request, type, sent, stored.data);
     const { values, data, lost } = readEntryForm(type, sent, stored);
     // The marks are carried as they came, so a page handed back here still says what the form was opened on (#127).
-    const marks = marksSent(type, sent);
+    const marks = marksSent(type, sent, stored);
     if (lost.length > 0) {
       return sendForm(reply, 422, { type, entry: stored, values, version, marks, failure: lostFailure(store, lost) });
     }
@@ -827,7 +827,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       version === stored.version || Number.isNaN(version)
         ? updateEntry(store, type.key, request.params.id, version, data, writerOf(request))
         : mergeEntry(store, type.key, request.params.id, sentBoxes(type, sent), (entry) => valuesOf(type, entry), writerOf(request));
-    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}${result.unchanged ? '' : '?saved=1'}`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
     // The entry as it is now, so a stale form can show what someone else saved.

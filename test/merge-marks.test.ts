@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { openStore, type FieldDef, type Store } from '../src/store.ts';
+import { markOf } from '../src/marks.ts';
 
 // A plain Save from a form opened on an older version merges by marks (#127): a field only one person changed is
 // saved, and a field both changed to different things is refused as stale.
@@ -157,4 +158,49 @@ test('"Update the lists" hands the form back with the marks it was opened on, no
   assert.equal(res.statusCode, 200);
   for (const [key, mark] of form.marks) assert.match(res.body, new RegExp(`name="m_${key}" value="${mark}"`));
   assert.equal(store.getEntry('recipe', id)!.data['title'], 'Daal', 'nothing is saved by Update the lists');
+});
+
+test('I changed nothing, they changed the price, I press Save: nothing is written, and it isn\'t called saved', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 });
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
+
+  assert.equal(res.statusCode, 303);
+  assert.equal(res.headers.location, `${URL}${id}`, 'no saved=1');
+  const kept = store.getEntry('recipe', id)!;
+  assert.equal(kept.version, 2, 'no new version');
+  assert.equal(kept.data['cook_time'], 9);
+});
+
+test('an old version with no boxes at all is refused as stale, not saved', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 });
+  const res = await send('POST', `${URL}${id}`, { version: form.version });
+
+  assert.equal(res.statusCode, 422);
+  assert.equal(store.getEntry('recipe', id)!.version, 2);
+});
+
+test('a box that was not on the form, filled from what is saved, comes back with the mark of what is saved', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 });
+  const form2: Record<string, string> = formFor(form.version, form.marks, { title: 'Monza', cook_time: '' });
+  delete form2['f_cook_time'];
+  delete form2['m_cook_time'];
+  const back = await send('POST', `${URL}${id}`, { ...form2, lists: '1' });
+
+  assert.equal(back.statusCode, 200);
+  assert.match(back.body, new RegExp(`name="m_cook_time" value="${markOf('9')}"`));
+  const again = await send('POST', `${URL}${id}`, formFor(form.version, new Map([...form.marks, ['cook_time', markOf('9')]]), { title: 'Monza Dhal', cook_time: '9' }));
+  assert.equal(again.statusCode, 303);
+  assert.equal(store.getEntry('recipe', id)!.data['title'], 'Monza Dhal');
 });

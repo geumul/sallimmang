@@ -229,9 +229,17 @@ export function marksOf(type: TypeRecord, entry: Entry): Map<string, string> {
   return new Map([...valuesOf(type, entry)].map(([key, text]) => [key, markOf(text)]));
 }
 
-// The marks a form sent back, as they were. They're carried, never made again from what's in the boxes now.
-export function marksSent(type: TypeRecord, sent: URLSearchParams): Map<string, string> {
-  return new Map(visibleFieldsOf(type).flatMap((field) => (sent.has(`m_${field.key}`) ? [[field.key, sent.get(`m_${field.key}`)!]] : [])));
+// The marks a form sent back, as they were. They're carried, never made again from what's in the boxes now. A field
+// that wasn't on the form (added since it was opened) is filled from what's stored, so its mark is of what's stored (#127).
+export function marksSent(type: TypeRecord, sent: URLSearchParams, entry?: Entry): Map<string, string> {
+  const shown = entry ? valuesOf(type, entry) : undefined;
+  return new Map(
+    visibleFieldsOf(type).flatMap((field): [string, string][] => {
+      if (sent.has(`m_${field.key}`)) return [[field.key, sent.get(`m_${field.key}`)!]];
+      if (!sent.has(`f_${field.key}`) && shown) return [[field.key, markOf(shown.get(field.key) ?? '')]];
+      return [];
+    }),
+  );
 }
 
 // Each visible box that was sent, as the merge reads it: what it says, its mark as it was opened, and its value.

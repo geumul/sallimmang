@@ -67,7 +67,8 @@ export function pictureGone(label: string): string {
   return `The picture you picked for "${label}" was only held for a day. Pick it again.`;
 }
 
-export type Saved = { ok: true; type: TypeRecord; entry: Entry } | Refusal;
+// `unchanged`: a plain Save that had nothing of its own left to save. Nothing is written, and `entry` is what's there.
+export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: true } | Refusal;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
 // the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
@@ -130,6 +131,8 @@ export function mergeEntry(
     if (!type) return { ok: false, reason: 'no-type' };
     const current = store.getEntry(typeKey, id);
     if (!current) return { ok: false, reason: 'no-entry' };
+    // A form with no boxes at all wasn't made by the admin's form: nothing is guessed, so it's refused.
+    if (boxes.length === 0) return { ok: false, reason: 'stale', currentVersion: current.version };
     const shown = shownOf(current);
     const pairs: [string, unknown][] = [];
     for (const box of boxes) {
@@ -143,6 +146,8 @@ export function mergeEntry(
       if (mine === box.opened || mine === there) continue;
       return { ok: false, reason: 'stale', currentVersion: current.version };
     }
+    // Only what's theirs was left: nothing of ours to save, so nothing is written (no new version, no name on it).
+    if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: true };
     const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const written = store.updateEntry(typeKey, id, current.version, checked.data, by);
