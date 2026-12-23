@@ -241,7 +241,7 @@ A page on any site can read the API with `fetch`, the same way as in step 8, wit
 - A read+write token is refused there. To change things from a page, send them through a server of your own that keeps
   the token, a dev server that passes `/api` on for instance. If that one gets refused too, have it leave out the
   `Origin` header.
-- A page on `https` can't read a sallimmang on `http`, the browser blocks it. See [On a server](#settings).
+- A page on `https` can't read a sallimmang on `http`, the browser blocks it. See [Put it on a server](#put-it-on-a-server).
 
 ## Settings
 
@@ -256,9 +256,179 @@ Set these the same way as the password, before you start it.
 | `SALLIMMANG_COPY_TO` | no copies | A folder that's there already. Every night a copy of the file goes into it, see [Your data is one file](#your-data-is-one-file). |
 | `SALLIMMANG_COPY_HOUR` | `3` | The hour for that, from 0 to 23, on this machine's clock. |
 
-**On a server,** put a proxy that does https in front, like nginx (the one we've tried) or Caddy, and have it send
-everything on to `http://127.0.0.1:3000`. There's nothing to set here for that. It needs a name of its own, like
-`https://recipes.example.com`: under a path, like `https://example.com/recipes`, it doesn't work.
+**On a server,** see [Put it on a server](#put-it-on-a-server).
+
+## Put it on a server
+
+So that other people can reach it, and it stays up when you're not there. You need:
+
+- a server of its own running Ubuntu or Debian, and a login on it that can use `sudo`
+- a domain name that already points at the server, such as `recipes.example.com`. A path under a site you have, like
+  `https://example.com/recipes`, doesn't work
+- ports 80 and 443 open to the internet. If the server's own firewall is on (`sudo ufw status` says so), open them with
+  `sudo ufw allow 80,443/tcp`
+
+Log in to the server and paste one block at a time. Look for errors before the next one.
+
+**1. Get Node and Caddy.** Node runs sallimmang. Caddy stands in front of it and does https, certificate included.
+
+```
+sudo apt update
+sudo apt install -y curl gpg nano openssl debian-keyring debian-archive-keyring apt-transport-https
+curl -fsSL https://deb.nodesource.com/setup_24.x -o nodesource_setup.sh
+sudo bash nodesource_setup.sh
+sudo apt install -y nodejs
+```
+
+```
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install -y caddy
+```
+
+Those are [NodeSource's](https://github.com/nodesource/distributions) and [Caddy's](https://caddyserver.com/docs/install)
+own packages, so `sudo apt upgrade` keeps both up to date.
+
+**2. Get sallimmang** into `/opt/sallimmang`, with a user of its own to run it and a folder for the nightly copies.
+
+```
+curl -LO https://github.com/geumul/sallimmang/releases/latest/download/sallimmang.tar.gz
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin sallimmang
+sudo install -d -o "$USER" /opt/sallimmang
+sudo install -d -o sallimmang -g sallimmang -m 700 /var/backups/sallimmang
+tar -xf sallimmang.tar.gz -C /opt/sallimmang --strip-components=1
+(cd /opt/sallimmang && npm install --omit=dev)
+```
+
+**3. Make the admin password.** This writes a random one to a file only `root` can read, and shows it. Keep it
+somewhere safe.
+
+```
+sudo sh -c 'umask 077; echo "SALLIMMANG_PASSWORD=$(openssl rand -base64 18)" > /etc/sallimmang.env'
+sudo cat /etc/sallimmang.env
+```
+
+**4. Keep it running.** This starts it now and after every reboot, and again 5 seconds after it stops by itself.
+
+```
+sudo tee /etc/systemd/system/sallimmang.service > /dev/null <<'END'
+[Unit]
+Description=sallimmang
+After=network.target
+
+[Service]
+User=sallimmang
+WorkingDirectory=/opt/sallimmang
+ExecStart=/usr/bin/node src/main.ts
+EnvironmentFile=/etc/sallimmang.env
+Environment=SALLIMMANG_DB=/var/lib/sallimmang/sallimmang.sqlite
+Environment=SALLIMMANG_COPY_TO=/var/backups/sallimmang
+StateDirectory=sallimmang
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+END
+sudo systemctl daemon-reload
+sudo systemctl enable --now sallimmang
+```
+
+**5. Open it to the world.** First type this line, with your own domain name in place of `recipes.example.com`, and
+press Enter:
+
+```
+DOMAIN=recipes.example.com
+```
+
+Then paste this, as it is:
+
+```
+sudo tee /etc/caddy/Caddyfile > /dev/null <<END
+${DOMAIN:?type the DOMAIN= line first} {
+    reverse_proxy 127.0.0.1:3000
+}
+END
+sudo mkdir -p /etc/systemd/system/caddy.service.d
+printf '[Service]\nRestart=always\nRestartSec=5\n' | sudo tee /etc/systemd/system/caddy.service.d/restart.conf
+sudo systemctl daemon-reload
+sudo systemctl reload caddy
+```
+
+The lines after `END` bring Caddy back if it stops by itself too, which its package doesn't do.
+
+Now open `https://recipes.example.com/admin`, with your domain in it, from your own computer. Log in with the password
+from step 3. Your editors get the same two things from you, the address and that password. The first time can take a
+minute while Caddy gets the certificate. If the page doesn't come, the reason is in the last lines of one of these:
+
+```
+sudo journalctl -u caddy -n 30
+sudo journalctl -u sallimmang -n 30
+```
+
+### Change the password or a setting
+
+```
+sudo nano /etc/sallimmang.env
+```
+
+The password is what comes after `SALLIMMANG_PASSWORD=`. Letters, numbers and dashes are safe in it. Other
+[settings](#settings) go in the same file, one per line. Save, then:
+
+```
+sudo systemctl restart sallimmang
+```
+
+If you're changing the password because somebody left, look under **Tokens** in the admin too. A token they copied
+still works until you delete it.
+
+### The copies on a server
+
+A copy goes into `/var/backups/sallimmang` when it first starts and every night after, the last seven, at 3 by the
+server's clock. **They're on the same disk as your data,** so take one somewhere else now and then:
+
+```
+sudo ls /var/backups/sallimmang
+sudo install -o "$USER" -m 600 /var/backups/sallimmang/sallimmang-2026-12-24-0300.sqlite .
+```
+
+with a name from the list. Then fetch it from your own computer:
+`scp you@recipes.example.com:sallimmang-2026-12-24-0300.sqlite .`
+
+To put a copy back, or to bring the file you already have on your own computer (make it with `npm run copy` there, and
+send it over with `scp`), call it `back.sqlite` and run this where it is:
+
+```
+sudo systemctl stop sallimmang
+sudo rm -f /var/lib/sallimmang/sallimmang.sqlite-journal
+sudo install -o sallimmang -g sallimmang -m 600 back.sqlite /var/lib/sallimmang/sallimmang.sqlite
+sudo systemctl start sallimmang
+```
+
+### Update it on a server
+
+Read [CHANGES.md](CHANGES.md) first. This stops it, makes a copy, puts the newest release over the old one and starts
+it again:
+
+```
+curl -LO https://github.com/geumul/sallimmang/releases/latest/download/sallimmang.tar.gz
+sudo systemctl stop sallimmang
+sudo -u sallimmang SALLIMMANG_DB=/var/lib/sallimmang/sallimmang.sqlite node /opt/sallimmang/src/copy.ts /var/backups/sallimmang
+tar -xf sallimmang.tar.gz -C /opt/sallimmang --strip-components=1
+(cd /opt/sallimmang && npm install --omit=dev)
+sudo systemctl start sallimmang
+```
+
+The copy it made is called `sallimmang-copy-…` and is never thrown away for you. If CHANGES.md says your file gets a
+new layout, that copy is your way back.
+
+### Another proxy
+
+nginx or anything else does too. It has to do https, send everything on to `http://127.0.0.1:3000` with the `Host` it
+got, and let 62 MB through for pictures (nginx stops at 1 MB unless you set `client_max_body_size`).
 
 ## Bring in a spreadsheet
 
@@ -350,7 +520,7 @@ from a type stays until you choose **Remove its values** on that type's page.
 After any of these, give them what `npm run copy` makes and not `sallimmang.sqlite` itself: a little of what you deleted can stay
 behind in there, and the copy leaves it out.
 
-**To update sallimmang:**
+**To update sallimmang** (on a server set up as above, do [this](#update-it-on-a-server) instead):
 
 1. Read [CHANGES.md](CHANGES.md): what's different, and if your file gets a new layout. The number of yours is at the
    bottom of every admin page, and the first line it prints.
