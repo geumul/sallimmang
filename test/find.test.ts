@@ -70,8 +70,7 @@ test('Find hands the form back with 20 matches and saves nothing', async (t) => 
   assert.equal(names(newest.page).length, 21);
 
   const none = await send('POST', url, { ...form, q_cook: 'coun"<sil' });
-  assert.match(none.page, /<p>No Person has "coun&quot;&lt;sil" in its name\.<\/p>/);
-  assert.match(none.page, /0 found\. Nothing is saved yet\./);
+  assert.match(none.page, />No Person has &quot;coun&quot;&lt;sil&quot; in its name\. Nothing is saved yet\.</);
 
   // Picked from the matches, then saved.
   const saved = await send('POST', url, { version: '1', f_title: 'Stew', f_note: '', f_course: '', f_cook: ids[0]!, q_cook: 'whitby', was_cook: 'whitby' });
@@ -164,4 +163,32 @@ test('other requests get a turn while every name is read', async (t) => {
   done = true;
   assert.deepEqual(found, { entries: [], more: false });
   assert.ok(turns >= 2, String(turns));
+});
+
+test('a field that has been picked in puts its matches away when something else is pressed', async (t) => {
+  const { add, send, ids } = await bigWorld(t);
+  const soup = add('recipe', { title: 'Soup' });
+  const url = `${RECIPES}/${soup.id}`;
+  const form = { version: '1', f_title: 'Stew', f_note: '', f_course: '', q_cook: 'whitby', was_cook: 'whitby', had_cook: '' };
+  // Nothing picked yet: they're still looking.
+  const looking = await send('POST', url, { ...form, f_cook: '', find: 'other' });
+  assert.equal(radios(looking.page).length, 21);
+  const picked = await send('POST', url, { ...form, f_cook: ids[0]!, find: 'other' });
+  assert.deepEqual(names(picked.page), ['Whitby', 'No answer yet']);
+  assert.match(picked.page, /name="q_cook" type="text" value=""/);
+  // Its own Find shows them again.
+  const again = await send('POST', url, { ...form, f_cook: ids[0]!, find: 'cook' });
+  assert.equal(radios(again.page).length, 21);
+});
+
+test('an empty box shows the newest, and nothing found is said once', async (t) => {
+  const { add, send } = await bigWorld(t);
+  const soup = add('recipe', { title: 'Soup' });
+  const url = `${RECIPES}/${soup.id}`;
+  const form = { version: '1', f_title: 'Stew', f_note: '', f_course: '', f_cook: '', find: 'cook' };
+  const newest = await send('POST', url, { ...form, q_cook: '' });
+  assert.match(newest.page, />The 20 newest\. Nothing is saved yet\.</);
+  const none = await send('POST', url, { ...form, q_cook: 'counsil' });
+  assert.match(none.page, />No Person has &quot;counsil&quot; in its name\. Nothing is saved yet\.</);
+  assert.equal(none.page.split('No Person has').length, 2);
 });

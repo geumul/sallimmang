@@ -72,10 +72,12 @@ export function findingIn(sent: URLSearchParams): Finding {
     const key = name.slice(2);
     // The words the matches on the page were found with.
     const was = sent.get(`was_${key}`);
+    // Something else is ticked than when they were shown: one was picked, so the rest are put away.
+    const picked = (sent.get(`f_${key}`) ?? '') !== (sent.get(`had_${key}`) ?? '');
     const fresh = typed.trim() !== '' && typed !== was;
     if (fresh && pressed === undefined && !sent.has('lists')) unseen.push(key);
     if (pressed === key || fresh) words.set(key, typed.slice(0, SEARCH_LONGEST));
-    else if (was !== null) words.set(key, was.slice(0, SEARCH_LONGEST));
+    else if (was !== null && !picked) words.set(key, was.slice(0, SEARCH_LONGEST));
   }
   return { words, pressed, unseen };
 }
@@ -763,6 +765,9 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
     // Only on the box the keyboard was sent to by Find.
     const foundId = `${id}-found`;
     const said = line === foundId && found.words !== undefined;
+    const none = found.words !== undefined && found.found.length === 0 ? `No ${picker.target.label} has "${found.words.trim()}" in its name.` : undefined;
+    // Nothing was looked for in an empty box, so nothing was "found".
+    const count = found.words?.trim() === '' ? `The ${found.found.length} newest.` : `${found.more ? 'More than ' : ''}${found.found.length} found.`;
     const described = [line ?? '', error === undefined ? '' : errorId].filter((s) => s !== '');
     return html`<fieldset class="picks"><legend>${field.label}${requiredNote}</legend>
 ${picked ? radio(picked, true) : ''}
@@ -770,10 +775,10 @@ ${radio({ id: '', name: 'No answer yet' }, !picked)}
 <p><label for="${id}">Find by words in its name</label><br><span class="find"><input id="${id}" name="q_${field.key}" type="text" value="${found.words ?? ''}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"${
       described.length === 0 ? '' : html` aria-describedby="${described.join(' ')}"`
     }${invalid}${start}> <button name="find" value="${field.key}">Find</button></span>${
-      said ? html`<span id="${foundId}">${found.more ? 'More than ' : ''}${found.found.length} found. Nothing is saved yet.</span>` : ''
+      said ? html`<span id="${foundId}">${none ?? count} Nothing is saved yet.</span>` : ''
     }${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>
-${found.words === undefined ? '' : html`<input type="hidden" name="was_${field.key}" value="${found.words}">`}
-${found.words !== undefined && found.found.length === 0 ? html`<p>No ${picker.target.label} has "${found.words.trim()}" in its name.</p>` : ''}
+${found.words === undefined ? '' : html`<input type="hidden" name="was_${field.key}" value="${found.words}"><input type="hidden" name="had_${field.key}" value="${value.trim()}">`}
+${none !== undefined && !said ? html`<p>${none}</p>` : ''}
 ${matches.map((option) => radio(option, false))}
 ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</p>` : ''}
 <p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a></p>
