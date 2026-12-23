@@ -68,7 +68,8 @@ ${
 </div>`
     : ''
 }
-<p>"${name}", ${saved(save)}.</p>
+<p><a href="${entryPath(type.key, entry.id)}">${name}</a></p>
+<p>Then: ${saved(save)}.</p>
 ${
   changes.length === 0
     ? html`<p>Same as now.</p>`
