@@ -124,6 +124,15 @@ test('adding an entry saves it and gives a blank form for the next one, naming w
   assert.match((await send('GET', String(second.headers.location))).body, /Added Dal\. Recipe has 2 entries now\. <a /);
 });
 
+test('no full stop after an added name that ends itself, cut ones included', async (t) => {
+  const { send } = await setUp(t);
+  for (const title of ['Mix well.', 'a'.repeat(81)]) {
+    const res = await send('POST', '/admin/types/recipe/entries', { f_title: title });
+    const { body } = await send('GET', String(res.headers.location));
+    assert.match(body, /<p>Added (Mix well\.|a{80}…) Recipe has/, title);
+  }
+});
+
 test('the line naming an added entry is left out when there is no such entry', async (t) => {
   const { open } = await setUp(t);
   const res = await open('/admin/types/recipe/entries/new?added=nothing');

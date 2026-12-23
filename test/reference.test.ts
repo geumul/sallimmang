@@ -119,13 +119,13 @@ test('required is refused on references that go round in a circle, and fine othe
   make(store, 'Recipe', [ref('Cook', 'person', true)]);
   refusedWith(
     change(store, 'person', [kept(name), ref('Signature dish', 'recipe', true)]),
-    'Required can\'t be on "Signature dish": "Person" needs a "Recipe" and "Recipe" needs a "Person", ' +
+    'Required can\'t be on "Signature dish": "Person" needs an entry from "Recipe" and "Recipe" needs an entry from "Person", ' +
       'so neither could be added first. Untick Required on one of them.',
   );
   make(store, 'Menu', [ref('Main', 'recipe', true)]);
   refusedWith(
     change(store, 'person', [kept(name), ref('Menu', 'menu', true)]),
-    'Required can\'t be on "Menu": "Person" needs a "Menu", "Menu" needs a "Recipe", and "Recipe" needs a "Person", ' +
+    'Required can\'t be on "Menu": "Person" needs an entry from "Menu", "Menu" needs an entry from "Recipe", and "Recipe" needs an entry from "Person", ' +
       'so none of them could be added first. Untick Required on one of them.',
   );
   assert.ok(change(store, 'person', [kept(name), ref('Menu', 'menu')]).ok, 'optional, so someone can go first');
@@ -274,7 +274,7 @@ test('a file is refused whole for a target that is nowhere, or a required circle
   ]);
   const circle = tryTypes(store, read([inFile('a', 'b', true), inFile('b', 'a', true)]));
   assert.equal(messages(circle).length, 2);
-  assert.match(messages(circle)[0]!, /^Required can't be on "To": "a" needs a "b" and "b" needs a "a"/);
+  assert.match(messages(circle)[0]!, /^Required can't be on "To": "a" needs an entry from "b" and "b" needs an entry from "a"/);
   assert.equal(store.listTypes().length, 0);
 });
 

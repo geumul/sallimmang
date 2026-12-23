@@ -239,7 +239,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Required on both of two types that point at each other (from a type file)**
 
-> Required can't be on "Signature dish": "Person" needs a "Recipe" and "Recipe" needs a "Person", so neither could be added first. Untick Required on one of them.
+> Required can't be on "Signature dish": "Person" needs an entry from "Recipe" and "Recipe" needs an entry from "Person", so neither could be added first. Untick Required on one of them.
 
 **A reference to a type that is nowhere (from a type file)**
 

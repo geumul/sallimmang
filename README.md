@@ -246,9 +246,14 @@ If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and
 the copy can be broken.
 
 **Before you update sallimmang,** stop it and copy the file. A newer version may change how the file is laid out when it
-first starts, and after that the older one won't open it.
+first starts, and after that the older one won't open it. [CHANGES.md](CHANGES.md) says when that
+happens, and what else is different. The number of yours is at the bottom of every admin page, and the first line it prints.
 
 To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
 left next to a copy scrambles it, and nothing warns you.
 
 Built by [geumul](https://github.com/geumul/byeori).
+
+## License
+
+[MIT](LICENSE).

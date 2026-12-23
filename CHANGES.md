@@ -1,0 +1,27 @@
+# Changes
+
+What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
+new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
+
+## Not released yet
+
+File layout: 6.
+
+It adds a table for pictures and changes nothing that's in your file. There's nowhere to put a picture yet.
+
+## 0.1.0
+
+File layout: 5.
+
+The first one with a number. If you ran sallimmang before this from a copy of `main`, start this one on your file and it
+carries on.
+
+- Describe types in the browser and fill them in. Fields can be text, long text, numbers, yes/no, dates, a choice from a
+  list, or a reference to another entry.
+- Read and write entries from a script, with a token that opens only the types you tick. What works for a script today
+  keeps working in later versions: the API only grows.
+- Paste rows from a spreadsheet, download a type's entries as CSV.
+- Deleted entries stay 30 days, and an entry keeps its last 20 saves.
+- Move types to another sallimmang in a file.
+
+Not in it: pictures, and a login each. There's one password for everybody who edits.

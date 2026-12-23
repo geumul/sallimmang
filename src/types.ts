@@ -264,7 +264,7 @@ export function referenceProblem(
           );
         }
         const labels = [type.key, ...path].map((key) => `"${typeAt(key)!.label}"`);
-        const needs = labels.slice(1).map((label, i) => `${labels[i]} needs a ${label}`);
+        const needs = labels.slice(1).map((label, i) => `${labels[i]} needs an entry from ${label}`);
         const chain = needs.length === 2 ? needs.join(' and ') : `${needs.slice(0, -1).join(', ')}, and ${needs.at(-1)}`;
         return refuse(
           `Required can't be on "${field.label}": ${chain}, so ${needs.length === 2 ? 'neither' : 'none of them'} ` +

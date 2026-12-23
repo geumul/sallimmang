@@ -68,6 +68,15 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 - Every refusal is also listed in `docs/refusals.md`. A new one gets a case in `test/refusals.test.ts`; after any change,
   run `REFUSALS=write npm test`.
 
+## Releases
+
+- `CHANGES.md` is for whoever runs it, not for us. A change they'd notice adds a line under `## Not released yet`, in the
+  same pull request. Its `File layout:` line is the schema; a new schema says there what happens to their file.
+- To release: put the number in `package.json` and over that section, run `node test/fixtures/make-release.ts`, merge, tag
+  that commit `v<number>`, and make the GitHub release from the tag.
+- `test/release.test.ts` opens the file of every release there's been, and asks its API what it was asked then. The files
+  in `test/fixtures` are never made again.
+
 ## Working here
 
 - One change per pull request, linked to its issue. Branches: `<your-name>/<short-topic>`.

@@ -1,7 +1,8 @@
 {
   "name": "sallimmang",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "A self-hosted home for structured data",
   "type": "module",
   "engines": {
