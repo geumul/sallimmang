@@ -80,9 +80,13 @@ made(await setPassword(store, makeLink(store, bo.person.id, lee.person.id)!, out
 store.takeOut(bo.person.id);
 // The secrets are written out in release.test.ts. They open nothing but these files.
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
-store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every' });
+store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every', by: { person: lee.person.id, name: lee.person.name } });
 store.createToken({ name: 'people', hash: hash('slm_release_people'), access: 'read', types: ['person'] });
 
+// And a link that was sent and hasn't been opened.
+const cho = addPerson(store, { name: 'Cho', kind: 'editor' });
+assert.ok(cho.ok);
+const invited = { name: cho.person.name, link: makeLink(store, cho.person.id, lee.person.id)! };
 const app = buildApp({ store, password: 'pw' });
 const said = [];
 for (const url of [
@@ -105,4 +109,4 @@ assert.equal(res.statusCode, 200);
 const picture = { url: `/pictures/${photoId}`, type: res.headers['content-type'], sha256: createHash('sha256').update(res.rawPayload).digest('hex') };
 await app.close();
 store.close();
-writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, said }, null, 1)}\n`);
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, said }, null, 1)}\n`);
