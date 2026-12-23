@@ -4,11 +4,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
-import { createEntry } from '../src/entries.ts';
-import { entriesAsCsv, guard, unguard } from '../src/export-csv.ts';
+import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
+import { entriesAsCsv, guard, unguard, type Exported } from '../src/export-csv.ts';
 import { addPaste, MAX_ROWS, readPaste } from '../src/paste.ts';
 import { openStore, type Store, type TypeRecord } from '../src/store.ts';
-import { createType, type FieldChange } from '../src/types.ts';
+import { changeType, createType, type FieldChange } from '../src/types.ts';
 
 const SITE = 'https://recipes.example.com';
 
@@ -97,13 +97,21 @@ function fromCsv(text: string): string[][] {
   return rows;
 }
 
+// The whole file.
+async function textOf(exported: Exported): Promise<string> {
+  assert.ok(exported.ok, JSON.stringify(exported));
+  let text = '';
+  for await (const piece of exported.pieces) text += piece;
+  return text;
+}
+
 // Entries as the page would show them, by label, so two types with the same fields compare by what they hold.
 const byLabel = (store: Store, typeRecord: TypeRecord) =>
   Array.from(store.allEntries(typeRecord.key), (entry) =>
     Object.fromEntries(typeRecord.fields.map((f) => [f.label, entry.data[f.key] ?? null])),
   );
 
-test('the file has the labels on top, names for references, choices as labels, yes and no, and a byte order mark', (t) => {
+test('the file has the labels on top, names for references, choices as labels, yes and no, and a byte order mark', async (t) => {
   const store = world(t);
   type(store, 'Person', [field('Name', 'text', { required: true })]);
   const ana = save(store, store.getType('person')!, { Name: 'Ana' });
@@ -119,17 +127,16 @@ test('the file has the labels on top, names for references, choices as labels, y
   });
   save(store, recipe, { Title: 'Soup', Vegan: false });
 
-  const exported = entriesAsCsv(store, store.getType('recipe')!, SITE);
-  assert.ok(exported.ok, JSON.stringify(exported));
-  assert.ok(exported.text.startsWith('﻿'));
-  const rows = fromCsv(exported.text);
+  const text = await textOf(entriesAsCsv(store, store.getType('recipe')!, SITE));
+  assert.ok(text.startsWith('﻿'));
+  const rows = fromCsv(text);
   assert.deepEqual(rows[0], ['Title', 'Method', 'Price', 'Made on', 'Vegan', 'Season', 'Cook']);
   assert.deepEqual(rows[1], ['김치찌개', '1. 김치를 볶는다\n2. 물을 붓는다', '12000', '2026-12-24', 'yes', 'Late summer', 'Ana']);
   assert.deepEqual(rows[2], ['Soup', '', '', '', 'no', '', '']);
   assert.equal(rows.length, 3);
 });
 
-test('what the file holds pastes back, into an empty copy of the type, to the same entries', (t) => {
+test('what the file holds pastes back, into an empty copy of the type, to the same entries', async (t) => {
   const store = world(t);
   type(store, 'Person', [field('Name', 'text', { required: true })]);
   const ana = save(store, store.getType('person')!, { Name: 'Ana' });
@@ -152,9 +159,8 @@ test('what the file holds pastes back, into an empty copy of the type, to the sa
   save(store, recipe, { Title: '01012345678', Method: '3/4 cup', Season: 'Spring' });
   save(store, recipe, { Title: "'90s", Method: '1.50 won', Price: 12 });
 
-  const exported = entriesAsCsv(store, store.getType('recipe')!, SITE);
-  assert.ok(exported.ok, JSON.stringify(exported));
-  const pasted = addPaste(store, copy.key, asCopied(exported.text), '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d');
+  const text = await textOf(entriesAsCsv(store, store.getType('recipe')!, SITE));
+  const pasted = addPaste(store, copy.key, asCopied(text), '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d');
   assert.deepEqual(pasted, { ok: true, added: 8 });
   assert.deepEqual(byLabel(store, copy), byLabel(store, recipe));
 });
@@ -226,14 +232,13 @@ test('a reference to an entry with nothing in its text field is refused, since t
   assert.equal(refused.ok ? '' : refused.blank, nameless);
 });
 
-test('a type with more rows than one paste takes exports them all, and one paste takes at most MAX_ROWS', (t) => {
+test('a type with more rows than one paste takes exports them all, and one paste takes at most MAX_ROWS', async (t) => {
   const store = world(t);
   const list = type(store, 'List', [field('Name', 'text', { required: true })]);
   for (let i = 0; i < MAX_ROWS + 1; i++) save(store, list, { Name: `row ${i}` });
-  const exported = entriesAsCsv(store, store.getType('list')!, SITE);
-  assert.ok(exported.ok);
-  assert.equal(fromCsv(exported.text).length, MAX_ROWS + 2);
-  const read = readPaste(store, store.getType('list')!, asCopied(exported.text));
+  const text = await textOf(entriesAsCsv(store, store.getType('list')!, SITE));
+  assert.equal(fromCsv(text).length, MAX_ROWS + 2);
+  const read = readPaste(store, store.getType('list')!, asCopied(text));
   assert.equal(read.ok, false);
 });
 
@@ -262,7 +267,9 @@ async function setUp(t: TestContext) {
   const login = await app.inject({ method: 'POST', url: '/admin/login', headers, payload: 'password=pw' });
   const cookie = String(login.headers['set-cookie']).split(';')[0]!;
   const get = (url: string, more: Record<string, string> = {}) => app.inject({ method: 'GET', url, headers: { host: HOST, cookie, ...more } });
-  return Object.assign(get, { nameless, store });
+  // Over a real line, where a file is still on its way after the first piece.
+  const listen = async (url: string) => fetch(`${await app.listen({ port: 0, host: '127.0.0.1' })}${url}`, { headers: { cookie } });
+  return Object.assign(get, { nameless, store, listen, close: () => app.close() });
 }
 
 test('the list page offers the download, and the download comes with its file name', async (t) => {
@@ -295,16 +302,15 @@ test('a refusal over one entry with no name links to that entry', async (t) => {
   assert.equal((await get(`/admin/types/host/entries/${get.nameless}`)).statusCode, 200);
 });
 
-test('a picture is written as its whole address, and paste asks for the column to be emptied', (t) => {
+test('a picture is written as its whole address, and paste asks for the column to be emptied', async (t) => {
   const store = world(t);
   const recipe = type(store, 'Recipe', [field('Title'), field('Photo', 'picture')]);
   const id = store.holdPicture(recipe.key, 'photo', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('soup') });
   save(store, recipe, { Title: 'Soup', Photo: { id, description: 'a bowl, not in the file' } });
   save(store, recipe, { Title: 'Toast' });
 
-  const exported = entriesAsCsv(store, store.getType('recipe')!, SITE);
-  assert.ok(exported.ok);
-  const rows = fromCsv(exported.text).sort();
+  const text = await textOf(entriesAsCsv(store, store.getType('recipe')!, SITE));
+  const rows = fromCsv(text).sort();
   assert.deepEqual(rows, [['Soup', `${SITE}/pictures/${id}`], ['Title', 'Photo'], ['Toast', '']]);
 
   const paste = readPaste(store, store.getType('recipe')!, `Title\tPhoto\nSoup\t${SITE}/pictures/${id}`);
@@ -329,4 +335,84 @@ test('the download takes its picture addresses from our own page it was asked fr
   assert.equal(await address({ referer: 'https://elsewhere.example/' }), ours);
   assert.equal(await address({ referer: 'https://elsewhere.example/admin/x', 'sec-fetch-site': 'cross-site' }), ours);
   assert.equal(await address({ referer: 'nonsense' }), ours);
+});
+
+// People go on working while a big file is on its way (#172).
+test('a big type goes out in pieces, and what happens in between is in the file or not, never half', async (t) => {
+  const store = world(t);
+  type(store, 'Person', [field('Name', 'text')]);
+  const ana = save(store, store.getType('person')!, { Name: 'Ana' });
+  const recipe = recipeType(store, 'Recipe');
+  const ids = Array.from({ length: 500 }, (_, i) => save(store, recipe, { Title: `Dish ${i}`, Price: i, Cook: ana }));
+  const exported = entriesAsCsv(store, recipe, SITE);
+  assert.ok(exported.ok);
+  let text = String((await exported.pieces.next()).value);
+  assert.ok(text.includes('Dish 0') && !text.includes('Dish 499'), 'the first piece is not all of it');
+
+  assert.ok(updateEntry(store, 'recipe', ids[450]!, 1, { title: 'Changed' }).ok);
+  assert.ok(updateEntry(store, 'recipe', ids[0]!, 1, { title: 'Too late' }).ok);
+  assert.ok(deleteEntry(store, 'recipe', ids[451]!, 1, 'every').ok);
+  // A choice nobody had when it started, a column taken off, and an entry more.
+  const now = store.getType('recipe')!;
+  const kept = now.fields.filter((f) => f.key !== 'price').map((f): FieldChange => ({ from: f.key, label: f.label, kind: f.kind, required: f.required, ...(f.target && { target: f.target }) }));
+  const season = kept.find((f) => f.from === 'season')!;
+  season.choices = [{ from: 'spring', label: 'Spring' }, { from: 'late_summer', label: 'Late summer' }, { label: 'Winter' }];
+  const changed = changeType(store, 'recipe', { version: now.version, label: now.label, fields: kept });
+  assert.ok(changed.ok, JSON.stringify(changed));
+  store.removeValues('recipe', 'price');
+  assert.ok(updateEntry(store, 'recipe', ids[452]!, 1, { season: 'winter' }).ok);
+  assert.ok(createEntry(store, 'recipe', { title: 'One more' }).ok);
+
+  for await (const piece of exported.pieces) text += piece;
+  const rows = fromCsv(text);
+  assert.deepEqual(rows[0], ['Title', 'Method', 'Price', 'Made on', 'Vegan', 'Season', 'Cook']);
+  assert.ok(rows.every((row) => row.length === 7));
+  const titles = rows.slice(1).map((row) => row[0]);
+  assert.equal(new Set(titles).size, 500, 'one deleted, one more, none twice');
+  assert.deepEqual([titles[0], titles[450], titles.at(-1)], ['Dish 0', 'Changed', 'One more']);
+  assert.ok(!titles.includes('Dish 451'));
+  assert.equal(rows.find((row) => row[0] === 'Dish 452')![5], 'Winter');
+});
+
+test('huge entries go out a few at a time', async (t) => {
+  const store = world(t);
+  type(store, 'Person', [field('Name')]);
+  const recipe = recipeType(store, 'Recipe');
+  for (let i = 0; i < 6; i++) save(store, recipe, { Title: `Dish ${i}`, Method: 'x'.repeat(400_000) });
+  const exported = entriesAsCsv(store, recipe, SITE);
+  assert.ok(exported.ok);
+  const sizes: number[] = [];
+  for await (const piece of exported.pieces) sizes.push(piece.length);
+  assert.equal(sizes.length, 3);
+});
+
+test('a name that goes missing halfway breaks the download off: a file with a hole in it would look finished', async (t) => {
+  const get = await setUp(t);
+  const { store } = get;
+  const cook = save(store, store.getType('person')!, { Name: 'Bo' });
+  // Enough that it can't all be waiting in the line already.
+  for (let i = 0; i < 40; i++) save(store, store.getType('recipe')!, { Title: `Dish ${i}`, Method: 'x'.repeat(900_000), Cook: cook });
+  const { body, status } = await get.listen('/admin/types/recipe/export.csv');
+  assert.equal(status, 200);
+  const reader = body!.getReader();
+  await reader.read();
+  // Nobody can do this in the admin while Name is required, but it isn't always.
+  store.updateEntry('person', cook, 1, {});
+  await assert.rejects(async () => {
+    while (!(await reader.read()).done);
+  });
+});
+
+test('stopping does not wait for a download on a slow line', async (t) => {
+  const get = await setUp(t);
+  for (let i = 0; i < 40; i++) save(get.store, get.store.getType('recipe')!, { Title: `Dish ${i}`, Method: 'x'.repeat(900_000) });
+  const { body } = await get.listen('/admin/types/recipe/export.csv');
+  const reader = body!.getReader();
+  await reader.read();
+  const start = performance.now();
+  await get.close();
+  assert.ok(performance.now() - start < 2000);
+  await assert.rejects(async () => {
+    while (!(await reader.read()).done);
+  });
 });

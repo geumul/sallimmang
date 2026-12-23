@@ -13,6 +13,8 @@ File layout: 7.
 - After a save, the entry's page says what the other person changed and was kept, one line per field, with who did it when
   that's known: `Price is 12 now, changed by the token website while you had this open.` It's there even when nothing of
   yours was saved, so an undo after Back doesn't go quiet.
+- **Download all as CSV** no longer needs memory for the whole file, and nobody waits while it's made. Somebody may save while it
+  runs: an entry is in the file as it was when its turn came.
 
 ## 0.3.0
 

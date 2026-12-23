@@ -6,6 +6,7 @@
 // loggedOutPage).
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { Readable } from 'node:stream';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   brokenPage,
@@ -696,6 +697,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
+  // Files on their way out. A slow line takes one for minutes, and stopping can't wait for that: docker kills after ten
+  // seconds. Cut off, the browser says the download failed.
+  const downloads = new Set<Readable>();
+  app.addHook('preClose', async () => {
+    for (const file of downloads) file.destroy();
+  });
+
   // Every entry of a type as a csv file, in the shape paste reads back (#121). A download, so nothing is changed by it.
   app.get<{ Params: { key: string } }>('/types/:key/export.csv', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
@@ -703,11 +711,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (type.fields.every((field) => field.hidden)) return reply.redirect(`/admin/types/${type.key}/entries`, 303);
     const exported = entriesAsCsv(store, type, ownAddress(request));
     if (!exported.ok) return sendHtml(reply, 422, exportRefusedPage(exported.problem, exported.from, exported.target, exported.blank));
+    const file = Readable.from(exported.pieces, { objectMode: false });
+    downloads.add(file);
+    file.once('close', () => downloads.delete(file));
     return reply
       .code(200)
       .type('text/csv; charset=utf-8')
       .header('content-disposition', `attachment; filename="${type.key}.csv"`)
-      .send(exported.text);
+      .send(file);
   });
 
   // A blank form's address carries the id its entry will get. After Back a browser can fetch the form again and put the
