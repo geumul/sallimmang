@@ -715,6 +715,7 @@ export const BACK = {
   putUnder: 'Put back. Apps get it now. A box with a waiting change still shows that change.',
   thrown: 'Waiting changes thrown away.',
   brought: 'Brought back, not published.',
+  nothing: 'Nothing to bring back. Apps already get all of it.',
   cleared: 'Earlier saves deleted.',
   unpublished: 'Saved, not published.',
   published: 'Published.',

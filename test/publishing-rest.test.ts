@@ -169,6 +169,20 @@ test('earlier saves list what was thrown away, and a newer change to the same bo
   assert.equal(refused.status, 422);
   assert.equal(said(refused.page), 'Publish or throw away the newer changes first.');
   assert.deepEqual(waiting(), { price: 17 });
+  // Both things it says to do work from the page it says it on.
+  assert.match(refused.page, new RegExp(`<a href="${url}/throw-away">Throw away waiting changes</a>`));
+  const published = await post(url, { ...boxesOf(refused.page, /class="sheet"/), publish: '1' });
+  assert.equal(said(published.page), 'Published.');
+});
+
+test('bringing back what has been published since says apps have it', async (t) => {
+  const { open, post, save, out, waiting, url } = await shop(t);
+  await save({ f_price: '15' });
+  await post(`${url}/throw-away`, boxesOf(await open(`${url}/throw-away`), /throw-away/));
+  const form = boxesOf(await open(`${url}/saves`), /bring-back/);
+  await post(url, { ...boxesOf(await open(), /class="sheet"/), f_price: '15', publish: '1' });
+  assert.equal(said((await post(`${url}/bring-back`, form)).page), 'Nothing to bring back. Apps already get all of it.');
+  assert.deepEqual([out().price, waiting()], [15, undefined]);
 });
 
 test('the delete page says what waits goes with it', async (t) => {

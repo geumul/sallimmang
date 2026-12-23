@@ -1081,9 +1081,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const thrown = store.getThrown(type.key, version);
     if (thrown?.id !== entry.id) return reply.redirect(store.getWaiting(type.key, entry.id) ? `${own}?back=brought` : own, 303);
     const result = bringBack(store, type.key, version);
-    if (result.ok) return reply.redirect(`${own}?back=${result.waiting ? 'brought' : 'same'}`, 303);
+    if (result.ok) return reply.redirect(`${own}?back=${result.waiting ? 'brought' : 'nothing'}`, 303);
     if (result.reason !== 'clash') return reply.redirect(own, 303);
-    return sendForm(reply, 422, { ...ownForm(type, entry), refusal: 'Publish or throw away the newer changes first.' });
+    // This button's form says nothing about what's waiting. The page has to, or Publish and Throw away on it don't work.
+    return sendForm(reply, 422, { ...ownForm(type, entry), fresh: true, refusal: 'Publish or throw away the newer changes first.' });
   });
 
   // Who's reading the page, if it's a person.
