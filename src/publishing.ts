@@ -110,15 +110,21 @@ export function saveWaiting(
     const mine: [string, unknown][] = [];
     // The boxes that were saved with what's published now on the screen.
     const saw = new Set<string>();
+    // The boxes typed back to what's published. By the box's text: a script's line endings aren't a form's.
+    const back = new Set<string>();
     const clashes: string[] = [];
     for (const box of boxes) {
       if (box.opened === undefined) return { ok: false, reason: 'stale' };
       const there = markOf(shown.get(box.key) ?? '');
       const typed = markOf(box.text);
+      const out = markOf(published.get(box.key) ?? '');
       if (box.opened === there) {
-        if (typed !== box.opened) mine.push([box.key, box.value]);
+        if (typed !== box.opened) {
+          mine.push([box.key, box.value]);
+          if (typed === out) back.add(box.key);
+        }
       } else if (typed !== box.opened && typed !== there) clashes.push(box.key);
-      if ((box.live ?? box.opened) === markOf(published.get(box.key) ?? '')) saw.add(box.key);
+      if ((box.live ?? box.opened) === out) saw.add(box.key);
     }
     if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
     const valid = checked(store, found.type, Object.fromEntries(mine));
@@ -129,7 +135,7 @@ export function saveWaiting(
     for (const [key] of mine) data[key] = valid.data[key];
     for (const key of Object.keys(data)) {
       // Put back to what's published: nothing is waiting in this box any more.
-      if (same(data[key], at(live, key))) {
+      if (back.has(key) || same(data[key], at(live, key))) {
         delete data[key];
         delete was[key];
       } else if (saw.has(key) || !Object.hasOwn(was, key)) was[key] = valueMark(at(live, key));
@@ -263,8 +269,9 @@ export function bringBack(store: Store, typeKey: string, version: number, by: Wr
     }
     if (current) store.forgetThrown(version);
     else store.unthrow(version);
-    // A new version either way, so a page from before it was thrown away is stale.
-    const kept = store.putWaiting({ type: typeKey, id, isNew, data, was }, current ? by : 'same');
+    // A new version either way, so a page from before it was thrown away is stale. The name stays unless something is added.
+    const added = current !== undefined && !isDeepStrictEqual(data, current.data);
+    const kept = store.putWaiting({ type: typeKey, id, isNew, data, was }, added ? by : 'same');
     return { ok: true, id, waiting: kept };
   });
 }

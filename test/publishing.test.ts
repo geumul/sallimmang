@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sentBoxes, valuesOf } from '../src/admin-entries.ts';
 import { restoreEntry, updateEntry } from '../src/entries.ts';
+import { entriesAsCsv } from '../src/export-csv.ts';
 import { markOf } from '../src/marks.ts';
 import { addWaiting, bringBack, publish, saveWaiting, throwAway, type Kept } from '../src/publishing.ts';
+import { searchEntries } from '../src/search.ts';
 import type { Data, Entry, Store } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { readTypeFile, loadTypes, tryTypes, writeTypeFile } from '../src/type-file.ts';
@@ -78,24 +80,36 @@ function forms(store: Store) {
   return { open, save, out, script, added };
 }
 
-test('a price saved and not published: the API, the list, references and the file for apps still say the old one', async (t) => {
+test('a price saved and not published: the API, the list, search, the CSV and references still say the old one', async (t) => {
   const { store, app, add, save, out } = await shop(t);
   const dal = add('dish', { name: 'Dal', price: 12 });
   const rice = add('dish', { name: 'Rice' });
-  save(dal.id, { price: '15', with: rice.id });
+  save(dal.id, { price: '15', with: rice.id, constructor: 'smoky' });
+  const found = async (word: string) => (await searchEntries(store, store.getType('dish')!, [word], { limit: 5 }))!.entries.length;
+  const csv = async () => {
+    const file = entriesAsCsv(store, store.getType('dish')!, 'https://example.test');
+    assert.ok(file.ok);
+    let text = '';
+    for await (const piece of file.pieces) text += piece;
+    return text;
+  };
+  assert.equal(await found('smoky'), 0);
+  assert.doesNotMatch(await csv(), /smoky|15/);
   const { secret } = issueToken(store, { name: 'site', access: 'read', types: 'every' });
   const read = async (path: string) => (await app.inject({ url: `/api${path}`, headers: { authorization: `Bearer ${secret}` } })).json();
   assert.deepEqual((await read(`/types/dish/entries/${dal.id}`)).data.price, 12);
   assert.equal((await read('/types/dish/entries?data.price=15')).entries.length, 0);
   assert.deepEqual(store.getEntry('dish', dal.id), dal);
   assert.deepEqual(store.referrers(rice.id), []);
-  assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { price: 15, with: rice.id });
+  assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { price: 15, with: rice.id, constructor: 'smoky' });
 
   assert.deepEqual(out(dal.id), { ok: true, id: dal.id });
   assert.equal((await read(`/types/dish/entries/${dal.id}`)).data.price, 15);
   assert.equal(store.referrers(rice.id).length, 1);
   assert.equal(store.getWaiting('dish', dal.id), undefined);
   assert.equal(store.listSaves('dish', dal.id)[0]!.data.price, 12);
+  assert.equal(await found('smoky'), 1);
+  assert.match(await csv(), /15.*smoky/);
 });
 
 test('what a script changed meanwhile: another box, both are in; the same box, refused and nothing written', async (t) => {
@@ -166,6 +180,14 @@ test('a box put back to what is published waits no more, and a save with nothing
   save(dal.id, { price: '12' });
   assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { name: 'Daal' });
   save(dal.id, { name: 'Dal' });
+  assert.equal(store.getWaiting('dish', dal.id), undefined);
+});
+
+test('typed back to what is published, it is, whatever line endings a script wrote there', async (t) => {
+  const { store, add, save } = await shop(t);
+  const dal = add('dish', { name: 'Dal', constructor: 'one\r\ntwo' });
+  save(dal.id, { constructor: 'three' });
+  save(dal.id, { constructor: 'one\r\ntwo' });
   assert.equal(store.getWaiting('dish', dal.id), undefined);
 });
 

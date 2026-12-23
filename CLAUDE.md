@@ -77,7 +77,7 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     waiting has no `ref` rows and isn't looked at by type changes or deletes: the validator has its say at publishing. A
     deleted entry keeps it and brings it back. Thrown away it's kept 30 days, and brought back it waits, never published. A
     new entry that isn't published is a row there and nothing else, and freezes its type's keys like any entry. Removing a
-    field's values takes them out of `waiting` too. Publishing can't be turned off while something waits.
+    field's values takes them out of `waiting` too. Publishing can't be turned off while something waits on an entry that's there or new.
 
 ## Rules for the code
 
