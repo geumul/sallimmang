@@ -642,19 +642,18 @@ export function tokensPage(
     created?: { name: string; secret: string; types: Opens };
     // A refused form, as it was sent.
     sent?: { name: string; access: string | null; types: readonly string[] };
+    deleted?: boolean;
   },
 ): Html {
   const { sent } = options;
   const labels = new Map(types.map((type) => [type.key, type.label]));
-  const named = (opens: Opens): string =>
-    opens === 'every'
-      ? 'every type, also ones added later'
-      : opens.map((key) => labels.get(key) ?? key).join(', ') || 'none, so it opens nothing';
+  const named = (opens: Opens): string => typesOpened(opens, labels);
   return layout(
     'Tokens',
     html`<h1>Tokens</h1>
 <p>A token is a password for a program. With one it can see the entries of the types you tick, or also change them, without your admin password.</p>
 ${options.created ? created(options.created, named(options.created.types)) : ''}
+${options.deleted ? status("Token deleted. A program that used it can't get in with it any more.") : ''}
 ${notice(options.notice)}
 <h2>Make a token</h2>
 ${
@@ -684,12 +683,35 @@ ${
         (token) => html`<li>
 <b>${token.name}</b> <span class="when">${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time></span>
 <p>Types: ${named(token.types)}</p>
-<form method="post" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
+<form method="get" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
 </li>`,
       )}</ul>`
 }`,
     true,
   );
+}
+
+// Asks before a token goes. `made` says which token was asked about: a new one can get a deleted one's id, and a page
+// left open must not delete that one instead.
+export function tokenDeletePage(token: Token, types: TypeRecord[]): Html {
+  const labels = new Map(types.map((type) => [type.key, type.label]));
+  return layout(
+    'Delete this token?',
+    html`<h1>Delete this token?</h1>
+<p>"${token.name}" will be gone for good. A program that uses it stops working. This can't be undone.</p>
+<dl class="sheet"><dt>Access</dt><dd>${token.access === 'read' ? 'Read only' : 'Read and write'}</dd><dt>Types</dt><dd>${typesOpened(token.types, labels)}</dd><dt>Made</dt><dd><time datetime="${token.created}">${personTime(token.created)}</time></dd></dl>
+<form method="post" action="/admin/tokens/${token.id}/revoke">
+<input type="hidden" name="made" value="${token.created}">
+<p><button>Delete token</button></p>
+</form>
+<p><a href="/admin/tokens">Cancel, keep it</a></p>`,
+    true,
+  );
+}
+
+function typesOpened(opens: Opens, labels: ReadonlyMap<string, string>): string {
+  if (opens === 'every') return 'every type, also ones added later';
+  return opens.map((key) => labels.get(key) ?? key).join(', ') || 'none, so it opens nothing';
 }
 
 // One type to tick, saying which others it points at: without them the program gets ids it can't look up.

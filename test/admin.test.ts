@@ -277,11 +277,60 @@ test('a token is made once, works on the API, and stops working when revoked', a
   const listed = await send('GET', '/admin/tokens');
   assert.equal(listed.body.includes(secret), false, 'the list never shows the secret again');
 
-  const id = store.listTokens()[0]!.id;
-  const revoked = await send('POST', `/admin/tokens/${id}/revoke`, {});
+  const { id, created } = store.listTokens()[0]!;
+  const revoked = await send('POST', `/admin/tokens/${id}/revoke`, { form: { made: created } });
   assert.equal(revoked.statusCode, 303);
   const after = await app.inject({ method: 'GET', url: '/api/types', headers: { authorization: `Bearer ${secret}` } });
   assert.equal(after.statusCode, 401);
+});
+
+test('deleting a token asks first, then says it is gone', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  const { token } = issueToken(store, { name: 'website', access: 'read', types: ['recipe'] });
+  const url = `/admin/tokens/${token.id}/revoke`;
+
+  const list = await send('GET', '/admin/tokens');
+  assert.ok(list.body.includes(`<form method="get" action="${url}"><button>Delete website</button></form>`));
+
+  // The button on the list sends the question mark of an empty form.
+  const ask = await send('GET', `${url}?`);
+  assert.equal(ask.statusCode, 200);
+  assert.match(ask.body, /"website" will be gone for good\. A program that uses it stops working\. This can't be undone\./);
+  assert.match(ask.body, /<dt>Access<\/dt><dd>Read only<\/dd><dt>Types<\/dt><dd>Recipe<\/dd><dt>Made<\/dt>/);
+  assert.match(ask.body, /<a href="\/admin\/tokens">Cancel, keep it<\/a>/);
+  assert.equal(store.listTokens().length, 1, 'asking deletes nothing');
+
+  const made = /name="made" value="([^"]*)"/.exec(ask.body)![1]!;
+  const done = await send('POST', url, { form: { made } });
+  assert.equal(done.statusCode, 303);
+  assert.equal(done.headers.location, '/admin/tokens?deleted=1');
+  assert.equal(store.listTokens().length, 0);
+  const after = await send('GET', '/admin/tokens?deleted=1');
+  assert.match(after.body, /<div role="status" tabindex="-1" autofocus><p>Token deleted\./);
+
+  // Pressed twice, or the page gone back to.
+  assert.equal((await send('POST', url, { form: { made } })).headers.location, '/admin/tokens?deleted=1');
+  assert.equal((await send('GET', url)).headers.location, '/admin/tokens');
+});
+
+test('a page left open cannot delete the token that got the old one\'s id', async (t) => {
+  const { send, store, logIn } = await setUp(t);
+  await logIn();
+  const { token: old } = issueToken(store, { name: 'website', access: 'read', types: ['recipe'] });
+  store.deleteToken(old.id);
+  await new Promise((done) => setTimeout(done, 5));
+  const { token: next } = issueToken(store, { name: 'kitchen tablet', access: 'read', types: ['recipe'] });
+  assert.equal(next.id, old.id, 'SQLite hands the id out again');
+
+  const sent = await send('POST', `/admin/tokens/${old.id}/revoke`, { form: { made: old.created } });
+  // What they asked to delete is gone, so that's what it says, not a question about another one.
+  assert.equal(sent.headers.location, '/admin/tokens?deleted=1');
+  // A POST that says nothing about which token it means is asked.
+  const bare = await send('POST', `/admin/tokens/${old.id}/revoke`, {});
+  assert.equal(bare.statusCode, 409);
+  assert.match(bare.body, /"kitchen tablet" will be gone for good/);
+  assert.equal(store.listTokens().length, 1);
 });
 
 test('a token gets the types ticked, and says which', async (t) => {
