@@ -253,7 +253,8 @@ Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and
 `sallimmang-2026-12-24-0300.sqlite` and so on, and everybody can keep working while it makes one. The bottom of every admin page says
 when the last one was made, and if one fails, every page says why.
 
-- Use another disk. A copy next to the file dies with it. It needs room for nine times the file, and one more next to the file while it copies.
+- Make the folder on another disk, and name that folder, not the disk itself: `/mnt/backup/sallimmang`, not `/mnt/backup`. If the
+  disk isn't there, the folder isn't either, and the admin tells you. A copy next to the file dies with it. It needs room for nine times the file, and one more next to the file while it copies.
 - Give each sallimmang a folder of its own, or they throw away each other's copies.
 - Something you delete for good is still in the copies made before that, for up to 7 days.
 - Before a new version changes the layout of your file, it puts a copy there too.
