@@ -410,6 +410,8 @@ test('on the real server: a login is still good after a restart, and no secret i
 
   const second = await start(t, file);
   assert.equal((await fetch(`${second.base}/admin/types/tool/entries`, { headers: { cookie } })).status, 200);
+  // The answer can be here before the line in the log is.
+  await second.stop();
   assert.match(second.output(), /"method":"GET","url":"\/admin\/types\/tool\/entries","host":"[^"]+","remoteAddress":"127\.0\.0\.1","remotePort":\d+/);
 });
 
