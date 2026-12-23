@@ -36,7 +36,7 @@ async function withPassword(store: Store, name: string, by: number | null = null
 
 test('two names that read alike are one, and it stays taken by somebody who is out', (t) => {
   const { store } = opened(t);
-  for (const [one, same] of [['Émile', 'émile'], ['Straße', 'STRASSE'], ['ΟΔΟΣ', 'οδοσ'], ['김 안나', ' 김  안나 '.normalize('NFD')], ['Ana', 'A​NA'], ['Bo', 'Ｂｏ']] as const) {
+  for (const [one, same] of [['Émile', 'émile'], ['Straße', 'STRASSE'], ['Weiß', 'WEIẞ'], ['ΟΔΟΣ', 'οδοσ'], ['김 안나', ' 김  안나 '.normalize('NFD')], ['Ana', 'A​NA'], ['Bo', 'Ｂｏ']] as const) {
     const first = add(store, one);
     assert.deepEqual(addPerson(store, { name: same, kind: 'owner' }), { ok: false, reason: 'taken' }, same);
     store.takeOut(first.id);
@@ -94,11 +94,44 @@ test('taken out is out on the next click, with every link they made, and the one
   assert.equal(linkFor(store, hers), undefined);
   assert.equal(await logIn(store, 'Ana', GOOD), undefined);
   assert.equal(makeLink(store, ana.id, null), undefined);
+  // A form she sent while she was in, that arrived after.
+  assert.equal(makeLink(store, bo.id, ana.id), undefined);
+  // The old password doesn't wait for her to come back.
+  assert.equal(store.getPerson(ana.id)?.password, null);
   assert.equal(store.getPerson(bo.id)?.password?.from, ana.id);
   const since = store.getPerson(ana.id)?.out;
   assert.ok(since);
   store.takeOut(ana.id);
   assert.equal(store.getPerson(ana.id)?.out, since);
+});
+
+test("who made the link somebody's password came from stays, whatever they do about it themselves", async (t) => {
+  const { store } = opened(t);
+  const ana = await withPassword(store, 'Ana');
+  const bo = await withPassword(store, 'Bo', ana.id);
+  assert.ok((await setPassword(store, makeLink(store, bo.id, bo.id)!, 'another long one')).ok);
+  assert.equal(store.getPerson(bo.id)?.password?.from, ana.id);
+  assert.ok((await setPassword(store, makeLink(store, bo.id, null)!, GOOD)).ok);
+  assert.equal(store.getPerson(bo.id)?.password?.from, null);
+});
+
+test('folding a name twice is folding it once, and capitals never matter, for every character there is', () => {
+  const odd: string[] = [];
+  for (let code = 0; code <= 0x10ffff; code++) {
+    const one = String.fromCodePoint(code);
+    const folded = foldName(one);
+    if (foldName(folded) !== folded || foldName(one.toLowerCase()) !== folded || foldName(one.toUpperCase()) !== folded || foldName(one.normalize('NFD')) !== folded) odd.push(code.toString(16));
+  }
+  assert.deepEqual(odd, []);
+});
+
+test("a kind this version doesn't know is an editor", (t) => {
+  const { store, path } = opened(t);
+  const { id } = add(store, 'Ana');
+  const raw = new DatabaseSync(path);
+  raw.prepare("UPDATE person SET kind = 'admin'").run();
+  raw.close();
+  assert.equal(store.getPerson(id)?.kind, 'editor');
 });
 
 test('taken out, or given another password, while the password is being checked: no login comes of it', async (t) => {
