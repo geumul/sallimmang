@@ -75,6 +75,15 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     the same page is always the same letters. So every way in goes through `richToKeep`, and what's stored is never checked again.
     A `*`, a `[` or a mark at the start of a line always means something, and what means nothing is refused, so it can get a meaning
     later. The API sends the HTML next to `data`, never in it, made each time and stored nowhere.
+18. Nothing unpublished goes into `entry` (#160). A type with `publishing` on can have changes waiting in `waiting`: only
+    the boxes that were changed. Each says who changed it and when (a person by id) and has a mark of what was published when
+    somebody last changed it, or was asked and picked, with that on the screen. A save that leaves a box alone leaves its
+    mark alone. Publishing puts them on the entry as it is by then, and a box that's published as something else meanwhile is refused,
+    never overwritten. The mark is of the stored value, not of a form's text, so it outlives a change to the forms. What's
+    waiting has no `ref` rows and isn't looked at by type changes or deletes: the validator has its say at publishing. A
+    deleted entry keeps it and brings it back. Thrown away it's kept 30 days, and brought back it waits, never published. A
+    new entry that isn't published is a row there and nothing else, and freezes its type's keys like any entry. Removing a
+    field's values takes them out of `waiting` too. Publishing can't be turned off while something waits on an entry that's there or new.
 
 ## Rules for the code
 

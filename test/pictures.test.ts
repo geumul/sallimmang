@@ -273,13 +273,15 @@ test('a save and the sweep go to the pictures they need, and read no others', as
   save(store, entry.id, with_(id));
   t.mock.restoreAll();
 
-  const reads = plans.filter((line) => /^(SCAN|SEARCH) (picture|e|p)\b/.test(line));
+  const reads = plans.filter((line) => /^(SCAN|SEARCH) (picture|e|p|w)\b/.test(line));
   const expected = [
     /^SEARCH picture USING INDEX picture_held \(picked<\?\)$/, // the sweep
     /^SEARCH picture USING INDEX sqlite_autoindex_picture_1 \(id=\?\)$/, // taking a held one
     /^SEARCH picture USING INDEX picture_entry \(entry=\?\)$/, // letting one go
     /^SEARCH e USING INDEX sqlite_autoindex_entry_1 \(id=\?\)$/,
     /^SEARCH p USING INDEX \w+ \(entry=\?/,
+    /^SEARCH e USING INDEX waiting_entry \(entry=\?\)$/, // held by what's waiting
+    /^SEARCH w USING INDEX waiting_entry \(entry=\?\)$/,
   ];
   for (const pattern of expected) assert.ok(reads.some((line) => pattern.test(line)), `${pattern} in ${reads.join(', ')}`);
   assert.deepEqual(reads.filter((line) => !expected.some((pattern) => pattern.test(line))), []);

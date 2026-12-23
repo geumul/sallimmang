@@ -23,7 +23,7 @@ import { openStore, type Store } from '../src/store.ts';
 import { addPerson, logIn, makeLink, secretFor, setPassword } from '../src/people.ts';
 import { issueToken } from '../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
-import { FILE_VERSION } from '../src/type-file.ts';
+import { writeTypeFile, FILE_VERSION } from '../src/type-file.ts';
 
 const file = fileURLToPath(new URL('../docs/refusals.md', import.meta.url));
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -426,11 +426,19 @@ async function collect(t: TestContext): Promise<string> {
     const removedChoiceFile = JSON.stringify({ sallimmang: FILE_VERSION, types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'title', label: 'Title', kind: 'choice', required: false, removed: true, choices: [{ key: 'Soup Bowl', label: 'Soup' }] }] }] });
     say('A removed choice field whose choice key is not a key, in the file', await load(removedChoiceFile));
 
+    say('Publishing in a file that says version 7 (changed by hand)', await load(JSON.stringify({ sallimmang: 7, types: [{ key: 'recipe', label: 'Recipe', publishing: true, fields: [] }] })));
+
     withRecipe(store);
     addRecipe(store);
     const required = recipe({ fields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'minutes', label: 'Minutes', kind: 'number', required: true }] });
     say('Asks for something the entries here don\'t meet', await load(required));
     say('The type here changed after the preview', await admin('POST', '/admin/load-types/yes', { form: { file: field({}), seen: '{"recipe":0}' } }));
+    // Turning publishing off takes a file until there's a box for it on the type's page.
+    const type = store.getType('recipe')!;
+    store.updateType('recipe', { label: type.label, fields: type.fields, publishing: true });
+    const waits = store.listEntries('recipe').entries[0]!;
+    store.putWaiting({ type: 'recipe', id: waits.id, isNew: false, data: { title: 'Stew' }, was: { title: { mark: '', by: 'admin', at: '' } } }, true);
+    say('A file that turns publishing off while something waits', await load(writeTypeFile([{ ...type, publishing: false }])));
   }
 
   section('Admin: entries');

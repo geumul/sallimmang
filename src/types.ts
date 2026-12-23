@@ -53,6 +53,8 @@ export type TypeChange = {
   label: string;
   fields: FieldChange[];
   removed?: RemovedField[];
+  // Whether a change can be saved without apps getting it (#160). Absent keeps what the type has.
+  publishing?: boolean;
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
@@ -110,7 +112,7 @@ function keyProblem(key: string): string | undefined {
 
 export function createType(
   store: Store,
-  input: { key?: string; label: string; fields: FieldChange[]; removed?: RemovedField[] },
+  input: { key?: string; label: string; fields: FieldChange[]; removed?: RemovedField[]; publishing?: boolean },
   // For a type file, whose types may point at one that isn't written yet. The caller then asks referenceProblem about
   // each once they're all in, and undoes everything if there is one.
   checkReferencesLater = false,
@@ -131,7 +133,7 @@ export function createType(
       const problem = referenceProblem(store, { key, label, fields: planned.fields }, input.fields);
       if (problem) return problem;
     }
-    const type = store.createType({ key, label, fields: planned.fields });
+    const type = store.createType({ key, label, fields: planned.fields, publishing: input.publishing });
     return { ok: true, type };
   });
 }
@@ -183,8 +185,18 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
       if (blocked) return blocked;
     }
 
+    // Off with something waiting would be choosing between publishing it and losing it for them.
+    const waiting = change.publishing === false && current.publishing ? store.waitingIds(key) : [];
+    if (waiting.length > 0) {
+      const one = waiting.length === 1;
+      const message =
+        `Publishing can't be turned off for "${current.label}" yet: ${one ? '1 entry has a change' : `${waiting.length} entries have changes`} ` +
+        `waiting to be published. Publish ${one ? 'it' : 'them'} or throw ${one ? 'it' : 'them'} away first.`;
+      return { ok: false, message, entries: waiting, pointers: [] };
+    }
+
     if (newKey !== key) store.renameType(key, newKey);
-    const type = store.updateType(newKey, { label, fields: planned.fields });
+    const type = store.updateType(newKey, { label, fields: planned.fields, publishing: change.publishing });
     // Whoever pointed at the old key follows. Their version goes up, so a form that was open on one is stale.
     if (newKey !== key) {
       for (const other of store.listTypes()) {

@@ -50,7 +50,29 @@ export type TypeRecord = {
   // True once the type has ever had an entry. Deleting the last entry does not clear it.
   hasEntries: boolean;
   created: string;
+  // Editors can save a change without apps getting it, and publish it later (#160). Only there when it's on.
+  publishing?: boolean;
 };
+
+// What's saved for an entry and not published (#160): only the boxes that were changed. `data` is like an entry's, null
+// for an emptied box. `was` has the same keys. `version` is from the save counter, so none comes twice. `isNew`: the entry
+// has never been published, and this is all there is of it.
+export type Waiting = {
+  id: string;
+  type: string;
+  isNew: boolean;
+  data: Data;
+  was: Record<string, Box>;
+  version: number;
+  // When what's in any box last changed. Who did is per box.
+  at: string;
+  // Set once it's thrown away. It's kept DAYS_KEPT days, to be brought back.
+  thrown?: { at: string; by: Writer | null };
+};
+
+// One box that's waiting. `mark` is of what was published when somebody last changed the box, or was asked and picked,
+// with that on the screen (publishing.ts). `by` and `at` are who last changed what's in it, and when.
+export type Box = { mark: string; by: Writer | null; at: string };
 
 export type Data = Record<string, unknown>;
 
@@ -322,18 +344,47 @@ CREATE TEMP TRIGGER picture_entry_saved AFTER UPDATE OF data ON main.entry BEGIN
 CREATE TEMP TRIGGER picture_entry_gone AFTER DELETE ON main.entry BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.id); END;
 CREATE TEMP TRIGGER picture_past_changed AFTER UPDATE OF data ON main.past BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.entry); END;
 CREATE TEMP TRIGGER picture_past_gone AFTER DELETE ON main.past BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.entry); END;
+CREATE TEMP TRIGGER picture_waiting_new AFTER INSERT ON main.waiting BEGIN INSERT OR IGNORE INTO picture_check VALUES (NEW.entry); END;
+CREATE TEMP TRIGGER picture_waiting_saved AFTER UPDATE OF data ON main.waiting BEGIN INSERT OR IGNORE INTO picture_check VALUES (NEW.entry); END;
+CREATE TEMP TRIGGER picture_waiting_gone AFTER DELETE ON main.waiting BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.entry); END;
 `;
 
 // The id of the picture in a row's data, under the field of the picture being asked about. Keys are letters, numbers
 // and underscores, so one is safe inside a quoted JSON path.
 const PICTURE_IN = (data: string): string => `json_extract(${data}, '$."' || picture.field || '".id')`;
 
+// Changes that are saved and not published (#160), next to `entry`: nothing unpublished goes in there, so whatever reads
+// it can't give one away. One row for each entry that has any, and one for each that was thrown away, until it's swept.
+// `entry` has no foreign key: a new one isn't there yet, and a deleted one keeps its row. No `ref` rows either, so what's
+// waiting holds nobody back. A type has `publishing` off until somebody turns it on.
+const SCHEMA_8 = `
+ALTER TABLE type ADD COLUMN publishing INTEGER NOT NULL DEFAULT 0 CHECK (publishing IN (0, 1));
+CREATE TABLE waiting (
+  n INTEGER PRIMARY KEY,
+  entry TEXT NOT NULL,
+  type TEXT NOT NULL REFERENCES type(key),
+  new INTEGER NOT NULL CHECK (new IN (0, 1)),
+  data TEXT NOT NULL,
+  was TEXT NOT NULL,
+  version INTEGER NOT NULL UNIQUE,
+  saved TEXT NOT NULL,
+  thrown TEXT,
+  thrown_by TEXT,
+  thrown_by_made TEXT,
+  thrown_by_person INTEGER REFERENCES person(id)
+);
+CREATE INDEX waiting_entry ON waiting (entry);
+CREATE UNIQUE INDEX waiting_one ON waiting (entry) WHERE thrown IS NULL;
+CREATE INDEX waiting_type ON waiting (type) WHERE thrown IS NULL;
+CREATE INDEX waiting_thrown ON waiting (thrown) WHERE thrown IS NOT NULL;
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
+type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string; publishing: number };
 type EntryRow = {
   id: string;
   type: string;
@@ -354,6 +405,19 @@ type PastRow = Omit<EntryRow, 'id'> & {
   gone_by: string | null;
   gone_by_made: string | null;
   gone_by_person: number | null;
+};
+type WaitingRow = {
+  entry: string;
+  type: string;
+  new: number;
+  data: string;
+  was: string;
+  version: number;
+  saved: string;
+  thrown: string | null;
+  thrown_by: string | null;
+  thrown_by_made: string | null;
+  thrown_by_person: number | null;
 };
 type TokenRow = {
   id: number;
@@ -383,6 +447,7 @@ function toType(row: TypeRow): TypeRecord {
     version: row.version,
     hasEntries: row.has_entries === 1,
     created: row.created,
+    ...(row.publishing === 1 ? { publishing: true } : {}),
   };
 }
 
@@ -494,6 +559,9 @@ export class Store {
 
   #sweep(): void {
     const old = cutoff();
+    // A deleted entry goes with its earlier saves, and what was waiting on it. That first, while `past` still says which.
+    this.#db.prepare('DELETE FROM waiting WHERE entry IN (SELECT entry FROM past WHERE deleted = 1 AND gone < ?)').run(old);
+    this.#db.prepare('DELETE FROM waiting WHERE thrown < ?').run(old);
     // A deleted entry goes with its earlier saves.
     this.#db.prepare('DELETE FROM past WHERE entry IN (SELECT entry FROM past WHERE deleted = 1 AND gone < ?)').run(old);
     // A day's first that's past its 30 days stays only as one of the newest. Each is looked at once.
@@ -516,19 +584,20 @@ export class Store {
     if (!this.#db.prepare('SELECT 1 FROM picture_check LIMIT 1').get()) return;
     // Taken one by one, by id, from what the touched entries hold. As one UPDATE, SQLite started from the held pictures
     // and walked every entry of their type on every save.
+    const held = (table: string, id: string): string =>
+      `SELECT e.${id} AS entry, e.type AS type, value.key AS field, value.value ->> 'id' AS id FROM picture_check ` +
+      `CROSS JOIN ${table} AS e ON e.${id} = picture_check.entry CROSS JOIN json_each(e.data) AS value ` +
+      "WHERE value.type = 'object'";
     const has = this.#db
-      .prepare(
-        "SELECT e.id AS entry, e.type AS type, value.key AS field, value.value ->> 'id' AS id FROM picture_check " +
-          'CROSS JOIN entry AS e ON e.id = picture_check.entry CROSS JOIN json_each(e.data) AS value ' +
-          "WHERE value.type = 'object'",
-      )
+      .prepare(`${held('entry', 'id')} UNION ALL ${held('waiting', 'entry')}`)
       .all() as { entry: string; type: string; field: string; id: string }[];
     const take = this.#db.prepare('UPDATE picture SET entry = ? WHERE id = ? AND entry IS NULL AND type = ? AND field = ?');
     for (const one of has) take.run(one.entry, one.id, one.type, one.field);
     this.#db.exec(
         'DELETE FROM picture WHERE entry IN (SELECT entry FROM picture_check) ' +
         `AND NOT EXISTS (SELECT 1 FROM entry AS e WHERE e.id = picture.entry AND ${PICTURE_IN('e.data')} = picture.id) ` +
-        `AND NOT EXISTS (SELECT 1 FROM past AS p WHERE p.entry = picture.entry AND ${PICTURE_IN('p.data')} = picture.id);` +
+        `AND NOT EXISTS (SELECT 1 FROM past AS p WHERE p.entry = picture.entry AND ${PICTURE_IN('p.data')} = picture.id) ` +
+        `AND NOT EXISTS (SELECT 1 FROM waiting AS w WHERE w.entry = picture.entry AND ${PICTURE_IN('w.data')} = picture.id);` +
         'DELETE FROM picture_check',
     );
   }
@@ -582,13 +651,13 @@ export class Store {
 
   // Types
 
-  createType(type: { key: string; label: string; fields: FieldDef[] }): TypeRecord {
+  createType(type: { key: string; label: string; fields: FieldDef[]; publishing?: boolean }): TypeRecord {
     if (this.getType(type.key)) throw new StoreError(`a type with key "${type.key}" already exists`);
     const created = now();
     this.#db
-      .prepare('INSERT INTO type (key, label, fields, version, has_entries, created) VALUES (?, ?, ?, 1, 0, ?)')
-      .run(type.key, type.label, JSON.stringify(type.fields), created);
-    return { key: type.key, label: type.label, fields: type.fields, version: 1, hasEntries: false, created };
+      .prepare('INSERT INTO type (key, label, fields, version, has_entries, created, publishing) VALUES (?, ?, ?, 1, 0, ?, ?)')
+      .run(type.key, type.label, JSON.stringify(type.fields), created, type.publishing ? 1 : 0);
+    return this.getType(type.key)!;
   }
 
   getType(key: string): TypeRecord | undefined {
@@ -603,12 +672,13 @@ export class Store {
 
   // Replaces the label and the field list, and moves the type to its next version. The key is not changed
   // here. The version check is the caller's job, and it happens in the same transaction.
-  updateType(key: string, patch: { label: string; fields: FieldDef[] }): TypeRecord {
+  updateType(key: string, patch: { label: string; fields: FieldDef[]; publishing?: boolean }): TypeRecord {
     const current = this.getType(key);
     const fields = current?.hasEntries ? this.#stamped(current.fields, patch.fields) : patch.fields;
+    const publishing = patch.publishing ?? current?.publishing === true;
     const result = this.#db
-      .prepare('UPDATE type SET label = ?, fields = ?, version = version + 1 WHERE key = ?')
-      .run(patch.label, JSON.stringify(fields), key);
+      .prepare('UPDATE type SET label = ?, fields = ?, publishing = ?, version = version + 1 WHERE key = ?')
+      .run(patch.label, JSON.stringify(fields), publishing ? 1 : 0, key);
     if (result.changes !== 1) throw new StoreError(`no type "${key}"`);
     return this.getType(key)!;
   }
@@ -622,18 +692,21 @@ export class Store {
 
   // Entries
 
-  // How many entries of a type have something under a field's key, now or in what's kept of them, deleted ones
+  // How many entries of a type have something under a field's key, now, waiting or in what's kept of them, deleted ones
   // included. Keys are letters, numbers and underscores, so one is safe inside a quoted JSON path.
   countValues(type: string, field: string): number {
     const path = `$."${field}"`;
     const row = this.#db
       .prepare(
-        'SELECT count(*) AS n FROM (' +
-          'SELECT id FROM entry WHERE type = ? AND json_extract(data, ?) IS NOT NULL ' +
-          'UNION SELECT entry FROM past WHERE type = ? AND json_extract(data, ?) IS NOT NULL ' +
-          'AND entry NOT IN (SELECT entry FROM past WHERE deleted = 1 AND gone < ?))',
+        'WITH expired AS (SELECT entry FROM past WHERE deleted = 1 AND gone < ?3) ' +
+          'SELECT count(*) AS n FROM (' +
+          'SELECT id FROM entry WHERE type = ?1 AND json_extract(data, ?2) IS NOT NULL ' +
+          'UNION SELECT entry FROM past WHERE type = ?1 AND json_extract(data, ?2) IS NOT NULL ' +
+          'AND entry NOT IN (SELECT entry FROM expired) ' +
+          'UNION SELECT entry FROM waiting WHERE type = ?1 AND json_extract(data, ?2) IS NOT NULL ' +
+          'AND (thrown IS NULL OR thrown >= ?3) AND entry NOT IN (SELECT entry FROM expired))',
       )
-      .get(type, path, type, path, cutoff()) as { n: number };
+      .get(type, path, cutoff()) as { n: number };
     return row.n;
   }
 
@@ -641,15 +714,17 @@ export class Store {
   countDeletedValues(type: string, field: string): number {
     const row = this.#db
       .prepare(
-        `SELECT count(*) AS n ${DELETED} AND EXISTS ` +
-          '(SELECT 1 FROM past AS kept WHERE kept.entry = past.entry AND json_extract(kept.data, ?) IS NOT NULL)',
+        `SELECT count(*) AS n ${DELETED} AND (EXISTS ` +
+          '(SELECT 1 FROM past AS kept WHERE kept.entry = past.entry AND json_extract(kept.data, ?3) IS NOT NULL) ' +
+          'OR EXISTS (SELECT 1 FROM waiting AS w WHERE w.entry = past.entry AND (w.thrown IS NULL OR w.thrown >= ?2) ' +
+          'AND json_extract(w.data, ?3) IS NOT NULL))',
       )
       .get(type, cutoff(), `$."${field}"`) as { n: number };
     return row.n;
   }
 
-  // Takes a field out of every entry of a type, and out of what's kept of them. Versions, times and the saved order stay as they are. Whether it may
-  // happen is the type rules' call.
+  // Takes a field out of every entry of a type, out of what's kept of them and out of what's waiting, thrown away too.
+  // Versions, times and the saved order stay as they are. Whether it may happen is the type rules' call.
   removeValues(type: string, field: string): void {
     const path = `$."${field}"`;
     this.transaction(() => {
@@ -659,8 +734,144 @@ export class Store {
       this.#db
         .prepare('UPDATE past SET data = json_remove(data, ?) WHERE type = ? AND json_type(data, ?) IS NOT NULL')
         .run(path, type, path);
+      this.#db
+        .prepare('UPDATE waiting SET data = json_remove(data, ?1), was = json_remove(was, ?1) WHERE type = ?2 AND json_type(data, ?1) IS NOT NULL')
+        .run(path, type);
+      // A change with no box left isn't one. A new entry is still an entry.
+      this.#db.prepare("DELETE FROM waiting WHERE type = ? AND new = 0 AND data = '{}'").run(type);
       this.#db.prepare('DELETE FROM ref WHERE field = ? AND source IN (SELECT id FROM entry WHERE type = ?)').run(field, type);
     });
+  }
+
+  // What's waiting. The rules are in publishing.ts.
+
+  getWaiting(type: string, id: string): Waiting | undefined {
+    const row = this.#db.prepare('SELECT * FROM waiting WHERE entry = ? AND thrown IS NULL AND +type = ?').get(id, type) as
+      | WaitingRow
+      | undefined;
+    return row && this.#toWaiting(row);
+  }
+
+  // The entries of a type that have something waiting, new ones too. Not deleted ones: what waits on those comes back
+  // with them.
+  waitingIds(type: string): string[] {
+    const rows = this.#db
+      .prepare(
+        'SELECT entry FROM waiting WHERE type = ? AND thrown IS NULL ' +
+          'AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY n',
+      )
+      .all(type) as { entry: string }[];
+    return rows.map((row) => row.entry);
+  }
+
+  // No entry has this id, or had it and is still kept, and none that's waiting.
+  isFreeId(id: string): boolean {
+    return (
+      this.#db
+        .prepare('SELECT 1 FROM entry WHERE id = ?1 UNION ALL SELECT 1 FROM past WHERE entry = ?1 UNION ALL SELECT 1 FROM waiting WHERE entry = ?1')
+        .get(id) === undefined
+    );
+  }
+
+  // Keeps what's waiting for an entry, instead of what was. `changed` is false when no box holds anything else than
+  // before, so the time on it stays. Returns the row as it is then, under a new version.
+  putWaiting(
+    waiting: { type: string; id: string; isNew: boolean; data: Data; was: Record<string, Box> },
+    changed: boolean,
+  ): Waiting {
+    const { type, id, isNew } = waiting;
+    return this.transaction(() => {
+      const record = this.getType(type);
+      if (!record) throw new StoreError(`no type "${type}"`);
+      const data = JSON.stringify(this.#ownPictures(record, id, waiting.data));
+      // A person by id only, so a new name is new here too (rule 15).
+      const was = JSON.stringify(waiting.was, (key, part: Writer | unknown) =>
+        key === 'by' && typeof part === 'object' && part !== null && 'person' in part ? { person: part.person } : part,
+      );
+      const version = this.#nextSeq();
+      const row = this.#db.prepare('SELECT n FROM waiting WHERE entry = ? AND thrown IS NULL').get(id) as { n: number } | undefined;
+      if (row) {
+        this.#db
+          .prepare('UPDATE waiting SET data = ?, was = ?, version = ?, saved = coalesce(?, saved) WHERE n = ?')
+          .run(data, was, version, changed ? now() : null, row.n);
+      } else {
+        this.#db
+          .prepare('INSERT INTO waiting (entry, type, new, data, was, version, saved) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(id, type, isNew ? 1 : 0, data, was, version, now());
+      }
+      // A new entry freezes the type's keys like a published one does, or its boxes would lose their fields.
+      if (!record.hasEntries) this.#db.prepare('UPDATE type SET has_entries = 1 WHERE key = ?').run(type);
+      return this.getWaiting(type, id)!;
+    });
+  }
+
+  // For good: it was published, or every box was put back.
+  removeWaiting(id: string): void {
+    this.transaction(() => {
+      this.#db.prepare('DELETE FROM waiting WHERE entry = ? AND thrown IS NULL').run(id);
+    });
+  }
+
+  throwWaiting(type: string, id: string, by: Writer | null): void {
+    this.transaction(() => {
+      this.#db
+        .prepare(
+          'UPDATE waiting SET thrown = ?, thrown_by = ?, thrown_by_made = ?, thrown_by_person = ? ' +
+            'WHERE entry = ? AND thrown IS NULL AND +type = ?',
+        )
+        .run(now(), ...columnsOf(by), id, type);
+    });
+  }
+
+  // One that was thrown away and is still kept, by its version.
+  getThrown(type: string, version: number): Waiting | undefined {
+    const row = this.#db.prepare('SELECT * FROM waiting WHERE version = ? AND thrown >= ? AND +type = ?').get(version, cutoff(), type) as
+      | WaitingRow
+      | undefined;
+    return row && this.#toWaiting(row);
+  }
+
+  // What was thrown away of one entry and is still kept, the last thrown first.
+  listThrown(type: string, id: string): Waiting[] {
+    const rows = this.#db
+      .prepare('SELECT * FROM waiting WHERE entry = ? AND thrown >= ? AND +type = ? ORDER BY thrown DESC, n DESC')
+      .all(id, cutoff(), type) as WaitingRow[];
+    return rows.map((row) => this.#toWaiting(row));
+  }
+
+  // Waits again. The entry mustn't have another one waiting.
+  unthrow(version: number): void {
+    this.transaction(() => {
+      this.#db
+        .prepare('UPDATE waiting SET thrown = NULL, thrown_by = NULL, thrown_by_made = NULL, thrown_by_person = NULL WHERE version = ?')
+        .run(version);
+    });
+  }
+
+  forgetThrown(version: number): void {
+    this.transaction(() => {
+      this.#db.prepare('DELETE FROM waiting WHERE version = ? AND thrown IS NOT NULL').run(version);
+    });
+  }
+
+  #toWaiting(row: WaitingRow): Waiting {
+    const was = JSON.parse(row.was) as Record<string, Box>;
+    for (const box of Object.values(was)) {
+      const by = box.by;
+      if (typeof by === 'object' && by !== null && 'person' in by) box.by = { person: by.person, name: this.getPerson(by.person)!.name };
+    }
+    return {
+      id: row.entry,
+      type: row.type,
+      isNew: row.new === 1,
+      data: JSON.parse(row.data) as Data,
+      was,
+      version: row.version,
+      at: row.saved,
+      ...(row.thrown === null
+        ? {}
+        : { thrown: { at: row.thrown, by: this.#writer(row.thrown_by, row.thrown_by_made, row.thrown_by_person) } }),
+    };
   }
 
   getEntry(type: string, id: string): Entry | undefined {
@@ -680,7 +891,12 @@ export class Store {
       if (!record) throw new StoreError(`no type "${type}"`);
       const had = this.#db.prepare('SELECT * FROM past WHERE entry = ? AND deleted = 1').get(wanted ?? '') as PastRow | undefined;
       const same = had?.type === type && isDeepStrictEqual(JSON.parse(had.data), JSON.parse(JSON.stringify(data)));
-      const free = wanted !== undefined && (!had || same) && !this.#db.prepare('SELECT 1 FROM entry WHERE id = ?').get(wanted);
+      const free =
+        wanted !== undefined &&
+        (!had || same) &&
+        !this.#db.prepare('SELECT 1 FROM entry WHERE id = ?').get(wanted) &&
+        // A new entry that's waiting has its id, published or not.
+        !this.#db.prepare('SELECT 1 FROM waiting WHERE entry = ? AND new = 1').get(wanted);
       const id = free ? wanted : randomUUID();
       const version = free && had ? had.version + 1 : 1;
       if (free && had) this.#db.prepare('DELETE FROM past WHERE n = ?').run(had.n);
@@ -829,6 +1045,7 @@ export class Store {
   // Takes everything kept of a deleted entry out, for good.
   removeDeleted(type: string, id: string): void {
     this.transaction(() => {
+      this.#db.prepare('DELETE FROM waiting WHERE entry = ? AND +type = ? AND NOT EXISTS (SELECT 1 FROM entry WHERE id = ?)').run(id, type, id);
       this.#db.prepare('DELETE FROM past WHERE type = ? AND entry = ?').run(type, id);
     });
   }

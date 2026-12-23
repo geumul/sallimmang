@@ -433,6 +433,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Soup Bowl" can't be a key. Keys use lowercase letters, numbers and underscores, start with a letter, and are 64 characters at most, like cook\_time.
 
+**Publishing in a file that says version 7 (changed by hand)**
+
+> Nothing was loaded, because this file can't be read as types. Type "recipe" has publishing on, which a file saved as version 7 can't hold. If you wrote it by hand, change "sallimmang" at the top to 8 and load it again. Otherwise, save the file again from a sallimmang that has publishing.
+
 **Asks for something the entries here don't meet**
 
 > "Minutes" can't be required yet: 1 entry has no value for it. Fill those entries in, then make it required.
@@ -444,6 +448,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **The type here changed after the preview**
 
 > A type here changed after you opened this page, so nothing was loaded. Below is what the file changes now. Read it again, then load.
+
+**A file that turns publishing off while something waits**
+
+> Publishing can't be turned off for "Recipe" yet: 1 entry has a change waiting to be published. Publish it or throw it away first.
+>
+> These entries are in the way (each opens in a new tab):
+>
+> \[the entries, by name, as links\]
 
 ## Admin: entries
 
@@ -1249,7 +1261,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 7. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 8. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
 
 ## Copying the file
 
