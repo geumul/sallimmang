@@ -5,6 +5,7 @@
 import { html, type Html } from './html.ts';
 import { inCopiesToo, layout } from './admin-pages.ts';
 import { who } from './admin-deleted.ts';
+import { bringBackForm } from './admin-waiting.ts';
 import { DAYS_KEPT, SAVES_KEPT, type Entry, type TypeRecord, type Writer } from './store.ts';
 import { personTime } from './person-time.ts';
 
@@ -16,6 +17,17 @@ export type Saved = { at: string; by: Writer | null };
 // A row of the list. `changes` are the first few fields that differ from what's there now, each with what it held then.
 export type SaveRow = Saved & { version: number; changes: readonly [string, string][]; more: number };
 
+// What was thrown away without having been published (#160): when, by whom, and the first few boxes it had.
+export type ThrownRow = { version: number; at: string; by: Writer | null; boxes: readonly [string, string][] };
+
+// On a type with publishing on, putting back reaches apps at once, and the page has to say so. `waiting`: something
+// is waiting for the entry, and stays.
+export type Apps = { waiting: boolean };
+
+export function appsLine({ waiting }: Apps): Html {
+  return html`<p id="at-once">Apps get these values as soon as you put them back.${waiting ? html` Changes that aren't published stay waiting.` : ''}</p>`;
+}
+
 // A field that differs, both ways, in full.
 export type Change = { label: string; then: string | Html; now: string | Html };
 
@@ -25,12 +37,31 @@ function saved({ at, by }: Saved): Html {
 
 const entryPath = (typeKey: string, id: string): string => `/admin/types/${typeKey}/entries/${id}`;
 
-export function savesListPage(type: TypeRecord, entry: Entry, name: string, now: Saved, rows: readonly SaveRow[]): Html {
+function thrownRows(typeKey: string, id: string, thrown: readonly ThrownRow[]): Html | '' {
+  if (thrown.length === 0) return '';
+  return html`<h2>Thrown away, never published</h2>
+<ul class="rows" role="list">${thrown.map(
+    (row, i) => html`<li><p id="thrown-${i}"><b>Thrown away <time datetime="${row.at}">${personTime(row.at)}</time></b>${row.by === null ? '' : ` ${who(row.by)}`}${
+      row.boxes.map(([label, text]) => html` · ${label}: ${text}`)
+    }</p>${bringBackForm(typeKey, id, row.version, 'Bring back', `thrown-${i}`)}</li>`,
+  )}</ul>
+<h2>Saves</h2>`;
+}
+
+export function savesListPage(
+  type: TypeRecord,
+  entry: Entry,
+  name: string,
+  now: Saved,
+  rows: readonly SaveRow[],
+  thrown: readonly ThrownRow[] = [],
+): Html {
   const list = savesList(type.key, entry.id);
   return layout(
     `Earlier saves: ${name}`,
     ({ owner }) => html`<h1>Earlier saves</h1>
 <p><a href="${entryPath(type.key, entry.id)}">${name}</a></p>
+${thrownRows(type.key, entry.id, thrown)}
 <p>Now: ${saved(now)}.</p>
 ${
   rows.length === 0
@@ -56,6 +87,7 @@ export function savePage(
   save: Saved,
   changes: readonly Change[],
   stale = false,
+  apps?: Apps,
 ): Html {
   const list = savesList(type.key, entry.id);
   return layout(
@@ -79,7 +111,8 @@ ${
       )}
 <form method="post" action="${list}/${version}">
 <input type="hidden" name="version" value="${entry.version}">
-<p><button class="main">Put these values back</button></p>
+${apps ? appsLine(apps) : ''}
+<p><button class="main"${apps ? html` aria-describedby="at-once"` : ''}>Put these values back</button></p>
 </form>`
 }
 <p><a href="${list}">Back to earlier saves</a></p>`,

@@ -20,7 +20,8 @@ import { formattedOf, richToKeep, wordsOfRich } from './rich-text.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
-import { savesList } from './admin-saves.ts';
+import { savesList, appsLine, type Apps } from './admin-saves.ts';
+import { bringBackForm, waitingList } from './admin-waiting.ts';
 import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, type Shot } from './admin-picture.ts';
 import type { FieldError } from './validate.ts';
 
@@ -160,6 +161,10 @@ export type EntryForm = {
   clash?: ClashShown;
   // Only on the own page of an entry whose type has publishing on.
   publishing?: Publishing;
+  // Only on a page that puts an earlier save back, on such a type.
+  apps?: Apps;
+  // The version of what was just thrown away, for the button that brings it back.
+  bringable?: number;
   // This page was made from what's there now, not handed back, so what it was opened on is now.
   fresh?: boolean;
   // Said instead of saving or publishing, above the form, with nothing wrong in any box.
@@ -546,6 +551,8 @@ export function entryListPage(
   // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
   // `kept` is whether there are deleted entries to bring back.
   notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean },
+  // On a type with publishing on: how many entries have changes that aren't published, and which of these do.
+  waiting: { total: number; here: ReadonlySet<string> } = { total: 0, here: new Set() },
 ): Html {
   const list = `/admin/types/${type.key}/entries`;
   const { words = [], first = true } = notes;
@@ -570,6 +577,11 @@ ${
         : html`<a href="${list}/paste">Paste from a spreadsheet</a> <a href="/admin/types/${type.key}/export.csv">Download all as CSV</a> `
     }${owner ? html`<a href="/admin/types/${type.key}">Change this type</a>` : ''}</p>
 ${
+  waiting.total === 0
+    ? ''
+    : html`<p>${waiting.total === 1 ? '1 entry has' : `${waiting.total} entries have`} changes that aren't published. <a href="${waitingList(type.key)}">Show them</a></p>`
+}
+${
   // With one page of entries there is nothing to look for that isn't on it.
   total > LIST_SHOWN || searching
     ? html`<form method="get" action="${list}" role="search" class="find">
@@ -589,7 +601,7 @@ ${
       ? ''
       : html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
     : html`<ul class="rows" role="list">${page.entries.map(
-        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></span></a>${
+        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>${waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
           details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
         }</li>`,
       )}</ul>`
@@ -699,6 +711,11 @@ export const BACK = {
   already: 'This entry was already back.',
   kept: "This entry had been brought back, so it wasn't deleted for good.",
   put: 'Put back. What was there before is under Earlier saves.',
+  putOut: 'Put back. Apps get it now. What was there before is under Earlier saves.',
+  putUnder: 'Put back. Apps get it now. A box with a waiting change still shows that change.',
+  thrown: 'Waiting changes thrown away.',
+  brought: 'Brought back, not published.',
+  nothing: 'Nothing to bring back. Apps already get all of it.',
   cleared: 'Earlier saves deleted.',
   unpublished: 'Saved, not published.',
   published: 'Published.',
@@ -710,7 +727,11 @@ export const BACK = {
 function notice(form: EntryForm): Html | '' {
   const said = form.saved ? 'Saved.' : form.back ? BACK[form.back] : form.moved ? 'Nothing was saved from this page.' : undefined;
   if (said === undefined) return '';
-  return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>${form.moved ?? ''}</div>`;
+  const back =
+    form.back === 'thrown' && form.entry && form.bringable !== undefined
+      ? bringBackForm(form.type.key, form.entry.id, form.bringable, 'Bring them back')
+      : '';
+  return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>${form.moved ?? ''}${back}</div>`;
 }
 
 export function entryFormPage(store: Store, form: EntryForm): Html {
@@ -758,12 +779,12 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   const { publishing } = form;
   const save = publishing ? "Save, don't publish" : 'Save';
   // Somebody else's waiting changes go out with Publish, so it says whose, and the button is tied to it.
-  const others = publishing
-    ? fields.flatMap((field) => {
-        const box = publishing.boxes.get(field.key);
-        return box && !box.own && box.by !== 'you' ? [`${box.by.name}'s change to ${field.label}`] : [];
-      })
-    : [];
+  const theirs = new Map<string, string[]>();
+  for (const field of publishing ? fields : []) {
+    const box = publishing!.boxes.get(field.key);
+    if (box && !box.own && box.by !== 'you') theirs.set(box.by.name, [...(theirs.get(box.by.name) ?? []), field.label]);
+  }
+  const others = [...theirs].map(([name, labels]) => `${name}'s ${labels.length === 1 ? 'change' : 'changes'} to ${listed(labels)}`);
   return layout(
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
@@ -822,12 +843,13 @@ ${
       })
 }
 ${others.length > 0 ? html`<p id="also">Publishing also sends out ${listed(others)}.</p>` : ''}
-<p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
+${form.apps ? appsLine(form.apps) : ''}
+<p><button class="main"${form.apps ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
       publishing ? html` <button name="publish" value="1"${others.length > 0 ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
     }${
       // After the main button, so that Enter in a box still saves.
       dropdowns.length === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
-    }</p>
+    }${publishing && publishing.waiting > 0 ? html` <a href="${list}/${entry!.id}/throw-away">Throw away waiting changes</a>` : ''}</p>
 </form>
 ${
   bringing
@@ -1051,7 +1073,7 @@ function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef
     : picture && typeof theirs !== 'string'
       ? html`${whose}<br>${theirs}`
       : html`${whose}: ${theirs}`;
-  return html`<fieldset class="picks"><legend>Which ${field.label} should be saved?</legend>
+  return html`<fieldset class="picks"><legend>Which ${field.label} should be ${apps ? 'kept' : 'saved'}?</legend>
 <input type="hidden" name="t_${field.key}" value="${clashed.shown}">${apps ? html`<input type="hidden" name="a_${field.key}" value="1">` : ''}
 ${
   long
@@ -1105,7 +1127,10 @@ export function entryDeletePage(
   entry: Entry,
   version: number,
   // What to ask about, or why nothing was deleted.
-  state: { name: string; contents: readonly [string, string | Html][] } | { stale: true } | { pointed: readonly PointingGroup[] },
+  state:
+    | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean }
+    | { stale: true }
+    | { pointed: readonly PointingGroup[] },
 ): Html {
   const stale = 'stale' in state;
   const pointed = 'pointed' in state ? state.pointed : undefined;
@@ -1126,6 +1151,7 @@ ${
   // the entry will be gone, because it won't.
   'name' in state
     ? html`<p>"${state.name}" will be kept for ${DAYS_KEPT} days under Deleted entries, then deleted for good.</p>
+${state.waiting ? html`<p>Changes that aren't published are deleted with it, and come back if it does.</p>` : ''}
 <dl class="sheet">${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="version" value="${version}">
