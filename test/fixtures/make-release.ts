@@ -32,6 +32,7 @@ made(
       { label: 'Cook time', kind: 'number', required: false },
       { label: 'Vegan', kind: 'yes_no', required: false },
       { label: 'First made', kind: 'date', required: false },
+      { label: 'Served at', kind: 'date_time', required: false },
       { label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup' }, { label: 'Side' }] },
       { label: 'Cook', kind: 'reference', target: 'person', required: false },
       { label: 'Photo', kind: 'picture', required: false },
@@ -49,7 +50,7 @@ const kim = add('person', { name: 'Kim', boss: ana.id });
 const photo = await shrink(await sharp({ create: { width: 60, height: 40, channels: 3, background: '#c84' } }).jpeg().toBuffer());
 assert.ok(photo.ok);
 const photoId = store.holdPicture('recipe', 'photo', photo);
-const full = { title: 'Dal "Tadka" & 밥', method: ' Rinse.\n\nBoil.\r\n', cook_time: 0.1, vegan: true, first_made: '2024-02-29', course: 'soup', cook: kim.id, photo: { id: photoId, description: 'Yellow dal' }, old_note: 'from before' };
+const full = { title: 'Dal "Tadka" & 밥', method: ' Rinse.\n\nBoil.\r\n', cook_time: 0.1, vegan: true, first_made: '2024-02-29', served_at: '2024-02-29T19:30', course: 'soup', cook: kim.id, photo: { id: photoId, description: 'Yellow dal' }, old_note: 'from before' };
 const dal = add('recipe', full);
 add('recipe', { title: 'Only a title', vegan: false, cook_time: 0 });
 const gone = add('recipe', { title: 'Deleted', cook: ana.id });

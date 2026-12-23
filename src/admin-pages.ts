@@ -179,6 +179,7 @@ const KIND_NAMES: Record<string, string> = {
   number: 'Number',
   yes_no: 'Yes/no',
   date: 'Date',
+  date_time: 'Date and time',
   choice: 'Choice',
   reference: 'Reference',
   picture: 'Picture',

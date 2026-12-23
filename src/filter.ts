@@ -4,6 +4,7 @@
 // refused. What's refused today can be allowed later, not the other way round.
 
 import { createHash } from 'node:crypto';
+import { isRealDay } from './day-time.ts';
 import type { FieldDef, Filter, Sort, TypeRecord } from './store.ts';
 import { problemWith } from './validate.ts';
 
@@ -31,7 +32,7 @@ export function filtersOf(type: TypeRecord, query: Record<string, unknown>): { o
     if (end !== undefined && !ordered(field)) {
       return { ok: false, message: `?${name}= can't be used: only a number or a date has a from and a to, and ${field.label} is neither.` };
     }
-    const read = valueOf(field, sent);
+    const read = valueOf(field, sent, end);
     if (!read.ok) return { ok: false, message: `?${name}= can't be used: ${read.message}` };
     filters.push({ key: field.key, is: end === 'from' || end === 'to' ? end : 'exactly', value: read.value });
   }
@@ -66,13 +67,13 @@ export function markOf(filters: readonly Filter[], sort: Sort | undefined): stri
 }
 
 function ordered(field: FieldDef): boolean {
-  return field.kind === 'number' || field.kind === 'date';
+  return field.kind === 'number' || field.kind === 'date' || field.kind === 'date_time';
 }
 
 type Read = { ok: true; value: Filter['value'] } | Refused;
 
 // The text in a URL as the kind of value the field stores.
-function valueOf(field: FieldDef, text: string): Read {
+function valueOf(field: FieldDef, text: string, end?: string): Read {
   switch (field.kind) {
     case 'text':
       return { ok: true, value: text };
@@ -80,6 +81,16 @@ function valueOf(field: FieldDef, text: string): Read {
       // As JSON writes one. Number() alone reads "0x10" as 16.
       return checked(field, /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(text) ? Number(text) : text);
     case 'date':
+      return checked(field, text);
+    case 'date_time':
+      // Both ends are included, so a bare day is all of it: compared as text, 2026-12-24 comes before anything that evening.
+      if (isRealDay(text)) {
+        if (end !== undefined) return { ok: true, value: `${text}T${end === 'from' ? '00:00' : '23:59'}` };
+        return {
+          ok: false,
+          message: `${field.label} has a time too. For all of that day, use ?data.${field.key}.from=${text}&data.${field.key}.to=${text}.`,
+        };
+      }
       return checked(field, text);
     case 'yes_no':
       return checked(field, text === 'true' ? true : text === 'false' ? false : text);
