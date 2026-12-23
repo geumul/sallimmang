@@ -906,11 +906,18 @@ export class Store {
 
   // Entries of a type one at a time, newest saved first, each with the number a next page starts from (`before`).
   // Nothing may write while it runs.
+  //
+  // `data` comes as bytes: node:sqlite makes a string of text four times slower than Buffer does as soon as there's a
+  // curly quote in it, and that was half of a search (#210).
   *entriesBySaved(type: string, before?: number): Generator<{ entry: Entry; seq: number }> {
     const rows = this.#db
-      .prepare('SELECT * FROM entry WHERE type = ? AND seq < ? ORDER BY seq DESC')
+      .prepare('SELECT id, type, version, seq, created, updated, CAST(data AS BLOB) AS bytes FROM entry WHERE type = ? AND seq < ? ORDER BY seq DESC')
       .iterate(type, before ?? Number.MAX_SAFE_INTEGER);
-    for (const row of rows) yield { entry: toEntry(row as EntryRow), seq: (row as EntryRow).seq };
+    for (const row of rows) {
+      const { bytes, ...rest } = row as Omit<EntryRow, 'data'> & { bytes: Uint8Array };
+      const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString();
+      yield { entry: toEntry({ ...rest, data } as EntryRow), seq: rest.seq };
+    }
   }
 
   // Newest first, by the order given: 'saved' (the last save; the default) or 'created'. `before` is

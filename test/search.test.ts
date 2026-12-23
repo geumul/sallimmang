@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { openStore, type Data, type FieldDef } from '../src/store.ts';
-import { searchEntries, wordsOf } from '../src/search.ts';
+import { couldHave, folded, searchEntries, wordsOf } from '../src/search.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -247,3 +247,30 @@ for (const [who, leave] of [
     assert.equal(reads.mock.callCount(), read, 'nothing is read any more');
   });
 }
+
+// A text is only folded when it could have the word (#210). Saying no wrongly is an entry that isn't found.
+test('no text with the word in it is passed over, however its letters are written', () => {
+  for (let code = 1; code < 0x20000; code++) {
+    if (code >= 0xd800 && code < 0xe000) continue;
+    const letter = String.fromCodePoint(code);
+    for (const text of [letter, letter.normalize('NFD')]) {
+      const word = folded(text);
+      if (!couldHave(word)(text)) assert.fail(`U+${code.toString(16)} isn't seen as ${word}`);
+    }
+  }
+  // Letters that fold into others, or join the one before.
+  const letters = [...'aAiIkKzsé.*[\\İıſßΣσςÅ그물각がガ漢豈;`가ᅳᆨᆯ', '\u212a', '\u212b', '\u037e', '\u1fef', '\u0301', '\u0307', '\u0323', '\u3099', 'か', '😀'];
+  let seed = 210;
+  const random = (below: number) => Math.floor(((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32) * below);
+  let there = 0;
+  for (let i = 0; i < 100_000; i++) {
+    const text = Array.from({ length: 1 + random(8) }, () => letters[random(letters.length)]).join('');
+    const whole = [...folded(text)];
+    const from = random(whole.length);
+    const word = whole.slice(from, from + 1 + random(4)).join('');
+    if (!folded(text).includes(word)) continue;
+    there++;
+    if (!couldHave(word)(text)) assert.fail(`${JSON.stringify(word)} isn't seen in ${JSON.stringify(text)}`);
+  }
+  assert.ok(there > 90_000);
+});
