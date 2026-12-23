@@ -6,6 +6,7 @@
 // loggedOutPage).
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -669,6 +670,17 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
+  // Files on their way out and searches still going. A slow line takes a file for minutes, ten searches at once in a big type
+  // take longer than the ten seconds docker gives us. So a stop cuts them off, and the browser says it failed.
+  const underWay = new Set<Readable | ServerResponse>();
+  app.addHook('preClose', async () => {
+    for (const one of underWay) one.destroy();
+  });
+  const cutOffAtStop = (one: Readable | ServerResponse) => {
+    underWay.add(one);
+    one.once('close', () => underWay.delete(one));
+  };
+
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
     EDITOR,
@@ -681,7 +693,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // An address with two of them comes in as a list, and nobody typed that into the box.
       const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
       const options = { limit: LIST_SHOWN, before: safe };
-      const page = words.length > 0 ? searchEntries(store, type, words, options) : store.listEntries(type.key, options);
+      if (words.length > 0) cutOffAtStop(reply.raw);
+      const gone = () => reply.raw.destroyed;
+      const page = words.length > 0 ? await searchEntries(store, type, words, { ...options, gone }) : store.listEntries(type.key, options);
+      // Whoever asked has left, or we're stopping.
+      if (!page) return reply.hijack();
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
       const notes = {
         deleted: request.query.deleted === '1',
@@ -697,13 +713,6 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  // Files on their way out. A slow line takes one for minutes, and stopping can't wait for that: docker kills after ten
-  // seconds. Cut off, the browser says the download failed.
-  const downloads = new Set<Readable>();
-  app.addHook('preClose', async () => {
-    for (const file of downloads) file.destroy();
-  });
-
   // Every entry of a type as a csv file, in the shape paste reads back (#121). A download, so nothing is changed by it.
   app.get<{ Params: { key: string } }>('/types/:key/export.csv', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
@@ -712,8 +721,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const exported = entriesAsCsv(store, type, ownAddress(request));
     if (!exported.ok) return sendHtml(reply, 422, exportRefusedPage(exported.problem, exported.from, exported.target, exported.blank));
     const file = Readable.from(exported.pieces, { objectMode: false });
-    downloads.add(file);
-    file.once('close', () => downloads.delete(file));
+    cutOffAtStop(file);
     return reply
       .code(200)
       .type('text/csv; charset=utf-8')
