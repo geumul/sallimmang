@@ -109,11 +109,11 @@ input, select, textarea, button { font: inherit; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: 0.4rem 0.6rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
 [aria-invalid=true] { outline: 2px solid var(--danger); }
-button, .button { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer; }
+button, .button { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 2.75rem; padding: 0.25rem 1rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer; }
 button.main, .button.main { background: var(--accent); color: var(--on-accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 dt { color: var(--muted); }
-dd { margin: 0 0 0.75rem; }
+dd { margin: 0 0 0.75rem; white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
 .quiet { color: var(--muted); }
 /* A white sheet for what a person fills in or reads through. */
@@ -128,7 +128,8 @@ dl.sheet { padding-top: 0.75rem; }
 .rows { list-style: none; margin: 1rem 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .rows li { position: relative; padding: 0.75rem 1rem; border-top: 1px solid var(--line); }
 .rows li:first-child { border-top: 0; }
-.rows li:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+/* Only a row that opens something lights up. */
+.rows li:has(> a):hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 /* Not flex: NVDA reads each flex item as a line of its own, so a row took two presses to get past. */
 .rows a { display: block; text-decoration: none; }
 .rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
@@ -138,9 +139,11 @@ dl.sheet { padding-top: 0.75rem; }
 .rows .when { display: inline-block; }
 .rows .when, .rows p { color: var(--muted); font-size: 0.9rem; }
 .rows p { margin: 0.15rem 0 0; }
+.rows form { margin: 0.5rem 0 0; }
 .types li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
 .types li > a:first-child { font-size: 1.1rem; font-weight: 700; }
 .types li > a + a { position: relative; padding: 0.25rem 0; text-decoration: underline; }
+.sheet h2 { margin-top: 0.75rem; }
 .field { margin: 0.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .field > summary { padding: 0.75rem 1rem; cursor: pointer; }
 .field > summary b { margin-right: 0.75rem; font-size: 1.1rem; }
@@ -153,6 +156,8 @@ fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=refere
 fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at) { display: none }
 [role=alert], [role=status] { border: 2px solid var(--danger); border-left-width: 6px; border-radius: 6px; background: var(--surface); padding: 0.25rem 1rem; margin: 1rem 0; }
 [role=status] { border-color: var(--ok); }
+/* A new token's secret: one click takes all of it. */
+[role=status] p > code { user-select: all; font-size: 1.1rem; }
 [tabindex]:focus { outline-offset: 2px; }
 `;
 
@@ -480,7 +485,7 @@ export function loadTypesPage(message?: string): Html {
 ${notice(message === undefined ? undefined : { message })}
 <p>Pick a file that was saved from a sallimmang. You'll see what it changes here before anything happens.</p>
 <form method="post" action="/admin/load-types" enctype="multipart/form-data">
-<p><label for="file">File</label><br><input id="file" name="file" type="file" accept=".json,application/json" required></p>
+<div class="sheet"><p><label for="file">File</label><br><input id="file" name="file" type="file" accept=".json,application/json" required></p></div>
 <p><button class="main">See what it changes</button></p>
 </form>
 <p><a href="/admin">Back to types</a></p>`,
@@ -503,9 +508,11 @@ ${
 }
 <p>${nothing ? 'Everything in this file is already the same here.' : 'Nothing has changed yet. This is what the file does here:'}</p>
 ${types.map(
-  (type) => html`<h2>${type.label} (<code>${type.key}</code>)</h2>
+  (type) => html`<div class="sheet">
+<h2>${type.label} (<code>${type.key}</code>)</h2>
 <p>${type.what === 'new' ? 'A new type.' : type.what === 'changed' ? 'This type is here already, and changes:' : 'Already the same here.'}</p>
-${type.changes.length === 0 ? '' : html`<ul>${type.changes.map((change) => html`<li>${change.message}${entriesLinked(change, type.key, 'These, as they are now (each opens in a new tab):', true)}</li>`)}</ul>`}`,
+${type.changes.length === 0 ? '' : html`<ul>${type.changes.map((change) => html`<li>${change.message}${entriesLinked(change, type.key, 'These, as they are now (each opens in a new tab):', true)}</li>`)}</ul>`}
+</div>`,
 )}
 ${
   nothing
@@ -649,7 +656,7 @@ ${
   types.length === 0
     ? html`<p>There are no types yet. <a href="/admin/new-type">Make a type</a> first, then a token for it.</p>`
     : html`<form method="post" action="/admin/tokens">
-<p><label for="token_name">Name</label><br><input id="token_name" name="name" type="text" value="${sent?.name ?? ''}" required></p>
+<div class="sheet"><p><label for="token_name">Name</label><br><input id="token_name" name="name" type="text" value="${sent?.name ?? ''}" required></p></div>
 <fieldset>
 <legend>Access</legend>
 <p><input type="radio" id="access_read" name="access" value="read"${sent?.access === 'read+write' ? '' : html` checked`}> <label for="access_read">Read: see entries</label></p>
@@ -668,9 +675,10 @@ ${
   tokens.length === 0
     ? html`<p>No tokens yet.</p>`
     : html`<p>A token's types can't be changed. For other types, make a new token, give it to the program, then delete the old one.</p>
-<ul>${tokens.map(
+<ul class="rows" role="list">${tokens.map(
         (token) => html`<li>
-<p>${token.name}: ${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time><br>Types: ${named(token.types)}</p>
+<b>${token.name}</b> <span class="when">${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time></span>
+<p>Types: ${named(token.types)}</p>
 <form method="post" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
 </li>`,
       )}</ul>`
