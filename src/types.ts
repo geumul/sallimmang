@@ -676,5 +676,6 @@ function notAKind(label: string, kind: string): string {
 export function kindName(kind: string): string {
   if (kind === 'long_text') return 'long text';
   if (kind === 'yes_no') return 'yes/no';
+  if (kind === 'date_time') return 'date and time';
   return kind;
 }

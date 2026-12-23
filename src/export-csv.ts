@@ -10,6 +10,7 @@
 // again. Plain numbers come out as they went in, so they go without.
 
 import { pictureIn } from './admin-picture.ts';
+import { dayTimeShown } from './day-time.ts';
 import { textIn } from './entry-name.ts';
 import { pictureUrl } from './pictures.ts';
 import type { Data, FieldDef, Store, TypeRecord } from './store.ts';
@@ -128,6 +129,8 @@ function cellOf(field: FieldDef, data: Data, names: Names | undefined, site: str
     case 'number':
     case 'date':
       return String(value);
+    case 'date_time':
+      return dayTimeShown(String(value));
     case 'yes_no':
       return value ? 'yes' : 'no';
     case 'choice': {

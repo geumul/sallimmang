@@ -176,7 +176,8 @@ GET /api/types/recipe/entries?data.course=soup&data.cook=5f0c…
 - Works on every kind of field but long text. A choice goes by its key, a reference by the other entry's id, a yes or no is
   `true` or `false`.
 - Upper and lower case count: `soup` doesn't find `Soup`.
-- A number or a date also has `.from` and `.to`, both ends included.
+- A number or a date also has `.from` and `.to`, both ends included. For a date and time each takes a minute,
+  `2026-12-24T19:00`, or a day, which is all of it: `.to=2026-12-24` has that evening in it.
 - A field that isn't there or a value that can't be right is refused, so a typo can't hand you everything. A choice that was
   removed, or an entry that was deleted, is an empty list.
 
@@ -186,6 +187,23 @@ today, the next five, is:
 
 ```
 GET /api/types/event/entries?data.day.from=2026-12-22&sort=data.day&limit=5
+```
+
+**A date and time** is `2026-12-24T19:00`, and there's no time zone in it: it's what the clock says where the thing happens,
+and everybody reads the same. Send it like that too, without seconds. Don't give it to `new Date()` as it is. That reads it as
+the time where your script runs, so a server in another country shows another hour. In JavaScript, call it UTC on the way in and
+on the way out:
+
+```js
+new Date(`${data.starts}Z`).toLocaleString('en-GB', { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' });
+// 24 Dec 2026, 19:00
+```
+
+For what's still to come, ask from the time it is there:
+
+```js
+const now = new Date().toLocaleString('sv', { timeZone: 'Asia/Seoul' }).slice(0, 16).replace(' ', 'T');
+const address = `/api/types/event/entries?data.starts.from=${now}&sort=data.starts`;
 ```
 
 For the next page, send the same address again with the cursor. Don't sort when you want every entry there is: one whose day
