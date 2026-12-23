@@ -54,6 +54,7 @@ import {
   handedBack,
   pickersOf,
   marksOf,
+  clashedIn,
   marksSent,
   readEntryForm,
   rowDetails,
@@ -79,6 +80,7 @@ import {
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
 import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry } from './entries.ts';
+import { markOf } from './marks.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
@@ -646,7 +648,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // A find reads every name. Nothing has been saved when one is on its way, so it can be cut off like a search.
     if (finding?.words.size) cutOffAtStop(reply.raw);
     const gone = () => reply.raw.destroyed;
-    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current: form.failure?.current, gone });
+    // The clash screen's answers come back with the form, whatever hands it back (#127 clause 7).
+    const clash = form.clash ?? (sent && clashedIn(form.type, sent));
+    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current: form.failure?.current ?? (clash ? form.entry : undefined), gone });
     // Whoever asked has left, or we're stopping.
     if (!pickers) return reply.hijack();
     const putting = form.putting !== undefined;
@@ -655,7 +659,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const own = form.entry && !form.bringing && !putting;
     const earlier = own ? store.listSaves(form.type.key, form.entry!.id).length > 0 : false;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
-    return sendHtml(reply, status, entryFormPage(store, { ...form, newId, pickers, finding, why, earlier, shots }));
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, shots }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
@@ -915,6 +919,25 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
+    if (result.reason === 'clash') {
+      // Both of us changed a box, to different things: the screen asks which one to keep (#127 clause 2). What only they
+      // changed is shown as it's saved, with a mark of that, so saving from here merges it as theirs.
+      const now = store.getEntry(type.key, request.params.id);
+      if (!now) return sendHtml(reply, 404, gone(type.key, request.params.id));
+      const saved = valuesOf(type, now);
+      // Theirs is in the box now, so that's what the box is marked with: what's typed over it from here is a change of ours.
+      for (const key of result.kept) {
+        values.set(key, saved.get(key) ?? '');
+        marks.set(key, markOf(saved.get(key) ?? ''));
+      }
+      const login = loginOf(request);
+      const you = login !== undefined && login !== 'server password' ? login.id : undefined;
+      const by = result.currentVersion === version + 1 ? store.savedBy(type.key, now.id) : null;
+      // What was answered stays on the screen with its answer, until every clash is answered (#127 clause 7).
+      const fields = new Map(clashedIn(type, sent)?.fields);
+      for (const key of result.clashes) fields.set(key, { shown: markOf(saved.get(key) ?? '') });
+      return sendForm(reply, 422, { type, entry: now, values, version, marks, clash: { fields, by: writtenBy(by, you), kept: new Map(result.kept.map((key) => [key, markOf(saved.get(key) ?? '')])) } });
+    }
     // The entry as it is now, so a stale form can show what someone else saved.
     const entry = store.getEntry(type.key, request.params.id);
     const failure: EntryFailure =
