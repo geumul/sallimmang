@@ -16,7 +16,7 @@ import { pictureUrl } from './pictures.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 
 // Kinds whose cells are text, so a quote goes on them and paste takes it off again.
-const TEXT_KINDS = new Set(['text', 'long_text', 'choice', 'reference']);
+const TEXT_KINDS = new Set(['text', 'long_text', 'rich_text', 'choice', 'reference']);
 
 // Digits and the marks that a spreadsheet reads as a number, a date or a time.
 const MARKS = /^[\s\d.,:/$%()+\-eE]+$/;
@@ -151,6 +151,8 @@ function cellOf(field: FieldDef, data: Data, names: ReadonlyMap<string, string> 
   switch (field.kind) {
     case 'text':
     case 'long_text':
+    // With its marks, or pasting the file back would lose them.
+    case 'rich_text':
       return guard(String(value));
     case 'picture': {
       const picture = pictureIn(data, field.key);

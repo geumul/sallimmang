@@ -181,6 +181,7 @@ fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at)
 const KIND_NAMES: Record<string, string> = {
   text: 'Text',
   long_text: 'Long text',
+  rich_text: 'Formatted text',
   number: 'Number',
   yes_no: 'Yes/no',
   date: 'Date',

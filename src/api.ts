@@ -11,6 +11,7 @@ import { fromThisSite } from './from-this-site.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { pictureUrl } from './pictures.ts';
+import { htmlOfRich } from './rich-text.ts';
 import { findToken } from './tokens.ts';
 import { isPicture, type FieldError } from './validate.ts';
 
@@ -200,7 +201,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
     const last = page.entries.at(-1);
     return {
-      entries: page.entries.map((entry) => present(store, type, entry)),
+      entries: await presentAll(store, type, page.entries),
       next: page.next === null || !last ? null : nextOf(page.next, mark, sort && last.data, sort?.key),
     };
   });
@@ -308,7 +309,13 @@ function visibleFields(type: TypeRecord): TypeRecord['fields'] {
 
 // Every visible field, empty ones as null. Hidden ones stay in the file and never leave through here.
 // Named one by one: what goes out here can't be taken back, so a new property of Entry isn't sent until it's added.
-function present(store: Store, type: TypeRecord, entry: Entry): Entry {
+type Presented = Entry & { html?: Record<string, string | null> };
+
+function present(store: Store, type: TypeRecord, entry: Entry): Presented {
+  return { ...withoutHtml(store, type, entry), ...htmlOf(type, entry) };
+}
+
+function withoutHtml(store: Store, type: TypeRecord, entry: Entry): Entry {
   const data = Object.fromEntries(
     visibleFields(type).map(({ key, kind }) => {
       const value = Object.hasOwn(entry.data, key) ? entry.data[key] : null;
@@ -316,6 +323,32 @@ function present(store: Store, type: TypeRecord, entry: Entry): Entry {
     }),
   );
   return { id: entry.id, type: entry.type, version: entry.version, createdAt: entry.createdAt, updatedAt: entry.updatedAt, data };
+}
+
+// `html` is there only on a type with formatted text (#170): the same keys as in `data`, and only those fields, made into HTML.
+function htmlOf(type: TypeRecord, entry: Entry): { html?: Record<string, string | null> } {
+  const rich = visibleFields(type).filter((field) => field.kind === 'rich_text');
+  if (rich.length === 0) return {};
+  return { html: Object.fromEntries(rich.map(({ key }) => [key, textIn(entry.data, key) === '' ? null : htmlOfRich(textIn(entry.data, key))])) };
+}
+
+// How much HTML is made before the others get a turn: 200 long articles are most of a second's work.
+const HTML_AT_ONCE = 256 * 1024;
+
+// A page of them. Everything that has to be looked up is, before anybody else gets in.
+async function presentAll(store: Store, type: TypeRecord, entries: readonly Entry[]): Promise<Presented[]> {
+  const all: Presented[] = entries.map((entry) => withoutHtml(store, type, entry));
+  let size = 0;
+  for (const [i, entry] of entries.entries()) {
+    const { html } = htmlOf(type, entry);
+    if (html === undefined) break;
+    all[i]!.html = html;
+    for (const made of Object.values(html)) size += made?.length ?? 0;
+    if (size < HTML_AT_ONCE) continue;
+    size = 0;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return all;
 }
 
 // A picture as a script reads it (#120). The address is a path: the server can't know what it's called from outside.

@@ -71,6 +71,10 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 16. A day with a time is stored as `2026-12-24T19:00` (#169): one way to write each minute, so their order as text is their
     order in time. It's the clock where the thing happens. No zone is kept, guessed or converted to. If one is ever needed
     it goes next to it.
+17. Formatted text (#170) is stored as our own marks (`src/rich-text.ts`), not Markdown, and only ever as `writeRich` writes it:
+    the same page is always the same letters. So every way in goes through `richToKeep`, and what's stored is never checked again.
+    A `*`, a `[` or a mark at the start of a line always means something, and what means nothing is refused, so it can get a meaning
+    later. The API sends the HTML next to `data`, never in it, made each time and stored nowhere.
 
 ## Rules for the code
 
