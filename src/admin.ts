@@ -14,6 +14,7 @@ import {
   loadTypesPreviewPage,
   loadTypesRefusedPage,
   loggedOutPage,
+  exportRefusedPage,
   loginPage,
   notFoundPage,
   pasteTooBigPage,
@@ -65,6 +66,7 @@ import {
 } from './admin-deleted.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
 import { createEntry, deleteEntry, restoreEntry, updateEntry } from './entries.ts';
+import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite } from './from-this-site.ts';
 import type { Html } from './html.ts';
@@ -457,6 +459,20 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return sendHtml(reply, 200, entryListPage(type, page, names, details, store.countEntries(type.key), notes));
     },
   );
+
+  // Every entry of a type as a csv file, in the shape paste reads back (#121). A download, so nothing is changed by it.
+  app.get<{ Params: { key: string } }>('/types/:key/export.csv', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    if (type.fields.every((field) => field.hidden)) return reply.redirect(`/admin/types/${type.key}/entries`, 303);
+    const exported = entriesAsCsv(store, type);
+    if (!exported.ok) return sendHtml(reply, 422, exportRefusedPage(exported.problem, exported.from, exported.target));
+    return reply
+      .code(200)
+      .type('text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${type.key}.csv"`)
+      .send(exported.text);
+  });
 
   // A blank form's address carries the id its entry will get. After Back a browser can fetch the form again and put the
   // old typing into it, and the same address makes it the same form, so pressing Add saves nothing twice (#70).
