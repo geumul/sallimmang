@@ -189,6 +189,8 @@ export function saidOf(left      )         {
   ].join(' ');
 }
 
+const FIREFOX = typeof navigator !== 'undefined' && navigator.userAgent.includes('Firefox/');
+
 const HEADINGS = 'h3, h4';
 const PARTS = 'li, h3, h4, blockquote, p';
 
@@ -222,15 +224,24 @@ function boxFor(area                     )       {
   box.setAttribute('aria-labelledby', (label.id = `${id}-label`));
   for (const name of ['aria-invalid', 'aria-describedby']) if (area.hasAttribute(name)) box.setAttribute(name, area.getAttribute(name) );
   if (area.required) box.setAttribute('aria-required', 'true');
-  box.innerHTML = shown(read.blocks).toString() || '<p><br></p>';
+  const fill = (blocks                  ) => (box.innerHTML = shown(blocks).toString() || '<p><br></p>');
+  fill(read.blocks);
 
   // Nothing is written until something's changed, so a form that's only opened and saved sends back what came.
   let waiting                                           ;
+  let written = area.value;
   const write = () => {
     clearTimeout(waiting);
     waiting = undefined;
-    area.value = writeRich(blocksIn(box));
+    area.value = written = writeRich(blocksIn(box));
   };
+  // After Back, Chrome puts what was typed into the plain box, and only once the page has loaded.
+  addEventListener('pageshow', () => {
+    if (waiting !== undefined || area.value === written) return;
+    const typed = readRich(area.value);
+    if (typed.ok) fill(typed.blocks);
+    written = area.value;
+  });
 
   const place = () => {
     const had = document.activeElement === area || area.autofocus;
@@ -273,12 +284,15 @@ function boxFor(area                     )       {
   // Where the caret was last in this box: a button, or the address, takes the keyboard away from it.
   let last                   ;
   const at = (selector        )                          => {
+    note();
     const node = last?.startContainer;
     const element = node instanceof Element ? node : node?.parentElement;
     const found = element?.closest             (selector);
     return found && box.contains(found) && found !== box ? found : undefined;
   };
   const back = () => {
+    // Putting the caret where it is already would forget a bold that was just switched on or off.
+    if (note() && document.activeElement === box) return;
     box.focus();
     if (!last) return;
     const selection = getSelection() ;
@@ -289,6 +303,14 @@ function boxFor(area                     )       {
   const tagOf = () => at(PARTS)?.nodeName.toLowerCase();
   const listOf = () => at('li')?.parentElement?.nodeName.toLowerCase();
 
+  // Asked for as well as listened for: the browser says so a moment late, and somebody who types fast is ahead of it. It's
+  // still in the box when a button has the keyboard.
+  const note = ()          => {
+    const selection = getSelection() ;
+    const here = selection.rangeCount > 0 && box.contains(selection.anchorNode);
+    if (here) last = selection.getRangeAt(0).cloneRange();
+    return here;
+  };
   const states = () => {
     const [part, list] = [tagOf(), listOf()];
     for (const [tool, button] of buttons) {
@@ -300,10 +322,7 @@ function boxFor(area                     )       {
     buttons.get('bold') .disabled = at(HEADINGS) !== undefined;
   };
   document.addEventListener('selectionchange', () => {
-    const selection = getSelection() ;
-    if (selection.rangeCount === 0 || !box.contains(selection.anchorNode) || document.activeElement !== box) return;
-    last = selection.getRangeAt(0).cloneRange();
-    states();
+    if (note()) states();
   });
 
   const press = (tool      ) => {
@@ -371,23 +390,36 @@ function boxFor(area                     )       {
     event.preventDefault();
     if (!event.isComposing) link();
   });
-  for (const [tool, button] of buttons) button.addEventListener('click', () => press(tool));
+  let composing = false;
+  box.addEventListener('compositionstart', () => (composing = true));
+  box.addEventListener('compositionend', () => (composing = false));
+  for (const [tool, button] of buttons) {
+    button.addEventListener('click', () => press(tool));
+    // The keyboard stays in the box. Not in the middle of a Korean syllable: leaving is what finishes that.
+    button.addEventListener('mousedown', (event) => composing || event.preventDefault());
+  }
 
+  // A space at either end counts when it's a few words that go into a line, and in the HTML there's no telling.
+  const spaced = (words      , text        ) => html`${/^[ \u00a0]/.test(text) ? ' ' : ''}${words}${/[ \u00a0]$/.test(text) ? ' ' : ''}`;
   const insert = (data              ) => {
     const left       = { pictures: 0, tables: 0, underlined: false, nested: false, inside: 0, crossed: 0 };
     const sent = data.getData('text/html');
+    const text = data.getData('text/plain');
     let blocks         ;
     if (sent !== '') blocks = blocksIn(new DOMParser().parseFromString(sent, 'text/html').body, left);
     else {
-      const text = data.getData('text/plain');
       if (text === '') left.pictures = data.files.length;
       blocks = [{ kind: 'paragraph', text: [{ text }] }];
     }
     // Through the text and back, so what lands here is what will be saved.
     const tidied = readRich(writeRich(blocks));
-    const coming = tidied.ok ? tidied.blocks : [];
+    let coming = tidied.ok ? tidied.blocks : [];
     const [first] = coming;
-    if (first) run('insertHTML', (coming.length === 1 && first.kind === 'paragraph' ? inline(first.text) : shown(coming)).toString());
+    if (coming.length === 1 && first .kind === 'paragraph') run('insertHTML', spaced(inline(first .text), text).toString());
+    else {
+      if (at('blockquote')) coming = coming.map((block) => (block.kind === 'paragraph' ? { kind: 'quote', paragraphs: [block.text] } : block));
+      if (first) run('insertHTML', shown(coming).toString());
+    }
     // Emptied first, or the same line twice isn't read out the second time.
     said.textContent = '';
     setTimeout(() => (said.textContent = saidOf(left)), 50);
@@ -412,6 +444,13 @@ function boxFor(area                     )       {
     insert(event.dataTransfer);
   });
 
+  // Not left to the browser: Firefox may keep Ctrl+B for itself.
+  box.addEventListener('keydown', (event) => {
+    const tool = event.key.toLowerCase() === 'b' ? 'bold' : event.key.toLowerCase() === 'i' ? 'italic' : undefined;
+    if (!tool || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    if (tool === 'italic' || !at(HEADINGS)) press(tool);
+  });
   box.addEventListener('beforeinput', (event) => {
     const { inputType } = event;
     // Ctrl+U, or what a phone's menu offers. There's no underline in this text.
@@ -422,11 +461,27 @@ function boxFor(area                     )       {
     if (inputType === 'insertParagraph' && part?.textContent === '') {
       event.preventDefault();
       run('formatBlock', '<p>');
+    } else if (inputType === 'insertParagraph' && part?.nodeName === 'BLOCKQUOTE' && FIREFOX) {
+      // It only makes a new line in there, and then nobody gets out of a quote again. In paragraphs it knows how.
+      event.preventDefault();
+      run('formatBlock', '<p>');
+      run('insertParagraph');
+      const next = at('p');
+      const caret = last;
+      run('formatBlock', '<blockquote>');
+      const before = next && (at('blockquote')?.previousElementSibling ?? undefined);
+      if (before?.nodeName !== 'P') return;
+      getSelection() .collapse(before, 0);
+      run('formatBlock', '<blockquote>');
+      const second = at('blockquote')?.nextElementSibling;
+      if (second) getSelection() .collapse(second, 0);
+      else if (caret) getSelection() .collapse(caret.startContainer, caret.startOffset);
     }
   });
-  box.addEventListener('input', () => {
-    // Everything was deleted, the paragraph too.
-    if (box.querySelector(PARTS) === null) run('formatBlock', '<p>');
+  box.addEventListener('input', (event) => {
+    // Everything was deleted: the paragraph too, or a heading is still there with nothing in it.
+    const emptied = (event              ).inputType?.startsWith('delete') && box.textContent === '' && box.children.length < 2;
+    if (box.querySelector(PARTS) === null || (emptied && at(HEADINGS))) run('formatBlock', '<p>');
     clearTimeout(waiting);
     waiting = setTimeout(write, 200);
   });
