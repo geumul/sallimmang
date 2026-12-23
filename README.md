@@ -393,6 +393,7 @@ Then paste this, as it is:
 ```
 sudo tee /etc/caddy/Caddyfile > /dev/null <<END
 ${DOMAIN:?type the DOMAIN= line first} {
+    encode zstd gzip
     reverse_proxy 127.0.0.1:3000
 }
 END

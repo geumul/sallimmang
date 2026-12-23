@@ -16,8 +16,11 @@ open it afterwards.
   document keeps what fits. A website gets it as HTML, in `html` next to `data`.
 - A type's page has `Let people save without publishing`. With it ticked, the form of an entry that's already there has
   `Save, don't publish` and `Publish`: what's only saved, apps don't get. The list says which entries have something
-  waiting, and it can be thrown away and brought back for 30 days. New entries, pasted rows and scripts still publish at
-  once.
+  waiting, and it can be thrown away and brought back for 30 days. A new entry has the same two buttons, and until it's
+  published no app hears of it. Pasted rows and scripts still publish at once.
+- The README's Caddyfile has a new line, `encode zstd gzip`: Caddy compresses what it sends, and a website's list of 20 long
+  articles is about a fifth of the size. To get it on a server you've set up, add that line above `reverse_proxy` in
+  `/etc/caddy/Caddyfile`, then `sudo systemctl reload caddy`. It doesn't need this version.
 
 ## 0.5.0
 
