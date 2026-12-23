@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { lookupIn, withPictures, type SentBox } from './entries.ts';
+import { doubledRefusal, lookupIn, withPictures, type SentBox } from './entries.ts';
 import { entryName } from './entry-name.ts';
 import { markOf, valueMark } from './marks.ts';
 import type { Box, Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
@@ -250,6 +250,8 @@ export function publish(
       ),
     );
     if (!result.ok) return { ...result, reason: 'invalid' };
+    const twice = doubledRefusal(store, type, result.data, id);
+    if (twice) return twice;
 
     // First, so that the id is free for a new one.
     store.removeWaiting(id);

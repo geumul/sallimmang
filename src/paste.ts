@@ -369,12 +369,47 @@ export function readPaste(store: Store, type: TypeRecord, text: string): Pasted 
     return { row, data: Object.fromEntries(data) };
   });
   if (wrong.size > 0) return { ok: false, problems: [...wrong.values()].map(sentence) };
+  const doubles = doubledProblems(store, type, rows, readers.map(({ field }) => field));
+  if (doubles.length > 0) return { ok: false, problems: doubles };
   return { ok: true, fields: readers.map(({ field }) => field), rows };
+}
+
+// "No two the same" (#219), for the rows of one paste: two rows that say the same, or a row that says what an entry
+// already has. Trimmed, as the save trims it. A row that's refused here is never handed to createEntry.
+function doubledProblems(store: Store, type: TypeRecord, rows: PastedRow[], fields: FieldDef[]): string[] {
+  const problems: string[] = [];
+  for (const field of fields) {
+    if (!field.unique || field.hidden) continue;
+    const byValue = new Map<string, number[]>();
+    for (const { row, data } of rows) {
+      const value = data[field.key];
+      if (typeof value !== 'string') continue;
+      const key = value.trim();
+      byValue.set(key, [...(byValue.get(key) ?? []), row]);
+    }
+    const name = type.label;
+    for (const [value, numbers] of byValue) {
+      const held = store.holderOf(type.key, field.key, value);
+      const one = numbers.length === 1;
+      const where = `${one ? 'Row' : 'Rows'} ${list(numbers.map(String), ROWS_NAMED)}, ${quote(field.label)}`;
+      // One line for each value. When an entry has it, every one of these rows has to change, so it says only that.
+      if (held) {
+        const fix = one ? 'Change it' : 'Give each its own';
+        problems.push(`${where}: ${one ? 'it says' : 'they say'} ${quote(value)}. Another ${name} has that already. ${fix} in your spreadsheet.`);
+      } else if (!one) {
+        const two = numbers.length === 2;
+        problems.push(`${where}: they ${two ? 'both' : 'all'} say ${quote(value)}. No two entries can have the same one. ${two ? 'Change one' : 'Change all but one'} in your spreadsheet.`);
+      }
+    }
+  }
+  return problems;
 }
 
 // Why the validator won't have a value that was read: it's required and missing, or a number too big to keep.
 function whyRefused(field: FieldDef, value: unknown): string {
   if (value === null) return `"${field.label}" is required. Fill it in.`;
+  // A "No two the same" value that's too long is said by the validator itself.
+  if (field.unique && typeof value === 'string') return problemWith(field, value, undefined) ?? '';
   if (field.kind === 'number') {
     return 'A number this big would not be kept exactly. Keep long ones, like serial numbers, in a text field.';
   }
