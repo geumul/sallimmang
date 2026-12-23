@@ -56,6 +56,8 @@ import {
   pickersOf,
   marksOf,
   clashedIn,
+  type Publishing,
+  type Saver,
   marksSent,
   readEntryForm,
   rowDetails,
@@ -82,6 +84,7 @@ import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePi
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
 import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry } from './entries.ts';
 import { markOf } from './marks.ts';
+import { saveAndPublish, saveWaiting } from './publishing.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
@@ -660,7 +663,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const own = form.entry && !form.bringing && !putting;
     const earlier = own ? store.listSaves(form.type.key, form.entry!.id).length > 0 : false;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
-    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, shots }));
+    // Without marks there's nothing to merge by, so no buttons that would.
+    let publishing = own && form.marks ? publishingOf(reply.request, form.type, form.entry!.id) : undefined;
+    // What's waiting, as the page was opened on it, goes along with a form that's handed back, as the version does.
+    // Publish would otherwise send out what was saved meanwhile and isn't on the screen.
+    // A form from before publishing was on came with nothing waiting.
+    const carried = form.fresh || !sent ? undefined : (sent.get('w') ?? '0');
+    if (publishing && carried !== undefined) publishing = { ...publishing, waiting: Number(carried) };
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, shots, publishing }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
@@ -866,7 +876,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const said = back !== undefined && Object.hasOwn(BACK, back) ? (back as keyof typeof BACK) : undefined;
       const notes = { saved: request.query.saved === '1', back: said };
       const moved = movedOn(request, type, entry);
-      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, marks: marksOf(type, entry), ...notes, moved });
+      const shown = withWaiting(type, entry);
+      return sendForm(reply, 200, { type, entry: shown, values: valuesOf(type, shown), version: entry.version, marks: marksOf(type, shown), ...notes, moved });
     },
   );
 
@@ -890,18 +901,26 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       };
       return sendForm(reply, 422, { type, values, version: 0, failure });
     }
-    const failed = withPictures(request, type, sent, stored.data);
-    const { values, data, lost } = readEntryForm(type, sent, stored);
+    // With publishing on, the boxes show what's waiting on top of what apps get, and are read against that.
+    const shown = withWaiting(type, stored);
+    const failed = withPictures(request, type, sent, shown.data);
+    const { values, data, lost } = readEntryForm(type, sent, shown);
     // The marks are carried as they came, so a page handed back here still says what the form was opened on (#127).
-    const marks = marksSent(type, sent, stored);
+    const marks = marksSent(type, sent, shown);
     if (lost.length > 0) {
-      return sendForm(reply, 422, { type, entry: stored, values, version, marks, failure: lostFailure(store, lost) });
+      return sendForm(reply, 422, { type, entry: shown, values, version, marks, failure: lostFailure(store, lost) });
     }
     if (failed.size > 0) {
-      return sendForm(reply, 422, { type, entry: stored, values, version, marks, failure: pictureFailure(type, failed) });
+      return sendForm(reply, 422, { type, entry: shown, values, version, marks, failure: pictureFailure(type, failed) });
     }
     // The version stays the one the form was opened at, so saving after this is still refused if someone saved first.
-    if (handedBack(sent)) return sendForm(reply, 200, { type, entry: stored, values, version, marks, updated: sent.has('lists') });
+    if (handedBack(sent)) return sendForm(reply, 200, { type, entry: shown, values, version, marks, updated: sent.has('lists') });
+    if (type.publishing) return saveUnpublished(request, reply, type, stored, { sent, values, version, marks });
+    // A page from when publishing was on has a button that says it won't publish. Saving now would.
+    if (sent.has('w')) {
+      const refusal = `Not saved. Publishing was turned off for ${type.label} while you had this open, so saving now goes straight to apps. Press Save entry if that's what you want.`;
+      return sendForm(reply, 422, { type, entry: stored, values, version, marks, refusal });
+    }
     // An older version than the one there is now: the boxes are merged by their marks. No version at all is refused.
     const result =
       version === stored.version || Number.isNaN(version)
@@ -947,6 +966,131 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         : { message: result.message, fields: result.fields };
     return sendForm(reply, 422, { type, entry, values, version, marks, failure });
   });
+
+  const sameWriter = (one: Writer | null, other: Writer) =>
+    one === 'admin' || other === 'admin' ? one === other : one !== null && 'person' in one && 'person' in other && one.person === other.person;
+
+  // What an entry's own form shows: with publishing on, what's waiting on top of what apps get.
+  function withWaiting(type: TypeRecord, entry: Entry): Entry {
+    const waiting = type.publishing ? store.getWaiting(type.key, entry.id) : undefined;
+    return waiting ? { ...entry, data: { ...entry.data, ...waiting.data } } : entry;
+  }
+
+  // Who's reading the page, if it's a person.
+  function youOf(request: FastifyRequest): number | undefined {
+    const login = loginOf(request);
+    return login !== undefined && login !== 'server password' ? login.id : undefined;
+  }
+
+  // What the form says about publishing, as things are now.
+  function publishingOf(request: FastifyRequest, type: TypeRecord, id: string): Publishing | undefined {
+    const apps = type.publishing ? store.getEntry(type.key, id) : undefined;
+    if (!apps) return undefined;
+    const waiting = store.getWaiting(type.key, id);
+    const published = valuesOf(type, apps);
+    const you = youOf(request);
+    // With nobody added yet, the server password is one person: what it changed is the reader's own.
+    const alone = loginOf(request) === 'server password' && !store.hasPeople();
+    const boxes = visibleFieldsOf(type).flatMap(({ key }): [string, { live: string; by: Saver; own: boolean }][] => {
+      if (!waiting || !Object.hasOwn(waiting.data, key)) return [];
+      const writer = waiting.was[key]!.by;
+      const by = writtenBy(writer, you);
+      return [[key, { live: markOf(published.get(key) ?? ''), by, own: by === 'you' || (alone && writer === 'admin') }]];
+    });
+    return { waiting: waiting?.version ?? 0, apps: apps.data, boxes: new Map(boxes) };
+  }
+
+  // The form's two buttons on a type with publishing on: "Save, don't publish" and "Publish" (#160).
+  async function saveUnpublished(
+    request: FastifyRequest<{ Params: { key: string; id: string } }>,
+    reply: FastifyReply,
+    type: TypeRecord,
+    stored: Entry,
+    { sent, values, version, marks }: { sent: URLSearchParams; values: Map<string, string>; version: number; marks: Map<string, string> },
+  ) {
+    const { id } = request.params;
+    const own = `/admin/types/${type.key}/entries/${id}`;
+    // A box that apps get something else in says what was on the screen for that (l_<key>).
+    const boxes = sentBoxes(type, sent).map((box) => ({ ...box, live: sent.get(`l_${box.key}`) ?? undefined }));
+    const shownOf = (entry: Entry) => valuesOf(type, entry);
+    const seenWaiting = sent.get('w') === null ? Number.NaN : Number(sent.get('w'));
+    const result = sent.has('publish')
+      ? saveAndPublish(store, type.key, id, boxes, shownOf, { waiting: seenWaiting, entry: version }, writerOf(request))
+      : saveWaiting(store, type.key, id, boxes, shownOf, writerOf(request));
+
+    if (result.ok) {
+      const said =
+        'already' in result
+          ? result.already
+            ? // By a second press, this one's first press is what published it.
+              store.getEntry(type.key, id)!.version === version + 1 && sameWriter(store.savedBy(type.key, id), writerOf(request))
+              ? 'published'
+              : 'same'
+            : 'published'
+          : result.waiting
+            ? 'unpublished'
+            : 'same';
+      return reply.redirect(`${own}?back=${said}`, 303);
+    }
+    if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
+    if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, id));
+    const now = store.getEntry(type.key, id);
+    if (!now) return sendHtml(reply, 404, gone(type.key, id));
+    const shown = withWaiting(type, now);
+    const saved = valuesOf(type, shown);
+    const form = { type, entry: shown, values, version, marks };
+    // These show what's there now, so they carry the versions there are now.
+    const fresh = { ...form, version: now.version, fresh: true };
+
+    if (result.reason === 'clash' || result.reason === 'apps-clash') {
+      const fields = new Map(clashedIn(type, sent)?.fields);
+      const apps = result.reason === 'apps-clash';
+      const published = valuesOf(type, now);
+      for (const key of result.keys) fields.set(key, { shown: markOf((apps ? published : saved).get(key) ?? ''), apps });
+      if (apps) {
+        const names = visibleFieldsOf(type).filter((field) => result.keys.includes(field.key)).map((field) => field.label);
+        const refusal = `Not published. ${names.join(' and ')} ${names.length === 1 ? 'was' : 'were'} changed since ${names.length === 1 ? 'this change was' : 'these changes were'} made. ${names.length === 1 ? 'Pick which one to keep' : 'Pick one for each'}.`;
+        return sendForm(reply, 422, { ...fresh, clash: { fields }, refusal });
+      }
+      catchUp(values, marks, saved);
+      const by = writtenBy(lastWriter(type.key, now, version), youOf(request));
+      return sendForm(reply, 422, { ...fresh, clash: { fields, by } });
+    }
+
+    // Save is only stale on a form without marks: the same answer as with publishing off.
+    if (result.reason === 'stale' && !sent.has('publish')) {
+      return sendForm(reply, 422, { ...form, failure: { message: '', fields: [], stale: true, current: now } });
+    }
+    if (result.reason === 'stale') {
+      // Nothing was written, and what was typed here stays.
+      catchUp(values, marks, saved);
+      const who = writtenBy(lastWriter(type.key, now, version), youOf(request));
+      const name = who === 'you' ? 'You' : who.name.charAt(0).toUpperCase() + who.name.slice(1);
+      const refusal = `Not published. ${name} saved this while you had it open. Look it over and press Publish again.`;
+      return sendForm(reply, 422, { ...fresh, refusal });
+    }
+    // Publishing was turned off between the two lines above and here, or there's nothing left to publish.
+    if (result.reason !== 'invalid') return reply.redirect(own, 303);
+    const count = result.fields.length === 1 ? '1 field needs' : `${result.fields.length} fields need`;
+    const message = sent.has('publish') ? `Not published: ${count} fixing.` : result.message;
+    return sendForm(reply, 422, { ...form, failure: { message, fields: result.fields } });
+  }
+
+  // What only somebody else changed is put in its box, and marked as that (#127).
+  function catchUp(values: Map<string, string>, marks: Map<string, string>, saved: ReadonlyMap<string, string>): void {
+    for (const [key, text] of saved) {
+      if (markOf(values.get(key) ?? '') !== marks.get(key)) continue;
+      values.set(key, text);
+      marks.set(key, markOf(text));
+    }
+  }
+
+  // Who saved last: apps' copy if it has moved since the form was opened, else whoever changed a waiting box last.
+  function lastWriter(typeKey: string, entry: Entry, opened: number): Writer | null {
+    if (entry.version !== opened) return store.savedBy(typeKey, entry.id);
+    const boxes = Object.values(store.getWaiting(typeKey, entry.id)?.was ?? {});
+    return boxes.sort((a, b) => b.at.localeCompare(a.at))[0]?.by ?? null;
+  }
 
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);

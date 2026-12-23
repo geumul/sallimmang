@@ -2,7 +2,7 @@
 // in there: what's waiting holds only the boxes that were changed, and publishing puts those on the entry as it is by
 // then. A box that was published as something else meanwhile is refused, never overwritten.
 //
-// No route calls this yet (#199). The screens are #200 and #201.
+// The form for an entry that's out calls this (#200). New entries are #201.
 
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -135,7 +135,14 @@ export function saveWaiting(
           mine.push([box.key, box.value]);
           if (typed === out) back.add(box.key);
         }
-      } else if (typed !== box.opened && typed !== there) clashes.push(box.key);
+      } else if (typed !== box.opened && typed !== there) {
+        // Two people, one box (#127). An answer counts while what the screen showed as theirs is still there.
+        if (box.shown !== there || box.pick === undefined) clashes.push(box.key);
+        else if (box.pick === 'yours') {
+          mine.push([box.key, box.value]);
+          if (typed === out) back.add(box.key);
+        }
+      }
       if ((box.live ?? box.opened) === out) saw.add(box.key);
     }
     if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
@@ -240,6 +247,51 @@ export function publish(
     if (!written.ok) throw new Error(`entry ${id} moved while it was being published`);
     return { ok: true, id };
   });
+}
+
+// What the form's Publish came to. `already`: nothing differs from what apps get, so there was nothing to send out.
+// `stale`: somebody saved since the page was opened. `apps-clash`: what apps get has been changed under a waiting box.
+export type Sent =
+  | { ok: true; already: boolean }
+  | Refused
+  | { ok: false; reason: 'apps-clash'; keys: string[] };
+
+// Thrown to take back what was saved on the way to a Publish that's refused.
+class TakenBack {
+  readonly refused: Sent;
+  constructor(refused: Sent) {
+    this.refused = refused;
+  }
+}
+
+// Publish on the form is what was typed saved, and then published, or neither. `seen` is what the page came with, 0 for
+// nothing waiting. It's compared before the save moves it: publishing the version a save hands back would send out what
+// somebody else saved while the page was open.
+export function saveAndPublish(
+  store: Store,
+  typeKey: string,
+  id: string,
+  boxes: readonly WaitingBox[],
+  shownOf: (entry: Entry) => Map<string, string>,
+  seen: { waiting: number; entry: number },
+  by: Writer | null = null,
+): Sent {
+  try {
+    return store.transaction((): Sent => {
+      const moved = (store.getWaiting(typeKey, id)?.version ?? 0) !== seen.waiting || store.getEntry(typeKey, id)?.version !== seen.entry;
+      const saved = saveWaiting(store, typeKey, id, boxes, shownOf, by);
+      if (!saved.ok) return saved;
+      // Published already, say by a second press: nothing to look over.
+      if (!saved.waiting) return { ok: true, already: true };
+      if (moved) throw new TakenBack({ ok: false, reason: 'stale' });
+      const done = publish(store, typeKey, id, { waiting: saved.waiting.version, entry: seen.entry }, by);
+      if (!done.ok) throw new TakenBack(done.reason === 'clash' ? { ...done, reason: 'apps-clash' } : done);
+      return { ok: true, already: false };
+    });
+  } catch (error) {
+    if (error instanceof TakenBack) return error.refused;
+    throw error;
+  }
 }
 
 // `version` is of what's waiting, as the page showed it. It's kept 30 days. A new entry goes with it.

@@ -666,6 +666,26 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not deleted: 1 entry points at "Ana" through "Owner". Change it first, then delete. It is: Rex. 2 entries this token can't see also point at "Ana". Try deleting it in the admin, at /admin/types/person/entries/ID/delete: the page there says what to do.
 
+## Admin: publishing a change
+
+**Publishing a change that is not fit to publish**
+
+> Not published: 1 field needs fixing.
+>
+> - Title is required. Fill it in.
+
+**Publishing from a page somebody has saved since**
+
+> Not published. Someone saved this while you had it open. Look it over and press Publish again.
+
+**Publishing over a box that was changed for apps since**
+
+> Not published. Minutes was changed since this change was made. Pick which one to keep.
+
+**Saving from a page opened before publishing was turned off**
+
+> Not saved. Publishing was turned off for Recipe while you had this open, so saving now goes straight to apps. Press Save entry if that's what you want.
+
 ## Deleted entries
 
 **Bringing back an entry whose choice is gone, and what it points at is deleted too**

@@ -18,6 +18,7 @@ import sharp from 'sharp';
 import { buildApp } from '../src/app.ts';
 import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
+import { markOf } from '../src/marks.ts';
 import { BUSY } from '../src/store-copy.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { addPerson, logIn, makeLink, secretFor, setPassword } from '../src/people.ts';
@@ -522,6 +523,36 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(createEntry(store, 'pet', { name: 'Rex', owner: ana.entry.id }).ok);
     const forPets = issueToken(store, { name: 'pets', access: 'read+write', types: ['person', 'pet'] }).secret;
     say('The same, with some the token can see too', await api('DELETE', `/types/person/entries/${ana.entry.id}?version=1`, { token: forPets }));
+  }
+
+  section('Admin: publishing a change');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, minutes], publishing: true }).ok);
+    const soup = addRecipe(store, { title: 'Soup', minutes: 10 });
+    const url = `/admin/types/recipe/entries/${soup.id}`;
+    // The form as it was opened on the entry, with something typed.
+    const sent = (typed: Form = {}): Form => ({
+      version: '1',
+      w: '0',
+      m_title: markOf('Soup'),
+      f_title: 'Soup',
+      m_minutes: markOf('10'),
+      f_minutes: '10',
+      publish: '1',
+      ...typed,
+    });
+    say('Publishing a change that is not fit to publish', await admin('POST', url, { form: sent({ f_title: '' }) }));
+    const writes = (data: Record<string, unknown>) => assert.ok(updateEntry(store, 'recipe', soup.id, store.getEntry('recipe', soup.id)!.version, data).ok);
+    writes({ title: 'Soup', minutes: 20 });
+    say('Publishing from a page somebody has saved since', await admin('POST', url, { form: sent({ f_title: 'Stew' }) }));
+    store.putWaiting({ type: 'recipe', id: soup.id, isNew: false, data: { minutes: 15 }, was: { minutes: { mark: '', by: 'admin', at: '' } } }, true);
+    const now = { version: '2', w: String(store.getWaiting('recipe', soup.id)!.version), m_minutes: markOf('15'), f_minutes: '15' };
+    say('Publishing over a box that was changed for apps since', await admin('POST', url, { form: sent(now) }));
+    store.removeWaiting(soup.id);
+    const type = store.getType('recipe')!;
+    store.updateType('recipe', { label: type.label, fields: type.fields, publishing: false });
+    say('Saving from a page opened before publishing was turned off', await admin('POST', url, { form: sent() }));
   }
 
   section('Deleted entries');
