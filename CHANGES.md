@@ -11,7 +11,8 @@ File layout: 7.
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
 - A field can be a date and time, `2026-12-24 19:00`. No time zone: what you type is what everybody sees. A date field
-  that has entries can't be turned into one, add a new field next to it.
+  that has entries can't be turned into one, add a new field next to it. Once a type has one, 0.3.0 can still show its
+  entries but not save them.
 
 ## 0.3.0
 
