@@ -810,12 +810,17 @@ ${notice({ message: "Nothing was added. That's too much for one paste, so copy f
 }
 
 // A download that can't be written: nothing is downloaded, and the reason is said in words.
-// Where a refused download can go next: the entries of the type it points at, and back to the type it came from.
-export function exportRefusedPage(problem: string, from: TypeRecord, target: TypeRecord): Html {
+// Where a refused download can go next: the entry with no name, or else the entries of the type pointed at, and back to
+// the type it came from.
+export function exportRefusedPage(problem: string, from: TypeRecord, target: TypeRecord, blank?: string): Html {
   return layout(
     'Not downloaded',
     html`<h1>Not downloaded</h1><p>${problem}</p>
-<p><a href="/admin/types/${target.key}/entries">${target.label} entries</a></p>
+<p>${
+      blank === undefined
+        ? html`<a href="/admin/types/${target.key}/entries">${target.label} entries</a>`
+        : html`<a href="/admin/types/${target.key}/entries/${blank}">Open that ${target.label} entry</a>`
+    }</p>
 <p><a href="/admin/types/${from.key}/entries">Back to ${from.label} entries</a></p>`,
     true,
   );
