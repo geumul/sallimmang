@@ -419,6 +419,77 @@ test('formatted text that is opened and saved is no change, and Ctrl+Z takes bac
   assert.equal(entry().data.body, `${body}!`);
 });
 
+test('a paste of blocks arrives as those blocks, whatever was selected, and one Ctrl+Z takes it back', async (t) => {
+  const { page, box } = await article(t);
+  const src = await page.getAttribute('script[type=module]', 'src');
+  const marks = () =>
+    page.evaluate(`(async () => {
+      const [{ blocksIn }, { writeRich }] = await Promise.all(['box', 'rich-text'].map((name) => import(${JSON.stringify(src)}.replace('box', name))));
+      return writeRich(blocksIn(document.querySelector('.box')));
+    })()`);
+  const two = '<p>x</p><p><u>y</u></p>';
+  const list = '<ul><li>x</li><li>y</li></ul>';
+  // What's in the box, how many letters before its end the selection starts (all of it, if not said), what's pasted, what's there after.
+  const cases: [string, number | 'all', string, string][] = [
+    ['<h3>a</h3><p>b</p><ul><li>c</li></ul>', 'all', two, 'x\n\ny'],
+    ['<ul><li>a<a href="https://a.example">b</a></li></ul>', 'all', `<h2>x</h2><p>y</p>`, '## x\n\ny'],
+    ['<blockquote>a</blockquote>', 'all', '<h2>x</h2><p>y</p>', '## x\n\ny'],
+    ['<h3><br></h3>', 0, two, 'x\n\ny'],
+    ['<h3>ab</h3>', 1, two, '## a\n\nx\n\ny\n\n## b'],
+    ['<blockquote>a</blockquote>', 0, two, '> a\n>\n> x\n>\n> y'],
+    ['<ul><li><br></li></ul>', 0, list, '- x\n- y'],
+    ['<ol><li>aa</li><li>b</li></ol>', 1, list, '1. aa\n2. x\n3. y\n4. b'],
+  ];
+  for (const [before, letters, html, after] of cases) {
+    await box.click();
+    await page.evaluate(`document.querySelector('.box').innerHTML = ${JSON.stringify(before)}`);
+    await page.keyboard.press(letters === 'all' ? 'Control+a' : 'Control+End');
+    for (let i = 0; i < Number(letters) || 0; i++) await page.keyboard.press('ArrowLeft');
+    await paste(page, html);
+    assert.equal(await marks(), after, before);
+    // The caret is behind what came.
+    await page.keyboard.type('!');
+    assert.equal(await marks(), after.replace('y', 'y!'), before);
+    await page.keyboard.press('Control+z');
+    if (html === two) await until(async () => (await page.textContent('.pasted')) === 'Left out of that paste: underlining.');
+    await page.keyboard.press('Control+z');
+    assert.equal(await box.innerHTML(), before);
+    assert.equal(await page.textContent('.pasted'), '');
+  }
+
+  // A heading in a quote ends it, as it does on the screen.
+  await page.evaluate("document.querySelector('.box').innerHTML = '<blockquote>a</blockquote><blockquote>b</blockquote>'");
+  await page.keyboard.press('Control+Home');
+  await page.getByRole('button', { name: 'Heading', exact: true }).click();
+  assert.equal(await marks(), '## a\n\n> b');
+  // One stop for Tab, and arrows from there. Bold does nothing in a heading, and stays in reach.
+  await page.keyboard.press('Shift+Tab');
+  for (const name of ['Heading', 'Subheading', 'Bold']) {
+    assert.equal(await page.evaluate('document.activeElement.textContent'), name);
+    if (name !== 'Bold') await page.keyboard.press('ArrowRight');
+  }
+  await page.keyboard.press('Space');
+  assert.equal(await marks(), '## a\n\n> b');
+});
+
+test('a paste from Word brings its lists, and not its comments', async (t) => {
+  const { page, box, entry } = await article(t);
+  await box.click();
+  const item = (level: number, mark: string, words: string) =>
+    `<p class=MsoListParagraph style='text-indent:-18.0pt;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='mso-fareast-font-family:Calibri'><span style='mso-list:Ignore'>${mark}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span></span><![endif]>${words}<o:p></o:p></p>`;
+  const mark = (n: number) => `<span class=MsoCommentReference><a class=msocomanchor href="#_msocom_${n}">[TA${n}]</a><span style='mso-special-character:comment'>&nbsp;</span></span>`;
+  await paste(
+    page,
+    `<h1 style='mso-list:l1 level1 lfo2'><span style='mso-list:Ignore'>2.<span>&nbsp;&nbsp; </span></span>Pier</h1><p class=MsoNormal>The press${mark(1)}${mark(2)}.</p>` +
+      `${item(1, '·', 'steel')}<p class=MsoListParagraph>and more</p>${item(2, 'o', 'deep')}${item(1, '1.', 'timber')}${item(1, '2.', 'rope')}<p class=MsoNormal>End</p>` +
+      "<div style='mso-element:comment-list'><hr class=msocomoff><div style='mso-element:comment'><p class=MsoCommentText>Make it Press.</p></div><div style='mso-element:comment'><p class=MsoCommentText>No.</p></div></div>",
+  );
+  await until(async () => (await page.textContent('.pasted')) !== '');
+  assert.equal(await page.textContent('.pasted'), 'Left out of that paste: 2 comments. A list inside a list came in as one list.');
+  await press(page, 'Save entry');
+  assert.equal(entry().data.body, '## 2\\. Pier\n\nThe press.\n\n- steel\n  and more\n- deep\n\n1. timber\n2. rope\n\nEnd');
+});
+
 for (const backForwardCache of [true, false]) {
   test(`Back has what was typed in the box for formatted text (back/forward cache ${backForwardCache ? 'on' : 'off'})`, async (t) => {
     const { page, box } = await article(t, 'a', { backForwardCache });

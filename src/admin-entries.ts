@@ -867,7 +867,7 @@ ${(failure.lost ?? []).map(
 }
 
 // Kinds that are typed as text in one form only, and how to write it.
-const MARKS = 'Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
+const MARKS = 'Links and formatting in a paste are lost here. Turn on JavaScript to keep them. Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
 const FORMATS: Record<string, string | undefined> = {
   date: 'Write it year-month-day, like 2026-12-24.',
   date_time: 'Write it year-month-day hour:minute, like 2026-12-24 19:00.',
@@ -961,7 +961,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
     // With marks, and a line that says how they're written. box.ts puts the box with buttons in its place, and that needs a
     // <div>: there are no blocks in a <p>.
     return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br><textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><span id="${id}-marks">${MARKS}</span>${
-      error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
+      error === undefined ? '' : html`<span id="${errorId}">${error}</span>`
     }${noteHtml}</div>`;
   }
   const box = multiline

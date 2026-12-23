@@ -7,10 +7,11 @@
 // So whatever a browser makes of the HTML in here, blocksIn has to read it. What a page shows is not to be trusted to be tidy.
 
 import { html, type Html } from './html.ts';
-import { inline, isAddress, readRich, writeRich, type Block, type Span } from './rich-text.ts';
+import { inline, isAddress, readRich, tidy, writeRich, type Block, type Span } from './rich-text.ts';
 
 // What a paste had that this kind of text can't hold.
-type Left = { pictures: number; tables: number; underlined: boolean; nested: boolean; inside: number; crossed: number };
+// `marks` and `notes` are the comments of a Word document: where each one is, and the comments themselves.
+type Left = { pictures: number; tables: number; underlined: boolean; nested: boolean; inside: number; crossed: number; marks: number; notes: number };
 
 type Look = { bold: boolean; italic: boolean; link?: string | undefined; crossed: boolean; pre: boolean };
 const PLAIN: Look = { bold: false, italic: false, crossed: false, pre: false };
@@ -24,6 +25,10 @@ type Place =
 
 const NOTHING = new Set(['SCRIPT', 'STYLE', 'TITLE', 'TEMPLATE', 'NOSCRIPT', 'META', 'LINK']);
 const PICTURES = new Set(['IMG', 'PICTURE', 'SVG', 'VIDEO', 'AUDIO', 'IFRAME', 'OBJECT', 'EMBED', 'CANVAS']);
+const TEXTS = new Set(['P', 'DIV']);
+// What Word puts in front of an item, and when that's a number: 1. or a) and not a bullet, which may be the letter o.
+const IGNORED = /mso-list:\s*Ignore/i;
+const NUMBER = /\p{N}|^\(?\p{L}+[.)]/u;
 const BLOCKS = new Set(
   'P DIV SECTION ARTICLE ASIDE MAIN HEADER FOOTER NAV FIGURE FIGCAPTION ADDRESS DL DT DD FORM FIELDSET DETAILS SUMMARY HR CENTER PRE'.split(' '),
 );
@@ -34,6 +39,8 @@ export function blocksIn(root: Node, left?: Left): Block[] {
   let place: Place = { in: 'text' };
   // Where the next words go. Undefined: they start something new.
   let into: Span[] | undefined;
+  // The list being made out of Word's paragraphs, and how deep its items are.
+  let word: { list: Block & { kind: 'list' }; level: number } | undefined;
 
   const start = (): Span[] => {
     const spans: Span[] = [];
@@ -57,6 +64,14 @@ export function blocksIn(root: Node, left?: Left): Block[] {
 
   const words = (data: string, look: Look) => {
     let text = data.replaceAll('\ufeff', '');
+    // A heading is one line. What shows as two in the box is two.
+    if (!left && place.in === 'heading' && text.includes('\n')) {
+      for (const line of text.split('\n')) {
+        words(line, look);
+        into = undefined;
+      }
+      return;
+    }
     if (left) {
       text = text.replace(/\u200b/g, '');
       if (!look.pre) text = text.replace(/[ \t\n\r\f]+/g, ' ');
@@ -81,6 +96,28 @@ export function blocksIn(root: Node, left?: Left): Block[] {
     place = before;
   };
 
+  // Word has no lists in what it copies. There are paragraphs that say in a style of its own that they're an item, with the
+  // bullet or the number in them as text.
+  const itemOf = (element: HTMLElement, style: string): Place | undefined => {
+    if (place.in !== 'text' || !TEXTS.has(element.nodeName)) return;
+    const before = word && blocks.at(-1) === word.list ? word : undefined;
+    const item = /mso-list:\s*\w+\s+level(\d+)/.exec(style);
+    if (!item) {
+      const own = before?.list.items.at(-1);
+      return own && element.className.startsWith('MsoList') ? { in: 'item', list: before!.list, own } : undefined;
+    }
+    const level = Number(item[1]);
+    const mark = [...element.querySelectorAll('[style*="mso-list"]')].find((part) => IGNORED.test(part.getAttribute('style')!))?.textContent.trim() ?? '';
+    const numbered = NUMBER.test(mark);
+    if (before && level > before.level) left!.nested = true;
+    if (before && (level > before.level || mark === '' || numbered === before.list.numbered)) before.level = Math.min(level, before.level);
+    else {
+      word = { list: { kind: 'list', numbered, items: [] }, level };
+      blocks.push(word.list);
+    }
+    return { in: 'item', list: word!.list };
+  };
+
   const walk = (node: Node, look: Look): void => {
     for (const child of node.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) words((child as Text).data, look);
@@ -88,9 +125,32 @@ export function blocksIn(root: Node, left?: Left): Block[] {
       const element = child as HTMLElement;
       const tag = element.nodeName.toUpperCase();
       if (NOTHING.has(tag)) continue;
+      const style = left ? (element.getAttribute('style') ?? '') : '';
+      if (left && /mso-element:\s*comment-list/.test(style)) {
+        left.notes += [...element.children].filter((note) => /mso-element:\s*comment\b/.test(note.getAttribute('style') ?? '')).length;
+        continue;
+      }
+      if (left && (element.classList.contains('MsoCommentReference') || element.classList.contains('msocomanchor'))) {
+        left.marks++;
+        continue;
+      }
+      if (IGNORED.test(style)) {
+        // The number of a heading is part of it.
+        const mark = element.textContent.trim();
+        if (place.in === 'heading' && NUMBER.test(mark)) words(`${mark} `, look);
+        if (place.in !== 'text') continue;
+      }
+      const item = left && itemOf(element, style);
+      if (item) {
+        inside(element, look, item);
+        continue;
+      }
       if (PICTURES.has(tag)) {
         if (left) left.pictures++;
-      } else if (tag === 'BR') into?.push({ text: '\n' });
+      } else if (tag === 'BR') {
+        if (!left && place.in === 'heading') into = undefined;
+        else into?.push({ text: '\n' });
+      }
       else if (tag === 'TABLE' && left) {
         left.tables++;
         for (const row of element.querySelectorAll('tr')) {
@@ -102,7 +162,8 @@ export function blocksIn(root: Node, left?: Left): Block[] {
         }
         into = undefined;
       } else if (/^H[1-6]$/.test(tag)) {
-        inside(element, look, place.in === 'text' || place.in === 'heading' ? { in: 'heading', level: Number(tag[1]) } : place);
+        // In a quote it ends it, as a list does.
+        inside(element, look, place.in === 'item' ? place : { in: 'heading', level: Number(tag[1]) });
       } else if (tag === 'BLOCKQUOTE') {
         if (place.in === 'item') inside(element, look);
         else {
@@ -118,6 +179,7 @@ export function blocksIn(root: Node, left?: Left): Block[] {
         inside(element, look, { in: 'item', list });
       } else if (tag === 'LI' && place.in === 'item') inside(element, look, { in: 'item', list: place.list });
       else if (BLOCKS.has(tag) || tag === 'LI') inside(element, tag === 'PRE' ? { ...look, pre: true } : look);
+      else if (left && element.style.display === 'block') inside(element, lookOf(element, tag, look, left));
       else walk(element, lookOf(element, tag, look, left));
     }
   };
@@ -175,11 +237,19 @@ export function shown(blocks: readonly Block[]): Html {
   })}`;
 }
 
-// The line under the box after a paste (Yusra's 7 in #170).
+// The words of a block that's one line, undefined if it's more.
+function lineOf(block: Block): Span[] | undefined {
+  const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
+  return lines.length === 1 ? lines[0] : undefined;
+}
+
+// The line under the buttons after a paste (Yusra's 7 in #170).
 export function saidOf(left: Left): string {
   const some = (n: number, what: string) => (n === 0 ? [] : [`${n} ${what}${n === 1 ? '' : 's'}`]);
   const gone = [
     ...some(left.pictures, 'picture'),
+    // Either half can be there without the other.
+    ...some(Math.max(left.marks, left.notes), 'comment'),
     ...(left.underlined ? ['underlining'] : []),
     ...(left.inside === 0 ? [] : [`${left.inside} ${left.inside === 1 ? 'link that only works' : 'links that only work'} where you copied this`]),
   ];
@@ -198,7 +268,7 @@ const PARTS = 'li, h3, h4, blockquote, p';
 
 const TOOLS = [
   ['h3', 'Heading'],
-  ['h4', 'Smaller heading'],
+  ['h4', 'Subheading'],
   ['bold', 'Bold'],
   ['italic', 'Italic'],
   ['link', 'Link'],
@@ -270,18 +340,15 @@ function boxFor(area: HTMLTextAreaElement): void {
 
   const tools = document.createElement('div');
   tools.className = 'tools';
-  tools.setAttribute('role', 'group');
-  tools.setAttribute('aria-labelledby', label.id);
-  tools.innerHTML = html`${TOOLS.map(([tool, name]) => html`<button type="button" data-tool="${tool}" ${tool === 'link' ? html`aria-expanded` : html`aria-pressed`}="false">${name}</button>`)}
-<div class="address" hidden><label for="${id}-address">Address</label> <input type="text" inputmode="url" id="${id}-address" aria-describedby="${id}-wrong"> <button type="button" data-do="add">Add link</button> <button type="button" data-do="remove">Remove link</button> <span id="${id}-wrong" role="alert"></span></div>`.toString();
+  tools.innerHTML = html`<div role="toolbar" aria-labelledby="${label.id}">${TOOLS.map(([tool, name]) => html`<button type="button" data-tool="${tool}" ${tool === 'link' ? html`aria-expanded` : html`aria-pressed`}="false" tabindex="${tool === 'h3' ? 0 : -1}">${name}</button>`)}</div>
+<div class="address" hidden><label for="${id}-address">Address</label> <input type="text" inputmode="url" id="${id}-address" aria-describedby="${id}-wrong"> <button type="button" data-do="add">Add link</button> <button type="button" data-do="remove">Remove link</button> <span id="${id}-wrong" role="alert"></span></div>
+<div class="pasted" role="status"></div>`.toString();
   const buttons = new Map([...tools.querySelectorAll<HTMLButtonElement>('[data-tool]')].map((button) => [button.dataset['tool'] as Tool, button]));
   const row = tools.querySelector<HTMLElement>('.address')!;
   const address = row.querySelector('input')!;
   const [add, remove] = [...row.querySelectorAll('button')] as [HTMLButtonElement, HTMLButtonElement];
   const wrong = row.querySelector('span')!;
-  const said = document.createElement('div');
-  said.setAttribute('role', 'status');
-  said.className = 'pasted';
+  const said = tools.querySelector<HTMLElement>('.pasted')!;
 
   // Where the caret was last in this box: a button, or the address, takes the keyboard away from it.
   let last: Range | undefined;
@@ -320,8 +387,8 @@ function boxFor(area: HTMLTextAreaElement): void {
       const on = tool === 'bold' || tool === 'italic' ? document.queryCommandState(tool) : tool === 'ul' || tool === 'ol' ? list === tool : part === tool;
       button.setAttribute('aria-pressed', String(on));
     }
-    // A heading is bold as it is.
-    buttons.get('bold')!.disabled = at(HEADINGS) !== undefined;
+    // A heading is bold as it is. Not `disabled`: the keyboard may be on it, or have no other way to the buttons.
+    buttons.get('bold')!.setAttribute('aria-disabled', String(at(HEADINGS) !== undefined));
   };
   document.addEventListener('selectionchange', () => {
     if (note()) states();
@@ -330,6 +397,7 @@ function boxFor(area: HTMLTextAreaElement): void {
   const press = (tool: Tool) => {
     if (tool === 'link') return void (row.hidden ? askAddress() : closeRow());
     back();
+    if (tool === 'bold' && at(HEADINGS)) return;
     if (tool === 'bold' || tool === 'italic') run(tool);
     else if (tool === 'ul' || tool === 'ol') {
       if (at('h3, h4, blockquote')) run('formatBlock', '<p>');
@@ -408,10 +476,93 @@ function boxFor(area: HTMLTextAreaElement): void {
     button.addEventListener('mousedown', (event) => composing || event.preventDefault());
   }
 
+  // One stop for Tab, and arrows from one button to the next.
+  const bar = [...buttons.values()];
+  for (const button of bar) button.addEventListener('focus', () => bar.forEach((other) => (other.tabIndex = other === button ? 0 : -1)));
+  bar[0]!.parentElement!.addEventListener('keydown', (event) => {
+    const now = bar.indexOf(event.target as HTMLButtonElement);
+    const to = { ArrowRight: now + 1, ArrowLeft: now - 1, Home: 0, End: -1 }[event.key];
+    if (to === undefined || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    bar.at(to % bar.length)!.focus();
+  });
+
+  // A paste of whole blocks takes a few commands. What the box was between them, so that Ctrl+Z goes past it.
+  const between = new Set<string>();
+  let before: { html: string; from: Node; start: number; to: Node; end: number } | undefined;
+
+  const topOf = (node: Node, offset: number): Node => {
+    if (node === box) return box.childNodes[Math.min(offset, box.childNodes.length - 1)] ?? box;
+    while (node.parentNode !== box) node = node.parentNode!;
+    return node;
+  };
+  const partOf = (from: [Node, number], to: [Node, number]): Block[] => {
+    const range = document.createRange();
+    range.setStart(...from);
+    range.setEnd(...to);
+    return tidy(blocksIn(range.cloneContents()));
+  };
+  const lengthOf = (blocks: readonly Block[]): number => {
+    const element = document.createElement('div');
+    element.innerHTML = shown(blocks).toString();
+    return element.textContent.length;
+  };
+  // Puts the caret where this many letters come after it.
+  const caretBefore = (letters: number) => {
+    const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    let node = texts.lastChild() as Text | null;
+    // The end of one text before the start of the next.
+    while (node && letters >= node.data.length) {
+      letters -= node.data.length;
+      node = texts.previousNode() as Text | null;
+    }
+    if (node) getSelection()!.collapse(node, node.data.length - letters);
+  };
+
   // A space at either end counts when it's a few words that go into a line, and in the HTML there's no telling.
   const spaced = (words: Html, text: string) => html`${/^[ \u00a0]/.test(text) ? ' ' : ''}${words}${/[ \u00a0]$/.test(text) ? ' ' : ''}`;
+  const replace = (first: Node, end: Node, blocks: Block[], below: Block[]) => {
+    const kids = [...box.childNodes];
+    const [from, to] = [kids.indexOf(first as ChildNode), kids.indexOf(end as ChildNode) + 1];
+    const meant = writeRich([...partOf([box, 0], [box, from]), ...blocks, ...partOf([box, to], [box, kids.length])]);
+    const after = lengthOf(below) + kids.slice(to).reduce((sum, kid) => sum + kid.textContent!.length, 0);
+    const all = document.createRange();
+    all.selectNodeContents(end);
+    all.setStart(first, 0);
+    const empty = all.toString() === '';
+    if (empty) {
+      // As deep as it goes: it may be a list in a paragraph.
+      let deepest = first;
+      while (deepest.firstChild && deepest.firstChild.nodeName !== 'BR') deepest = deepest.firstChild;
+      all.setStart(deepest, 0);
+      all.collapse(true);
+    }
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(all);
+    const steps = [
+      // With a link at the end of a list, Chrome deletes the last item and leaves the list.
+      () => empty || run('unlink'),
+      () => empty || run('delete'),
+      () => listOf() && run(listOf() === 'ul' ? 'insertUnorderedList' : 'insertOrderedList'),
+      () => tagOf() === 'p' || run('formatBlock', '<p>'),
+    ];
+    for (const step of steps) {
+      step();
+      if (box.innerHTML !== before!.html) between.add(box.innerHTML);
+    }
+    run('insertHTML', shown(tidy(blocks)).toString());
+    between.delete(box.innerHTML);
+    // If a browser made something else of it, then it's right and Ctrl+Z can't take it back. Better than the other way round.
+    if (writeRich(blocksIn(box)) !== meant) {
+      const read = readRich(meant);
+      if (read.ok) fill(read.blocks);
+      box.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste' }));
+    }
+    caretBefore(after);
+  };
   const insert = (data: DataTransfer) => {
-    const left: Left = { pictures: 0, tables: 0, underlined: false, nested: false, inside: 0, crossed: 0 };
+    const left: Left = { pictures: 0, tables: 0, underlined: false, nested: false, inside: 0, crossed: 0, marks: 0, notes: 0 };
     const sent = data.getData('text/html');
     const text = data.getData('text/plain');
     let blocks: Block[];
@@ -424,11 +575,28 @@ function boxFor(area: HTMLTextAreaElement): void {
     const tidied = readRich(writeRich(blocks));
     let coming = tidied.ok ? tidied.blocks : [];
     const hard = [box.textContent, writeRich(coming)].some((words) => words.includes('\u00a0'));
-    const [first] = coming;
-    if (coming.length === 1 && first!.kind === 'paragraph') run('insertHTML', spaced(inline(first!.text), text).toString());
-    else {
-      if (at('blockquote')) coming = coming.map((block) => (block.kind === 'paragraph' ? { kind: 'quote', paragraphs: [block.text] } : block));
-      if (first) run('insertHTML', shown(coming).toString());
+    note();
+    if (!last || !box.contains(last.startContainer)) (last = document.createRange()).selectNodeContents(box);
+    const { startContainer, startOffset, endContainer, endOffset, collapsed } = last;
+    before = { html: box.innerHTML, from: startContainer, start: startOffset, to: endContainer, end: endOffset };
+    between.delete(before.html);
+    // Every block that's touched is made again: what stays of the first, what's coming, what stays of the last. Left to
+    // itself a browser puts the first into the block it lands in, or all of them.
+    const first = topOf(startContainer, startOffset);
+    const end = topOf(endContainer, endContainer === box && !collapsed ? endOffset - 1 : endOffset);
+    const above = partOf([box, [...box.childNodes].indexOf(first as ChildNode)], [startContainer, startOffset]);
+    const below = partOf([endContainer, endOffset], [box, [...box.childNodes].indexOf(end as ChildNode) + 1]);
+    const stays = above.length + below.length > 0;
+    const line = coming.length === 1 ? lineOf(coming[0]!) : undefined;
+    // Firefox can lose what stays of the last block when it puts words over the end of one and the start of another.
+    const within = first === end || (stays && !FIREFOX);
+    if (line && within && (stays || coming[0]!.kind === 'paragraph')) run('insertHTML', spaced(inline(line), text).toString());
+    else if (coming.length > 0) {
+      if (at('blockquote') && (collapsed || above.length > 0)) coming = coming.map((block) => (block.kind === 'paragraph' ? { kind: 'quote', paragraphs: [block.text] } : block));
+      const [only] = coming;
+      const around = [above.at(-1), below[0]].find((block) => block?.kind === 'list');
+      if (coming.length === 1 && only!.kind === 'list' && around?.kind === 'list') only.numbered = around.numbered;
+      replace(first, end, [...above, ...coming, ...below], below);
     }
     // Safari turns the spaces next to it into hard ones. If there were none, there are none.
     if (!hard && box.textContent.includes('\u00a0')) {
@@ -440,7 +608,13 @@ function boxFor(area: HTMLTextAreaElement): void {
     }
     // Emptied first, or the same line twice isn't read out the second time.
     said.textContent = '';
-    setTimeout(() => (said.textContent = saidOf(left)), 50);
+    setTimeout(() => {
+      said.textContent = saidOf(left);
+      // The bar may be taller now, and what was pasted ends right under it.
+      const caret = last!.getBoundingClientRect();
+      const under = tools.getBoundingClientRect().bottom + 8 - caret.top;
+      if (caret.height > 0 && under > 0) scrollBy(0, -under);
+    }, 50);
   };
   box.addEventListener('paste', (event) => {
     event.preventDefault();
@@ -472,7 +646,7 @@ function boxFor(area: HTMLTextAreaElement): void {
     const tool = event.key.toLowerCase() === 'b' ? 'bold' : event.key.toLowerCase() === 'i' ? 'italic' : undefined;
     if (!tool || event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();
-    if (tool === 'italic' || !at(HEADINGS)) press(tool);
+    press(tool);
   });
   box.addEventListener('beforeinput', (event) => {
     const { inputType } = event;
@@ -502,8 +676,17 @@ function boxFor(area: HTMLTextAreaElement): void {
     }
   });
   box.addEventListener('input', (event) => {
+    const { inputType } = event as InputEvent;
+    if (inputType === 'historyUndo' || inputType === 'historyRedo') {
+      for (let i = 0; i < 5 && between.has(box.innerHTML); i++) if (!run(inputType === 'historyUndo' ? 'undo' : 'redo')) break;
+      if (before && box.innerHTML === before.html) {
+        said.textContent = '';
+        const { from, start, to, end } = before;
+        if (box.contains(from) && box.contains(to)) getSelection()!.setBaseAndExtent(from, start, to, end);
+      }
+    }
     // Everything was deleted: the paragraph too, or a heading is still there with nothing in it.
-    const emptied = (event as InputEvent).inputType?.startsWith('delete') && box.textContent === '' && box.children.length < 2;
+    const emptied = inputType?.startsWith('delete') && box.textContent === '' && box.children.length < 2;
     if (box.querySelector(PARTS) === null || (emptied && at(HEADINGS))) run('formatBlock', '<p>');
     clearTimeout(waiting);
     waiting = setTimeout(write, 200);
@@ -515,7 +698,11 @@ function boxFor(area: HTMLTextAreaElement): void {
   if (marks) marks.hidden = true;
   place();
   box.before(tools);
-  box.after(said);
+  // The buttons stay on the screen, and the line that's typed in mustn't end up behind them.
+  new ResizeObserver(() => {
+    const heights = [...document.querySelectorAll<HTMLElement>('.tools')].map((bar) => bar.offsetHeight);
+    document.documentElement.style.scrollPaddingTop = `${Math.max(...heights) + 8}px`;
+  }).observe(tools);
 }
 
 function start(): void {

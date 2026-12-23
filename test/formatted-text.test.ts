@@ -187,7 +187,7 @@ test('the admin shows it formatted, one heading level down, with links in a new 
   // The form keeps the marks in its box, and says how they're written under it, tied to the box.
   const form = (await send('GET', `${ENTRIES}/${id}`)).page;
   assert.match(form, /<textarea id="field-1"[^>]*aria-describedby="field-1-marks"[^>]*>\n## The pier/);
-  assert.match(form, /<span id="field-1-marks">Write \*\*bold\*\*/);
+  assert.match(form, /<span id="field-1-marks">Links and formatting in a paste are lost here\. Turn on JavaScript to keep them\. Write \*\*bold\*\*/);
 
   // The delete page is for telling which entry it is: the first of the words, so the button stays near (#208).
   const deleting = (await send('GET', `${ENTRIES}/${id}/delete`)).page;
