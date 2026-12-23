@@ -13,7 +13,9 @@ export const SEARCH_LONGEST = 200;
 
 // The words of a search as they were typed, each once. None means there's nothing to search for.
 export function wordsOf(text: string): string[] {
-  const words = text.slice(0, SEARCH_LONGEST).split(/\s+/).filter((word) => word !== '');
+  // People put quotes around things. Without them it's still in every entry it was in with them.
+  const bare = (word: string) => word.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
+  const words = text.slice(0, SEARCH_LONGEST).split(/\s+/).map(bare).filter((word) => word !== '');
   return [...new Map(words.map((word) => [folded(word), word])).values()];
 }
 

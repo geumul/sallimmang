@@ -67,6 +67,15 @@ test('every word has to be in the entry, in any order, and none runs from one fi
   assert.deepEqual(find('_'), []);
 });
 
+test('quotes around the words are not looked for', (t) => {
+  const { add, find } = world(t);
+  add({ title: 'Lemon tart 12"' });
+  add({ title: "O'Brien's soup" });
+  for (const text of ['"lemon tart"', '“lemon” tart', "'Tart'", '12"']) assert.deepEqual(find(text), ['Lemon tart 12"'], text);
+  assert.deepEqual(find("o'brien's"), ["O'Brien's soup"]);
+  assert.deepEqual(wordsOf('"'), []);
+});
+
 test('Korean is found whichever way it is written', (t) => {
   const { add, find } = world(t);
   add({ title: '김치찌개'.normalize('NFD') });
@@ -146,5 +155,5 @@ test('the page says what the search came to, and the way back is on it', async (
   assert.match(rest, />Older entries with &quot;dish&quot; in them, newest saved first\.<\/p>/);
 
   // What was typed stays in the box, and can't get out of it.
-  assert.match(await list(`?q=${encodeURIComponent('"><b>x')}`), /name="q" type="text" value="&quot;&gt;&lt;b&gt;x"/);
+  assert.match(await list(`?q=${encodeURIComponent('a"><b>x')}`), /name="q" type="text" value="a&quot;&gt;&lt;b&gt;x"/);
 });
