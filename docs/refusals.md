@@ -353,6 +353,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > Open the type as it is now, then decide again there.
 
+**A type file saved before the field was turned into formatted text**
+
+> "Body" is formatted text here and long text in what you're loading, and formatted text isn't turned back. If the file is from before "Body" was turned, save a new one: on the sallimmang it came from, turn "Body" into formatted text if it isn't yet, then save its types to a file again.
+
 ## Admin: removing a removed field's values
 
 **A field that was never removed (only a hand-made request can do this)**
