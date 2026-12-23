@@ -14,7 +14,8 @@ function when({ at, by }: Deleted): Html {
 }
 
 export function who(by: Writer): string {
-  return by === 'admin' ? 'in the admin' : `by the token ${by.token}`;
+  if (by === 'admin') return 'in the admin';
+  return 'person' in by ? `by ${by.name}` : `by the token ${by.token}`;
 }
 
 function lastDay({ at }: Deleted): string {

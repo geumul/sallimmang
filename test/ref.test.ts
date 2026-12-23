@@ -34,12 +34,12 @@ test('a schema 1 file gets the ref table and the new number, and nothing in it i
   assert.equal(before[1]!.length, 3, 'the fixture has its entries');
 
   openStore(path).close();
-  assert.equal(schemaOf(path), 6);
+  assert.equal(schemaOf(path), 7);
   // Schema 3 says of each token there already was that it keeps every type.
   // node:sqlite's rows have no prototype, and deepEqual minds that.
-  before[2] = before[2]!.map((token) => Object.assign(Object.create(null) as object, token, { every_type: 1 }));
-  // Schema 4: nobody knows who saved what was there.
-  before[1] = before[1]!.map((entry) => Object.assign(Object.create(null) as object, entry, { saved_by: null, saved_by_made: null }));
+  before[2] = before[2]!.map((token) => Object.assign(Object.create(null) as object, token, { every_type: 1, made_by: null, made_by_person: null }));
+  // Schemas 4 and 7: nobody knows who saved what was there, or made that token.
+  before[1] = before[1]!.map((entry) => Object.assign(Object.create(null) as object, entry, { saved_by: null, saved_by_made: null, saved_by_person: null }));
   assert.deepEqual(rows(path), before);
   assert.deepEqual(read(path, 'SELECT * FROM ref'), []);
   const opened = openStore(path);

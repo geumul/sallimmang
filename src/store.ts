@@ -65,9 +65,25 @@ export type Entry = {
 
 export type TokenAccess = 'read' | 'read+write';
 
-// Who made a write: the admin, or a token. A token goes by its name and when it was made, because names aren't unique
-// and a deleted token's id is given out again.
-export type Writer = 'admin' | { token: string; made: string };
+// Who made a write: the admin (whoever had the server password), a person, or a token. A token goes by its name and when it
+// was made, because names aren't unique and a deleted token's id is given out again. A person is never deleted, so it's
+// the id that's stored, and the name is the one they have now.
+export type Writer = 'admin' | { person: number; name: string } | { token: string; made: string };
+
+// 'editor' is also what a kind we don't know counts as: less, never more.
+export type PersonKind = 'admin' | 'editor';
+
+// Somebody with a login of their own (#132). `out` is since when they can't log in any more. `password` is null until
+// they've set one. `from` is who made the link it was set with, null for the server password: somebody taken out may have
+// opened that link themselves.
+export type Person = {
+  id: number;
+  name: string;
+  kind: PersonKind;
+  made: string;
+  out: string | null;
+  password: { set: string; from: number | null } | null;
+};
 
 // An entry that was deleted and can still be brought back: what it was at that moment. `by` is null when nobody said.
 export type Deleted = { entry: Entry; at: string; by: Writer | null };
@@ -77,6 +93,9 @@ export const DAYS_KEPT = 30;
 // The versions of an entry that saves replaced: this many of the newest are kept, however old, and for DAYS_KEPT days
 // the first one replaced on each UTC day, so a script saving in a loop can't push out what was there before it.
 export const SAVES_KEPT = 20;
+// A login ends this long after its last click, and a link to set a password with this long after it was made.
+export const LOGIN_DAYS = 30;
+export const LINK_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
 
 // The types whose entries somebody gets to see: every type there is and ever will be (the admin, and tokens made before
@@ -95,6 +114,8 @@ export type Token = {
   // In the order the types were made.
   types: Opens;
   created: string;
+  // Who made it. Null when nobody knows, as on every token from before people had logins.
+  by: Writer | null;
 };
 
 // A version of an entry that a save replaced: what it held, when it was saved and by whom.
@@ -245,6 +266,41 @@ CREATE INDEX picture_entry ON picture (entry) WHERE entry IS NOT NULL;
 CREATE INDEX picture_held ON picture (picked) WHERE entry IS NULL;
 `;
 
+// People, their logins, and the links they set a password with (#132). `folded` is the name as it's compared, see people.ts:
+// unique for good, people taken out included. A login or link is only here as a hash. `used` is a login's last click, to
+// the day. A copy leaves out what's in `invite` and `session`, see store-copy-clean.ts. The person columns stand next to
+// `saved_by`, which goes on saying 'admin'; empty is the server password, or from before.
+const SCHEMA_7 = `
+CREATE TABLE person (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  folded TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL,
+  made TEXT NOT NULL,
+  out TEXT,
+  password TEXT,
+  password_set TEXT,
+  password_from INTEGER REFERENCES person(id)
+);
+CREATE TABLE invite (
+  person INTEGER PRIMARY KEY REFERENCES person(id),
+  hash TEXT NOT NULL UNIQUE,
+  made_by INTEGER REFERENCES person(id),
+  made TEXT NOT NULL
+);
+CREATE TABLE session (
+  hash TEXT PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES person(id),
+  used TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX session_used ON session (used);
+ALTER TABLE entry ADD COLUMN saved_by_person INTEGER REFERENCES person(id);
+ALTER TABLE past ADD COLUMN saved_by_person INTEGER REFERENCES person(id);
+ALTER TABLE past ADD COLUMN gone_by_person INTEGER REFERENCES person(id);
+ALTER TABLE token ADD COLUMN made_by TEXT;
+ALTER TABLE token ADD COLUMN made_by_person INTEGER REFERENCES person(id);
+`;
+
 // A picture is let go of in many places: a save, a delete, the sweep, a removed field's values. So they don't each
 // remember to look: whatever touches an entry or what's kept of it is noted, and looked at before the commit.
 const PICTURE_WATCH = `
@@ -262,7 +318,7 @@ const PICTURE_IN = (data: string): string => `json_extract(${data}, '$."' || pic
 
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
@@ -277,6 +333,7 @@ type EntryRow = {
   updated: string;
   saved_by: string | null;
   saved_by_made: string | null;
+  saved_by_person: number | null;
 };
 type PastRow = Omit<EntryRow, 'id'> & {
   n: number;
@@ -284,8 +341,28 @@ type PastRow = Omit<EntryRow, 'id'> & {
   gone: string;
   gone_by: string | null;
   gone_by_made: string | null;
+  gone_by_person: number | null;
 };
-type TokenRow = { id: number; name: string; hash: string; access: TokenAccess; every_type: number; created: string };
+type TokenRow = {
+  id: number;
+  name: string;
+  hash: string;
+  access: TokenAccess;
+  every_type: number;
+  created: string;
+  made_by: string | null;
+  made_by_person: number | null;
+};
+type PersonRow = {
+  id: number;
+  name: string;
+  kind: string;
+  made: string;
+  out: string | null;
+  password: string | null;
+  password_set: string | null;
+  password_from: number | null;
+};
 
 function toType(row: TypeRow): TypeRecord {
   return {
@@ -298,12 +375,15 @@ function toType(row: TypeRow): TypeRecord {
   };
 }
 
-function writerOf(name: string | null, made: string | null): Writer | null {
-  return name === null ? null : made === null ? 'admin' : { token: name, made };
-}
-
-function toDeleted(row: PastRow): Deleted {
-  return { entry: toEntry({ ...row, id: row.entry, seq: 0 }), at: row.gone, by: writerOf(row.gone_by, row.gone_by_made) };
+function toPerson(row: PersonRow): Person {
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind === 'admin' ? 'admin' : 'editor',
+    made: row.made,
+    out: row.out,
+    password: row.password === null ? null : { set: row.password_set!, from: row.password_from },
+  };
 }
 
 // As it would be stored, and an empty field the same whether it's there as null or not at all.
@@ -312,9 +392,10 @@ function sameData(stored: string, data: Data): boolean {
   return isDeepStrictEqual(filled(stored), filled(JSON.stringify(data)));
 }
 
-function columnsOf(by: Writer | null): [name: string | null, made: string | null] {
-  if (by === null) return [null, null];
-  return by === 'admin' ? ['admin', null] : [by.token, by.made];
+function columnsOf(by: Writer | null): [name: string | null, made: string | null, person: number | null] {
+  if (by === null) return [null, null, null];
+  if (by === 'admin') return ['admin', null, null];
+  return 'person' in by ? ['admin', null, by.person] : [by.token, by.made, null];
 }
 
 // Deleted entries of one type that are still kept. An id has one such row at most, and none while it's an entry.
@@ -322,7 +403,11 @@ const DELETED = 'FROM past WHERE type = ? AND deleted = 1 AND gone >= ?';
 
 // Deleted before this, and it's gone.
 function cutoff(): string {
-  return new Date(Date.now() - DAYS_KEPT * DAY).toISOString();
+  return daysAgo(DAYS_KEPT);
+}
+
+function daysAgo(days: number): string {
+  return new Date(Date.now() - days * DAY).toISOString();
 }
 
 function toEntry(row: EntryRow): Entry {
@@ -334,6 +419,10 @@ function toEntry(row: EntryRow): Entry {
     createdAt: row.created,
     updatedAt: row.updated,
   };
+}
+
+function entryOf(row: PastRow): Entry {
+  return toEntry({ ...row, id: row.entry, seq: 0 });
 }
 
 export class Store {
@@ -405,7 +494,9 @@ export class Store {
       .run(old, SAVES_KEPT);
     this.#db.prepare('UPDATE past SET daily = 0 WHERE daily = 1 AND gone < ?').run(old);
     // A picture that was picked and never saved.
-    this.#db.prepare('DELETE FROM picture WHERE entry IS NULL AND picked < ?').run(new Date(Date.now() - DAY).toISOString());
+    this.#db.prepare('DELETE FROM picture WHERE entry IS NULL AND picked < ?').run(daysAgo(1));
+    this.#db.prepare('DELETE FROM session WHERE used < ?').run(daysAgo(LOGIN_DAYS));
+    this.#db.prepare('DELETE FROM invite WHERE made < ?').run(daysAgo(LINK_DAYS));
   }
 
   // For the entries this write touched: a held picture that one of them has now is its own, and one of theirs that
@@ -588,8 +679,8 @@ export class Store {
       const seq = this.#nextSeq();
       this.#db
         .prepare(
-          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made) ' +
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made, saved_by_person) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(id, type, version, seq, seq, JSON.stringify(data), stamp, stamp, ...columnsOf(by));
       this.#writeRefs(record, id, data);
@@ -612,7 +703,7 @@ export class Store {
       if (!sameData(row.data, data)) this.#keepSave(row, by);
       this.#db
         .prepare(
-          'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ?, saved_by = ?, saved_by_made = ? ' +
+          'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ?, saved_by = ?, saved_by_made = ?, saved_by_person = ? ' +
             'WHERE type = ? AND id = ? AND version = ?',
         )
         .run(this.#nextSeq(), JSON.stringify(data), now(), ...columnsOf(by), type, id, expectedVersion);
@@ -629,9 +720,9 @@ export class Store {
       if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
       this.#db
         .prepare(
-          'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ' +
-            'gone, deleted, gone_by, gone_by_made, seq) ' +
-            'SELECT id, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ?, 1, ?, ?, seq ' +
+          'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, saved_by_person, ' +
+            'gone, deleted, gone_by, gone_by_made, gone_by_person, seq) ' +
+            'SELECT id, type, version, data, created, created_seq, updated, saved_by, saved_by_made, saved_by_person, ?, 1, ?, ?, ?, seq ' +
             'FROM entry WHERE type = ? AND id = ?',
         )
         .run(now(), ...columnsOf(by), type, id);
@@ -644,7 +735,7 @@ export class Store {
 
   getDeleted(type: string, id: string): Deleted | undefined {
     const row = this.#deletedRow(type, id);
-    return row && toDeleted(row);
+    return row && this.#toDeleted(row);
   }
 
   countDeleted(type: string): number {
@@ -658,7 +749,7 @@ export class Store {
       .prepare(`SELECT * ${DELETED} AND n < ? ORDER BY n DESC LIMIT ?`)
       .all(type, cutoff(), options.before ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as PastRow[];
     const page = rows.slice(0, options.limit);
-    return { deleted: page.map(toDeleted), next: rows.length > options.limit ? page.at(-1)!.n : null };
+    return { deleted: page.map((row) => this.#toDeleted(row)), next: rows.length > options.limit ? page.at(-1)!.n : null };
   }
 
   // Makes a deleted entry an entry again, under its id, one version on, in its old place in the created order. `data`
@@ -671,8 +762,8 @@ export class Store {
       data = this.#ownPictures(this.getType(type)!, id, data);
       this.#db
         .prepare(
-          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made) ' +
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made, saved_by_person) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .run(id, type, row.version + 1, this.#nextSeq(), row.created_seq, JSON.stringify(data), row.created, now(), ...columnsOf(by));
       this.#writeRefs(this.getType(type)!, id, data);
@@ -703,7 +794,7 @@ export class Store {
         version: row.version,
         data: JSON.parse(row.data) as Data,
         at: row.updated,
-        by: writerOf(row.saved_by, row.saved_by_made),
+        by: this.#writer(row.saved_by, row.saved_by_made, row.saved_by_person),
         seq: row.seq,
       }));
   }
@@ -716,10 +807,10 @@ export class Store {
 
   // Who saved an entry as it is now. Null when nobody knows.
   savedBy(type: string, id: string): Writer | null {
-    const row = this.#db.prepare('SELECT saved_by, saved_by_made FROM entry WHERE type = ? AND id = ?').get(type, id) as
+    const row = this.#db.prepare('SELECT saved_by, saved_by_made, saved_by_person FROM entry WHERE type = ? AND id = ?').get(type, id) as
       | EntryRow
       | undefined;
-    return row ? writerOf(row.saved_by, row.saved_by_made) : null;
+    return row ? this.#writer(row.saved_by, row.saved_by_made, row.saved_by_person) : null;
   }
 
   // Takes everything kept of a deleted entry out, for good.
@@ -765,7 +856,7 @@ export class Store {
     const deleted = this.#db
       .prepare('SELECT * FROM past WHERE deleted = 1 AND gone >= ? AND entry IN (SELECT value FROM json_each(?))')
       .all(cutoff(), JSON.stringify(ids)) as PastRow[];
-    const found = [...rows.map(toEntry), ...deleted.map((row) => toDeleted(row).entry)];
+    const found = [...rows.map(toEntry), ...deleted.map(entryOf)];
     return new Map(found.map((entry) => [entry.id, entry]));
   }
 
@@ -860,11 +951,12 @@ export class Store {
 
   // Tokens. The caller makes the secret and passes its hash; only the hash is stored.
 
-  createToken(token: { name: string; hash: string; access: TokenAccess; types: Opens }): Token {
+  createToken(token: { name: string; hash: string; access: TokenAccess; types: Opens; by?: Writer }): Token {
+    const [by, , person] = columnsOf(token.by ?? null);
     return this.transaction(() => {
       const result = this.#db
-        .prepare('INSERT INTO token (name, hash, access, every_type, created) VALUES (?, ?, ?, ?, ?)')
-        .run(token.name, token.hash, token.access, token.types === 'every' ? 1 : 0, now());
+        .prepare('INSERT INTO token (name, hash, access, every_type, created, made_by, made_by_person) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(token.name, token.hash, token.access, token.types === 'every' ? 1 : 0, now(), by, person);
       const id = Number(result.lastInsertRowid);
       if (token.types !== 'every') {
         const insert = this.#db.prepare('INSERT INTO token_type (token, type) VALUES (?, ?)');
@@ -888,7 +980,122 @@ export class Store {
     return this.#db.prepare('DELETE FROM token WHERE id = ?').run(id).changes === 1;
   }
 
+  // People. The rules are in people.ts: how a name is folded, how a password is hashed. Every secret comes in as a hash.
+
+  // Undefined when the name is taken, by somebody who's out too.
+  addPerson(person: { name: string; folded: string; kind: PersonKind }): Person | undefined {
+    const row = this.transaction(() =>
+      this.#db
+        .prepare('INSERT INTO person (name, folded, kind, made) VALUES (?, ?, ?, ?) ON CONFLICT (folded) DO NOTHING RETURNING *')
+        .get(person.name, person.folded, person.kind, now()),
+    ) as PersonRow | undefined;
+    return row && toPerson(row);
+  }
+
+  getPerson(id: number): Person | undefined {
+    const row = this.#personRow('id = ?', id);
+    return row && toPerson(row);
+  }
+
+  listPeople(): Person[] {
+    return (this.#db.prepare('SELECT * FROM person ORDER BY folded').all() as PersonRow[]).map(toPerson);
+  }
+
+  // For a login: somebody who's in and has a password.
+  passwordOf(folded: string): { person: number; password: string } | undefined {
+    const row = this.#personRow('folded = ? AND out IS NULL', folded);
+    return row && row.password !== null ? { person: row.id, password: row.password } : undefined;
+  }
+
+  // From now on they can't get in, and neither can anybody with a link they made. Their password goes too: whoever comes
+  // back sets a new one. Tokens they made, and people who used a link of theirs, are for a person to decide about.
+  takeOut(id: number): void {
+    this.transaction(() => {
+      this.#db
+        .prepare('UPDATE person SET out = ?, password = NULL, password_set = NULL, password_from = NULL WHERE id = ? AND out IS NULL')
+        .run(now(), id);
+      this.#db.prepare('DELETE FROM invite WHERE person = ? OR made_by = ?').run(id, id);
+      this.#db.prepare('DELETE FROM session WHERE person = ?').run(id);
+    });
+  }
+
+  // A link to set a password with, instead of the one there was. Changes nothing for the person until it's used. `by` is
+  // who made it, null for the server password. False when there's nobody to make it for.
+  invite(person: number, hash: string, by: number | null): boolean {
+    return this.transaction(() => {
+      if (!this.#personRow('id = ? AND out IS NULL', person)) return false;
+      this.#db
+        .prepare(
+          'INSERT INTO invite (person, hash, made_by, made) VALUES (?, ?, ?, ?) ' +
+            'ON CONFLICT (person) DO UPDATE SET hash = excluded.hash, made_by = excluded.made_by, made = excluded.made',
+        )
+        .run(person, hash, by, now());
+      return true;
+    });
+  }
+
+  // Who a link is for, while it works. Looking doesn't use it up.
+  invited(hash: string): Person | undefined {
+    const row = this.#personRow('id = (SELECT person FROM invite WHERE hash = ? AND made >= ?)', hash, daysAgo(LINK_DAYS));
+    return row && toPerson(row);
+  }
+
+  // Uses a link up. The password there was and the logins made with it end here.
+  acceptInvite(hash: string, password: string): Person | undefined {
+    return this.transaction(() => {
+      const person = this.invited(hash);
+      if (!person) return undefined;
+      this.#db
+        .prepare('UPDATE person SET password = ?, password_set = ?, password_from = (SELECT made_by FROM invite WHERE hash = ?) WHERE id = ?')
+        .run(password, now(), hash, person.id);
+      this.#db.prepare('DELETE FROM invite WHERE hash = ?').run(hash);
+      this.#db.prepare('DELETE FROM session WHERE person = ?').run(person.id);
+      return this.getPerson(person.id);
+    });
+  }
+
+  // `password` is the hash that was checked. Checking takes a moment, and by now they may be out or have another one.
+  startSession(hash: string, person: number, password: string): boolean {
+    return this.transaction(() => {
+      if (!this.#personRow('id = ? AND out IS NULL AND password = ?', person, password)) return false;
+      this.#db.prepare('INSERT INTO session (hash, person, used) VALUES (?, ?, ?)').run(hash, person, now());
+      return true;
+    });
+  }
+
+  // Whose login this is, looked up on every click, so out is out. The click is noted once a day.
+  sessionPerson(hash: string): Person | undefined {
+    const found = this.#db.prepare('SELECT person, used FROM session WHERE hash = ? AND used >= ?').get(hash, daysAgo(LOGIN_DAYS)) as
+      | { person: number; used: string }
+      | undefined;
+    if (!found) return undefined;
+    if (found.used < daysAgo(1)) {
+      // Somebody else has the file for a moment: no reason to refuse a page, the next click notes it.
+      try {
+        this.transaction(() => this.#db.prepare('UPDATE session SET used = ? WHERE hash = ?').run(now(), hash));
+      } catch {}
+    }
+    return this.getPerson(found.person);
+  }
+
+  endSession(hash: string): void {
+    this.transaction(() => this.#db.prepare('DELETE FROM session WHERE hash = ?').run(hash));
+  }
+
   // Internals
+
+  #personRow(where: string, ...values: (string | number)[]): PersonRow | undefined {
+    return this.#db.prepare(`SELECT * FROM person WHERE ${where}`).get(...values) as PersonRow | undefined;
+  }
+
+  #writer(name: string | null, made: string | null, person: number | null): Writer | null {
+    if (person !== null) return { person, name: this.getPerson(person)!.name };
+    return name === null ? null : made === null ? 'admin' : { token: name, made };
+  }
+
+  #toDeleted(row: PastRow): Deleted {
+    return { entry: entryOf(row), at: row.gone, by: this.#writer(row.gone_by, row.gone_by_made, row.gone_by_person) };
+  }
 
   #toToken(row: TokenRow): Token {
     const types =
@@ -901,7 +1108,8 @@ export class Store {
             )
             .all(row.id)
             .map((found) => (found as { key: string }).key);
-    return { id: row.id, name: row.name, hash: row.hash, access: row.access, types, created: row.created };
+    const by = this.#writer(row.made_by, null, row.made_by_person);
+    return { id: row.id, name: row.name, hash: row.hash, access: row.access, types, created: row.created, by };
   }
 
   // A counter that only goes up, so the order of saves is never reused, even after a delete.
@@ -951,9 +1159,9 @@ export class Store {
     const stamp = now();
     this.#db
       .prepare(
-        'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ' +
-          'gone, deleted, gone_by, gone_by_made, seq, daily) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ' +
+        'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, saved_by_person, ' +
+          'gone, deleted, gone_by, gone_by_made, gone_by_person, seq, daily) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ' +
           'NOT EXISTS (SELECT 1 FROM past WHERE entry = ? AND deleted = 0 AND substr(gone, 1, 10) = substr(?, 1, 10)))',
       )
       .run(
@@ -966,6 +1174,7 @@ export class Store {
         row.updated,
         row.saved_by,
         row.saved_by_made,
+        row.saved_by_person,
         stamp,
         ...columnsOf(by),
         row.seq,

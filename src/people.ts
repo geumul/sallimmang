@@ -1,0 +1,110 @@
+// People with a login of their own (#132): names, passwords, links and logins. The admin password isn't one of them, it
+// stays with whoever runs the server and is never in the file.
+//
+// A password is something a person made up and may use elsewhere, so its hash is a slow one. A link and a login are 32
+// random bytes, like a token, so a fast one does.
+
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import type { Person, PersonKind, Store } from './store.ts';
+import { hashOf } from './tokens.ts';
+
+export const PASSWORD_MIN = 12;
+export const NAME_MAX = 100;
+
+export type Added = { ok: true; person: Person } | { ok: false; reason: 'blank' | 'long' | 'taken' };
+
+export function addPerson(store: Store, options: { name: string; kind: PersonKind }): Added {
+  const name = options.name.normalize('NFC').trim().replace(/\s+/g, ' ');
+  const folded = foldName(name);
+  if (folded === '') return { ok: false, reason: 'blank' };
+  if ([...name].length > NAME_MAX) return { ok: false, reason: 'long' };
+  const person = store.addPerson({ name, folded, kind: options.kind });
+  return person ? { ok: true, person } : { ok: false, reason: 'taken' };
+}
+
+// The name as it's compared, so two people never read alike in a list, and a login doesn't care about capitals. Not left to
+// SQLite, which only knows A to Z. It's stored, so changing it means doing every name in the file again.
+export function foldName(name: string): string {
+  // Up and then down: `ß` and `SS`, or the two small sigmas, only meet that way. What can't be seen doesn't count.
+  const plain = name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  return plain.toUpperCase().toLowerCase().normalize('NFKC').trim().replace(/\s+/g, ' ');
+}
+
+// The secret for a link somebody sets a password with. Undefined for somebody who's out. `by` is who makes it, null for the
+// admin password. It must never be in an address we log.
+export function makeLink(store: Store, person: number, by: number | null): string | undefined {
+  const secret = randomBytes(32).toString('base64url');
+  return store.invite(person, hashOf(secret), by) ? secret : undefined;
+}
+
+// Who a link is for. Chat apps open links to draw a preview, so looking doesn't use it up.
+export function linkFor(store: Store, secret: string): Person | undefined {
+  return store.invited(hashOf(secret));
+}
+
+export type PasswordSet = { ok: true; person: Person } | { ok: false; reason: 'short' | 'gone' };
+
+// 'gone' is a link that was used, replaced, is too old, or never was one.
+export async function setPassword(store: Store, secret: string, password: string): Promise<PasswordSet> {
+  if (!linkFor(store, secret)) return { ok: false, reason: 'gone' };
+  if ([...plainPassword(password)].length < PASSWORD_MIN) return { ok: false, reason: 'short' };
+  // Asked again after the hashing: the link may have been used meanwhile.
+  const person = store.acceptInvite(hashOf(secret), await hashPassword(password));
+  return person ? { ok: true, person } : { ok: false, reason: 'gone' };
+}
+
+// The secret for the cookie, or undefined. It doesn't say which of the two was wrong, and takes as long for a name nobody
+// has.
+export async function logIn(store: Store, name: string, password: string): Promise<string | undefined> {
+  const found = store.passwordOf(foldName(name));
+  const right = await passwordFits(password, found?.password ?? NOBODY);
+  if (!found || !right) return undefined;
+  const secret = randomBytes(32).toString('base64url');
+  return store.startSession(hashOf(secret), found.person, found.password) ? secret : undefined;
+}
+
+export function whoIs(store: Store, session: string): Person | undefined {
+  return store.sessionPerson(hashOf(session));
+}
+
+export function logOut(store: Store, session: string): void {
+  store.endSession(hashOf(session));
+}
+
+// About 0.13 s and 32 MB each, off the main thread. The settings go with every hash, so they can go up for new ones.
+const SETTINGS = { N: 2 ** 15, r: 8, p: 3 };
+const KEY_BYTES = 32;
+
+// A hash nothing fits: its salt is there, and a key of zeros doesn't come out of anything.
+const NOBODY = written(SETTINGS, Buffer.alloc(16), Buffer.alloc(KEY_BYTES));
+
+type Settings = typeof SETTINGS;
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  return written(SETTINGS, salt, await derive(password, salt, SETTINGS));
+}
+
+export async function passwordFits(password: string, stored: string): Promise<boolean> {
+  const [how, N, r, p, salt, key] = stored.split('$');
+  if (how !== 'scrypt' || !salt || !key) throw new Error('a password in the file is hashed in a way this sallimmang does not know');
+  const given = await derive(password, Buffer.from(salt, 'base64url'), { N: Number(N), r: Number(r), p: Number(p) });
+  return timingSafeEqual(given, Buffer.from(key, 'base64url'));
+}
+
+function written({ N, r, p }: Settings, salt: Buffer, key: Buffer): string {
+  return ['scrypt', N, r, p, salt.toString('base64url'), key.toString('base64url')].join('$');
+}
+
+// One keyboard sends é as one character and another as two.
+function plainPassword(password: string): string {
+  return password.normalize('NFKC');
+}
+
+function derive(password: string, salt: Buffer, settings: Settings): Promise<Buffer> {
+  // Node's own limit is just under what these settings take.
+  const maxmem = 256 * settings.N * settings.r;
+  return new Promise((resolve, reject) =>
+    scrypt(plainPassword(password), salt, KEY_BYTES, { ...settings, maxmem }, (error, key) => (error ? reject(error) : resolve(key))),
+  );
+}

@@ -53,6 +53,11 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     belongs to the first entry that saves it, and another entry that saves it gets a copy. It's gone for good when neither that entry nor anything in `past` holds it,
     or a day after it was picked and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's
     there, a field that isn't removed, holding that id. Nothing stores it.
+15. A person (#132) is never deleted, only taken out, and their name stays taken. What they saved holds their id, so a new
+    name is new everywhere. A name is compared folded (`foldName`), and that's stored: changing how means doing every
+    file again. Passwords, links and logins are in the file as hashes, passwords slow ones with their settings. A copy
+    sallimmang makes has no links and no logins in it, or putting one back lets somebody in who was taken out. Whether a
+    login still counts is looked up on every click. The admin password isn't a person and is never in the file.
 
 ## Rules for the code
 
