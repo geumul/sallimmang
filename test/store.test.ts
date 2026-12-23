@@ -159,8 +159,8 @@ test('a transaction that throws writes nothing', () => {
 
 test('nothing outside the store module imports node:sqlite', () => {
   const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
-  for (const file of readdirSync(src)) {
-    if (/^store(-|\.)/.test(file)) continue;
+  for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' })) {
+    if (file === 'served' || /^store(-|\.)/.test(file)) continue;
     assert.doesNotMatch(readFileSync(join(src, file), 'utf8'), /node:sqlite/, file);
   }
 });

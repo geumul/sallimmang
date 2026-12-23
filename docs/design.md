@@ -3,8 +3,9 @@
 It's for somebody who doesn't code, adding one thing after another. Calm and plain: a warm ground, white sheets on it,
 one deep water colour for what you can press. Light and dark follow the computer.
 
-The styles are one constant, `CSS` in `src/admin-pages.ts`. Use what's there before adding to it. No framework, no
-JavaScript, nothing fetched from elsewhere, and the computer's own font.
+The styles are one constant, `CSS` in `src/admin-pages.ts`. Use what's there before adding to it. No framework, nothing
+fetched from elsewhere, and the computer's own font. No JavaScript, but for the box formatted text is written in (`src/box.ts`),
+and that's a plain box without it.
 
 - **Colours** are the named ones on `:root`, set twice: light and dark. A rule that writes its own colour is wrong in
   one of them.

@@ -47,6 +47,7 @@ import {
   entryListPage,
   filledAs,
   formattedIn,
+  hasScript,
   lineEndings,
   ourId,
   pastePage,
@@ -115,11 +116,16 @@ import {
   type Named,
 } from './people.ts';
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
+import { files, SCRIPT_MARK } from './script.ts';
 import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { changeType, createType, purgeField, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
+
+// What a page may load. No script, but on a form with formatted text in it (#209), and then only one of ours.
+const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
+const SCRIPT_POLICY = `${POLICY}; script-src 'self'`;
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGOUT_PATH = '/admin/logout';
@@ -220,10 +226,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('cache-control', 'no-store');
-    reply.header(
-      'content-security-policy',
-      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'",
-    );
+    reply.header('content-security-policy', POLICY);
     reply.header('x-content-type-options', 'nosniff');
 
     // A form posted from another site is refused before anything else looks at it.
@@ -670,6 +673,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       : false;
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
+    if (hasScript(form.type)) reply.header('content-security-policy', SCRIPT_POLICY);
     // Without marks there's nothing to merge by, so no buttons that would.
     let publishing = own && form.marks ? publishingOf(reply.request, form.type, form.entry!.id) : undefined;
     // What's waiting, as the page was opened on it, goes along with a form that's handed back, as the version does.
@@ -1498,6 +1502,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     store.removeSaves(type.key, entry.id);
     return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?back=cleared`, 303);
+  });
+
+  // The script of the box for formatted text. Its address changes with what's in it.
+  app.get<{ Params: { mark: string; file: string } }>('/script/:mark/:file', EDITOR, async (request, reply) => {
+    const { mark, file } = request.params;
+    const script = mark === SCRIPT_MARK ? files.get(file) : undefined;
+    if (script === undefined) return sendHtml(reply, 404, notFoundPage());
+    return reply.header('cache-control', 'private, max-age=31536000, immutable').type('text/javascript; charset=utf-8').send(script);
   });
 
   // Pictures. Held, deleted and earlier ones too, which the public address doesn't answer for.

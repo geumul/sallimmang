@@ -12,8 +12,8 @@ open it afterwards.
 - Looking an entry up by a field, or listing entries sorted by a number or a date, no longer reads every entry in the type. On 60,000
   articles an article by its web address takes under a millisecond, the front page and a section 5 to 7 ms. The first start
   after the update makes a small table for this, about a second for 60,000 entries.
-- A field can be formatted text: headings, bold, italic, links, lists and quotes. A website gets it as HTML, in `html` next to
-  `data`.
+- A field can be formatted text: headings, bold, italic, links, lists and quotes. It's written with buttons, and a paste from a
+  document keeps what fits. A website gets it as HTML, in `html` next to `data`.
 - A type's page has `Let people save without publishing`. With it ticked, the form of an entry that's already there has
   `Save, don't publish` and `Publish`: what's only saved, apps don't get. The list says which entries have something
   waiting, and it can be thrown away and brought back for 30 days. New entries, pasted rows and scripts still publish at
