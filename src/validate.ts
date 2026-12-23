@@ -3,11 +3,20 @@
 
 import type { Data, FieldDef } from './store.ts';
 
-export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date', 'choice', 'reference'] as const;
+export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date', 'choice', 'reference', 'picture'] as const;
 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export type FieldError = { key: string; message: string };
+
+// What an entry holds in a picture field (rule 14). The bytes are kept apart, under `id`.
+export type PictureRef = { id: string; description: string };
+
+export function isPicture(value: unknown): value is PictureRef {
+  if (typeof value !== 'object' || value === null) return false;
+  const { id, description, ...more } = value as Record<string, unknown>;
+  return typeof id === 'string' && id !== '' && typeof description === 'string' && Object.keys(more).length === 0;
+}
 
 // How the validator asks about the entry a reference names, without a database of its own: is there an entry of this
 // type with this id, and what is the type called?
@@ -107,6 +116,17 @@ export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | un
       if (typeof value !== 'string') return `${field.label} has to be the id of a "${label}" entry, in quotes.`;
       return found ? undefined : `${field.label} has to be a "${label}" entry, and there's none with the id "${value}". Check the id.`;
     }
+    case 'picture':
+      // Whether there is such a picture is for whoever has the database to ask (entries.ts).
+      if (isPicture(value)) return undefined;
+      // The form's: a description typed, and no file picked.
+      if ((value as Partial<PictureRef>).id === '') {
+        return `You described a picture for "${field.label}" but didn't pick one. Pick it, or empty the description.`;
+      }
+      return (
+        `"${field.label}" is a picture, and a script can't upload one yet. Send it back as you read it, to keep it, ` +
+        'change its "description", or send null to remove it. New pictures are added in the admin.'
+      );
     case 'date':
       // Stored as the text the person or script wrote, so it is checked as a whole day, not as a point in time.
       return typeof value === 'string' && isRealDay(value)

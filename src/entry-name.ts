@@ -6,6 +6,8 @@ import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord
 export function textIn(data: Data | undefined, key: string): string {
   const value = data && Object.hasOwn(data, key) ? data[key] : null;
   if (value === null || value === undefined) return '';
+  // A picture, which is an object. As JSON it can be compared; nobody is shown it like this.
+  if (typeof value === 'object') return JSON.stringify(value);
   return typeof value === 'string' ? value : String(value);
 }
 
@@ -89,8 +91,9 @@ export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[
 
 // The text of every filled field of its own that could name an entry, in field order, choices last.
 function ownNames(type: TypeRecord, entry: Entry): { kind: string; text: string }[] {
-  // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything. A reference is an id.
-  const named = type.fields.filter((f) => !f.hidden && f.kind !== 'yes_no' && f.kind !== 'reference');
+  // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything. A reference is an id, and
+  // a picture isn't words.
+  const named = type.fields.filter((f) => !f.hidden && f.kind !== 'yes_no' && f.kind !== 'reference' && f.kind !== 'picture');
   // A choice is an answer too: it names the entry only when nothing else does, and then by its label.
   const ordered = [...named.filter((f) => f.kind !== 'choice'), ...named.filter((f) => f.kind === 'choice')];
   return ordered.flatMap((field) => {

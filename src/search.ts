@@ -1,12 +1,13 @@
 // Finding an entry in the admin's list by words somebody remembers from it (#109). An entry is found when every word is
-// somewhere in what a person reads on it: text of any length, numbers and dates, a choice by its label, and what a
-// reference points at by its name. Half a word counts, and capitals don't matter.
+// somewhere in what a person reads on it: text of any length, numbers and dates, a choice by its label, what a
+// reference points at by its name, and a picture's description. Half a word counts, and capitals don't matter.
 //
 // Not a yes or no: that's an answer, and "no" is in half the words there are. Not a removed field either: nobody could
 // see why the entry was found.
 
 import { namesOf, textIn } from './entry-name.ts';
 import type { Entry, EntryPage, FieldDef, Store, TypeRecord } from './store.ts';
+import type { PictureRef } from './validate.ts';
 
 // The box on the page stops here too.
 export const SEARCH_LONGEST = 200;
@@ -60,6 +61,7 @@ export function searchEntries(
 function readAs(field: FieldDef, { data }: Entry, names: ReadonlyMap<string, string>): string {
   const stored = textIn(data, field.key);
   if (field.kind === 'choice') return field.choices?.find((choice) => choice.key === stored)?.label ?? '';
+  if (field.kind === 'picture') return (data[field.key] as PictureRef | null | undefined)?.description ?? '';
   if (field.kind === 'reference') return names.get(stored) ?? '';
   return stored;
 }

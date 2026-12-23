@@ -7,7 +7,11 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 6.
 
-It adds a table for pictures and changes nothing that's in your file. There's nowhere to put a picture yet.
+It adds a table for pictures and changes nothing that's in your file.
+
+- A type can have picture fields. Pick a JPEG, PNG or WebP on an entry: it's made smaller, where it was taken is
+  removed, and the original isn't kept. A script reads it as an address under `/pictures/`, which anyone who has it can
+  open. A script can't upload one yet. Pictures can't be pasted, and aren't in the CSV yet.
 
 ## 0.1.0
 

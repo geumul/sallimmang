@@ -109,7 +109,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, or reference.
+> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, reference, or picture.
 >
 > Go to:
 >
@@ -283,7 +283,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 5.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 6.
 
 **Changed by hand: no list of types**
 
@@ -323,7 +323,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, or reference.
+> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, reference, or picture.
 
 **A yes or no in a file that says version 1 (changed by hand)**
 
@@ -880,6 +880,86 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **Something broke on the server**
 
 > Something went wrong on the server. Its log says what.
+
+## Pictures
+
+**A required picture**
+
+> "Cover" is a picture, and a picture can't be required yet. Untick Required.
+>
+> Go to:
+>
+> - Required of "Cover"
+
+**An HEIC picture**
+
+> Not saved: 1 field needs fixing.
+>
+> - "Photo" can't take an HEIC picture, because most browsers can't show it. Save it as JPEG and pick that.
+
+**A file that is not a picture**
+
+> Not saved: 1 field needs fixing.
+>
+> - "Photo" couldn't read that file as a picture. Pick a JPEG, PNG or WebP.
+
+**A picture over 25 MB**
+
+> Not saved: 1 field needs fixing.
+>
+> - "Photo" takes up to 25 MB, and this one is 31 MB. Pick a smaller one.
+
+**A picture with too many pixels**
+
+> Not saved: 1 field needs fixing.
+>
+> - "Photo" takes up to 50 megapixels, and this one is 200. Pick a smaller one, or take it again with your phone's high-resolution setting off.
+
+**More than 60 MB of pictures in one save**
+
+> Those pictures are more than 60 MB together, so nothing was saved. Press Back and pick smaller ones.
+
+**A description and no picture**
+
+> Not saved: 1 field needs fixing.
+>
+> - You described a picture for "Photo" but didn't pick one. Pick it, or empty the description.
+
+**A held picture that was dropped before the save**
+
+> Not saved: 1 field needs fixing.
+>
+> - The picture you picked for "Photo" was only held for a day. Pick it again.
+
+**A form with a picture box sent after being logged out**
+
+> You were logged out, so nothing was saved or changed. Don't close this tab: what you typed and picked is on the page before this one.
+>
+> - Log in (opens in a new tab).
+> - Come back here and press your browser's Back button.
+> - If you picked a picture, check it's still there. Then save.
+
+**A script sends a picture of its own**
+
+> Not saved: 1 field needs fixing.
+>
+> - "Photo" is a picture, and a script can't upload one yet. Send it back as you read it, to keep it, change its "description", or send null to remove it. New pictures are added in the admin.
+
+**A list filtered by a picture**
+
+> ?data.photo= can't be used: Photo is a picture, and entries can't be looked up by that.
+
+**A column of pictures pasted**
+
+> Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
+>
+> - Pictures can't be pasted. Empty the "Photo" column, paste, then add each picture on its entry.
+
+**Something broke on the server, sending a form with a picture box**
+
+> Something went wrong on the server, so nothing was saved or changed. Don't close this tab: what you typed and picked is on the page before this one.
+>
+> Tell whoever runs sallimmang. Once they've fixed it, press your browser's Back button and save again.
 
 ## Picture addresses
 
