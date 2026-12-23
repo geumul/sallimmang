@@ -38,8 +38,11 @@ export function blocksIn(root      , left       )          {
 
   const start = ()         => {
     const spans         = [];
-    if (place.in === 'quote') place.quote.paragraphs.push(spans);
-    else if (place.in === 'text') blocks.push({ kind: 'paragraph', text: spans });
+    if (place.in === 'quote') {
+      // A list in the middle of a quote ends it, and what comes after the list is another one.
+      if (blocks.at(-1) !== place.quote) blocks.push((place.quote = { kind: 'quote', paragraphs: [] }));
+      place.quote.paragraphs.push(spans);
+    } else if (place.in === 'text') blocks.push({ kind: 'paragraph', text: spans });
     // The real level for now, see below.
     else if (place.in === 'heading') blocks.push({ kind: 'heading', level: place.level     , text: spans });
     else if (place.own !== undefined && place.list.items.at(-1) === place.own) {
@@ -163,7 +166,7 @@ export function addressOf(typed        )                     {
 
 // How it stands in the box. Each paragraph of a quote is a quote, so every element at the top is one the buttons can change
 // into another.
-function shown(blocks                  )       {
+export function shown(blocks                  )       {
   return html`${blocks.map((block) => {
     if (block.kind === 'paragraph') return html`<p>${inline(block.text)}</p>`;
     if (block.kind === 'heading') return block.level === 2 ? html`<h3>${inline(block.text)}</h3>` : html`<h4>${inline(block.text)}</h4>`;
@@ -414,11 +417,20 @@ function boxFor(area                     )       {
     // Through the text and back, so what lands here is what will be saved.
     const tidied = readRich(writeRich(blocks));
     let coming = tidied.ok ? tidied.blocks : [];
+    const hard = [box.textContent, writeRich(coming)].some((words) => words.includes('\u00a0'));
     const [first] = coming;
     if (coming.length === 1 && first .kind === 'paragraph') run('insertHTML', spaced(inline(first .text), text).toString());
     else {
       if (at('blockquote')) coming = coming.map((block) => (block.kind === 'paragraph' ? { kind: 'quote', paragraphs: [block.text] } : block));
       if (first) run('insertHTML', shown(coming).toString());
+    }
+    // Safari turns the spaces next to it into hard ones. If there were none, there are none.
+    if (!hard && box.textContent.includes('\u00a0')) {
+      const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const node = texts.currentNode        ;
+        for (let i = node.data.indexOf('\u00a0'); i !== -1; i = node.data.indexOf('\u00a0', i)) node.replaceData(i, 1, ' ');
+      }
     }
     // Emptied first, or the same line twice isn't read out the second time.
     said.textContent = '';
@@ -444,8 +456,13 @@ function boxFor(area                     )       {
     insert(event.dataTransfer);
   });
 
-  // Not left to the browser: Firefox may keep Ctrl+B for itself.
+  // Not left to the browser: Firefox may keep Ctrl+B for itself, and WebKit on a Mac takes Shift+Enter for an Enter.
   box.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.shiftKey && !event.isComposing && document.queryCommandSupported('insertLineBreak')) {
+      event.preventDefault();
+      run('insertLineBreak');
+      return;
+    }
     const tool = event.key.toLowerCase() === 'b' ? 'bold' : event.key.toLowerCase() === 'i' ? 'italic' : undefined;
     if (!tool || event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();

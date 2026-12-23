@@ -393,7 +393,8 @@ test('an article is written with the buttons, and a paste from a doc comes along
   await paste(
     page,
     '<b style="font-weight:normal"><h1><span style="font-weight:400">Times</span></h1><ul><li><p><span style="font-weight:700">Mon</span></p></li><ul><li><p>noon</p></li></ul></ul>' +
-      '<p><a href="https://b.example" style="text-decoration:none"><span style="text-decoration:underline">more</span></a><span style="text-decoration:line-through"> old</span></p><p><img src="https://a.example/p.jpg"></p></b>',
+      '<p><a href="https://b.example" style="text-decoration:none"><span style="text-decoration:underline">more</span></a><span style="text-decoration:line-through"> old</span></p><p><img src="https://a.example/p.jpg"></p>' +
+      '<blockquote><p>first</p><ul><li>then</li></ul><p>last</p></blockquote></b>',
   );
   await until(async () => (await page.textContent('.pasted')) !== '');
   assert.equal(
@@ -401,7 +402,7 @@ test('an article is written with the buttons, and a paste from a doc comes along
     'Left out of that paste: 1 picture. A list inside a list came in as one list. 1 crossed-out word came in as an ordinary word. Check it.',
   );
   await press(page, 'Save entry');
-  assert.equal(entry().data.body, '## The pier\n\nIt is **new** and [open](https://www.a.example)\n\n## Times\n\n- **Mon**\n- noon\n\n[more](https://b.example) old');
+  assert.equal(entry().data.body, '## The pier\n\nIt is **new** and [open](https://www.a.example)\n\n## Times\n\n- **Mon**\n- noon\n\n[more](https://b.example) old\n\n> first\n\n- then\n\n> last');
 });
 
 test('formatted text that is opened and saved is no change, and Ctrl+Z takes back a paste', async (t) => {

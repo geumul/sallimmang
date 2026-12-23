@@ -103,6 +103,10 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   also goes on the list in `test/doors.test.ts`. A page asks `owner` before it shows something only owners can do: a test
   follows every link an editor gets and may not end up at a refusal.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
+- The admin works without a script. The one there is, `src/box.ts` (#209), makes a box with buttons out of the plain one for
+  formatted text, with `rich-text.ts` itself in the browser. `src/served` is those files with their types taken off: after a
+  change to one, run `node src/script.ts`, a test says so. Only a page with that box on it may run a script. What the browser's
+  editing makes in there is never trusted, `blocksIn` reads whatever it is.
 - `test/browser` walks the admin in the installed Google Chrome (`npm run test:browser`), only for what a browser
   alone can break (#138). One that goes red for nothing twice comes out until somebody knows why. No retries. A new
   admin page goes on the list in the first walk.

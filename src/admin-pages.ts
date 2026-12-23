@@ -1,5 +1,6 @@
 // The admin's pages. Every one is server-rendered through the html helper, so nothing typed by a person
-// reaches the page unescaped. Works without JavaScript; nothing here needs it.
+// reaches the page unescaped. Works without JavaScript: only the box for formatted text
+// has any (box.ts), and there's a plain one under it.
 
 import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
