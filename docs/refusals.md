@@ -720,7 +720,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Unticking publishing while it waits**
 
-> 1 entry of "Dish" has a change that isn't published. Publish it or throw it away first. An entry that was never published is deleted instead.
+> 1 entry of "Dish" has a change that isn't published. Publish it or throw it away first. One that was never published has nothing to throw away: publish it or delete it.
 >
 > These entries are in the way (each opens in a new tab):
 >
