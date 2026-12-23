@@ -176,7 +176,7 @@ GET /api/types/recipe/entries?data.course=soup&data.cook=5f0c…
 ```
 
 - With several, an entry has to fit all of them.
-- Works on every kind of field but long text. A choice goes by its key, a reference by the other entry's id, a yes or no is
+- Works on every kind of field but long and formatted text. A choice goes by its key, a reference by the other entry's id, a yes or no is
   `true` or `false`.
 - Upper and lower case count: `soup` doesn't find `Soup`.
 - A number or a date also has `.from` and `.to`, both ends included. For a date and time each takes a minute,
@@ -211,6 +211,28 @@ const address = `/api/types/event/entries?data.starts.from=${now}&sort=data.star
 
 For the next page, send the same address again with the cursor. Don't sort when you want every entry there is: one whose day
 changes while you're paging can move past you.
+
+**Formatted text**, with headings, bold, links and lists, is in the entry twice. `html` is what a page shows. It's there only on types
+that have such a field, and holds only those fields:
+
+```
+"data": { "title": "The pier", "body": "The pier is **new**.\n\n- one\n- two" },
+"html": { "body": "<p>The pier is <strong>new</strong>.</p><ul><li>one</li><li>two</li></ul>" }
+```
+
+Put `html.body` in your page as it is. Whatever somebody typed, there are no scripts or styles in it, only `p`, `h2`, `h3`,
+`strong`, `em`, `a`, `ul`, `ol`, `li`, `blockquote` and `br`, and links to `http`, `https` and `mailto`. An empty one is `null` in both.
+
+To change it, send the text in `data`. It looks like Markdown, but it isn't, so don't put it through a Markdown library:
+
+- `**bold**`, `*italic*`, `[words](https://example.com)`
+- at the start of a line, `## ` is a heading, `### ` a smaller one, `- ` or `1. ` an item in a list, `> ` a quote
+- an empty line starts a new paragraph, a single line break stays one
+- a real `*`, `[`, `]` or `\` has a `\` in front, and so does a real `#`, `>`, `|`, `-` or `1.` at the start of a line: `5 \* 3`, `1986\. A good year`
+- a line can't start with `* `, or it would look like a list. If you turn HTML into this, move a space at the start of an `<em>` in front of it
+
+What can't be read is refused, with the line. Empty lines and spaces that do nothing are tidied, so `data` may come back spelled a
+little differently from what you sent.
 
 A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`. The two kinds of 409 have an `error.code` as
 well, because a script should do different things about them:

@@ -32,7 +32,18 @@ class Problem extends Error {
 
 const MARK = /^(?:(#+)|(>)|(-)(?=[ \t]|$)|(\d+)\.(?=[ \t]|$)|(\|)|(!)(?=\[))/;
 
-const IN_ITEM = 'an item of a list holds only words and links. A real mark at the start gets a \\ in front.';
+const NO_TABLE = "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|.";
+const NO_PICTURE = "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!.";
+
+// A line in a list item or a quote that starts like something else. A number has its \ behind it and not in front.
+function notIn(what: string, text: string): string {
+  const [, , , , number, bar, picture] = MARK.exec(text) ?? [];
+  if (bar) return NO_TABLE;
+  if (picture) return NO_PICTURE;
+  return `${what}. ${number ? `If it isn't a list, write ${number}\\.` : 'If the words really start that way, put a \\ in front.'}`;
+}
+const IN_ITEM = "a list item can't be a heading, a quote or another list";
+const IN_QUOTE = "a quote can't hold a heading, a list or another quote";
 
 export function readRich(source: string): Read {
   try {
@@ -59,8 +70,8 @@ function blocksOf(lines: readonly string[]): Block[] {
     }
     const mark = MARK.exec(text);
     const [, hashes, quote, dash, number, bar, picture] = mark ?? [];
-    if (bar) throw new Problem(line, "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|.");
-    if (picture) throw new Problem(line, "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!.");
+    if (bar) throw new Problem(line, NO_TABLE);
+    if (picture) throw new Problem(line, NO_PICTURE);
     if (/^\*[ \t]/.test(text)) throw new Problem(line, 'a list is written with - and not with *. A real * is written \\*.');
     if (dash || number) {
       if (list && indent > list.indent) throw new Problem(line, "there's a list inside a list, and lists only go one deep.");
@@ -72,17 +83,17 @@ function blocksOf(lines: readonly string[]): Block[] {
       }
       const next = list.block.items.length + 1;
       if (numbered && Number(number) !== next) {
-        throw new Problem(line, `a numbered list counts 1, 2, 3, so this would be ${next}. A line that only starts with a number is written ${number}\\.`);
+        throw new Problem(line, `a numbered list counts 1, 2, 3, so this would have to be ${next}. If it isn't a list, write ${number}\\.`);
       }
       list.empty = false;
       const own = [text.slice(mark![0].length)];
       if (own[0]!.trim() === '') throw new Problem(line, `there's an item here with nothing in it. A line that's only ${mark![0]} is written ${numbered ? `${number}\\.` : '\\-.'}`);
-      if (!isPlain(own[0]!)) throw new Problem(line, IN_ITEM);
+      if (!isPlain(own[0]!)) throw new Problem(line, notIn(IN_ITEM, own[0]!.trim()));
       for (at++; at < lines.length && isMore(lines[at]!, list.indent); at++) own.push(lines[at]!);
       list.block.items.push(spansOf(own, line));
       continue;
     }
-    if (list && !list.empty && indent > list.indent) throw new Problem(line, IN_ITEM);
+    if (list && !list.empty && indent > list.indent) throw new Problem(line, notIn(IN_ITEM, text));
     list = undefined;
     if (hashes) {
       if (hashes.length === 1 || hashes.length > 3 || !/^#+[ \t]/.test(text)) {
@@ -104,7 +115,7 @@ function blocksOf(lines: readonly string[]): Block[] {
           end();
           continue;
         }
-        if (!isPlain(inside)) throw new Problem(at + 1, 'a quote holds only words and links, no headings or lists. A real mark at the start gets a \\ in front.');
+        if (!isPlain(inside)) throw new Problem(at + 1, notIn(IN_QUOTE, inside));
         if (own.length === 0) from = at + 1;
         own.push(inside);
       }
@@ -127,6 +138,9 @@ function isPlain(line: string): boolean {
 function isMore(line: string, indent: number): boolean {
   return isPlain(line) && line.length - line.trimStart().length > indent;
 }
+
+// What's up to the next letter that spansOf has to look at.
+const WORDS = /[^\\*[\]\n]*/y;
 
 // The words of one paragraph, item or heading. Stars switch bold and italic on and off, so three of them can end one and
 // start the other: no guessing which belongs to which.
@@ -152,7 +166,7 @@ function spansOf(lines: readonly string[], firstLine: number): Span[] {
     } else if (letter === '*') {
       let stars = 1;
       while (source[i + 1] === '*') (stars++, i++);
-      if (stars > 3) throw new Problem(line, `there are ${stars} * in a row, and that says nothing. A real * is written \\*.`);
+      if (stars > 3) throw new Problem(line, `there are ${stars} * in a row, which doesn't mean anything. A real * is written \\*.`);
       end();
       if (stars !== 1) bold = bold ? undefined : line;
       if (stars !== 2) italic = italic ? undefined : line;
@@ -165,16 +179,20 @@ function spansOf(lines: readonly string[], firstLine: number): Span[] {
       if (!link || close === -1) throw new Problem(line, 'a link is written [words](https://example.com). A real ] is written \\].');
       end();
       const address = source.slice(i + 2, close);
+      const short = address.length > 100 ? `${address.slice(0, 100)}…` : address;
       if (!isAddress(address)) {
-        throw new Problem(line, `a link can't go to "${address}". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.`);
+        throw new Problem(line, `a link can't go to "${short}". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.`);
       }
-      if (spans.slice(link.from).every((span) => span.text.trim() === '')) throw new Problem(line, `the link to ${address} has no words to press.`);
+      if (spans.slice(link.from).every((span) => span.text.trim() === '')) throw new Problem(line, `the link to ${short} has no words to press.`);
       for (const span of spans.slice(link.from)) span.link = address;
       link = undefined;
       i = close;
     } else {
       if (letter === '\n') line++;
-      text += letter;
+      WORDS.lastIndex = i + 1;
+      const more = WORDS.exec(source)![0];
+      text += letter + more;
+      i += more.length;
     }
   }
   end();
@@ -309,6 +327,17 @@ function linesOf(spans: readonly Span[]): string[] {
   return source.split('\n').map((line) => line.replace(/^(?=[#>|]|-(?:[ \t]|$)|!\[)/, '\\').replace(/^(\d+)(?=\.(?:[ \t]|$))/, '$1\\'));
 }
 
+// What's kept of a text somebody sent: the one way to write it, null when there's nothing in it.
+export function richToKeep(sent: string): { ok: true; text: string | null } | { ok: false; line: number; problem: string } {
+  const read = readRich(sent);
+  return read.ok ? { ok: true, text: writeRich(read.blocks) || null } : read;
+}
+
+// The HTML of a text that's kept, for the API. It was read when it was sent, so it's not tidied again: a list can ask for 200.
+export function htmlOfRich(stored: string): string {
+  return richHtml(blocksOf(stored.split('\n'))).toString();
+}
+
 // Words from a box that had no marks, such as a long text field: every letter comes out as it was, marks included.
 export function plainAsRich(text: string): string {
   return writeRich([{ kind: 'paragraph', text: [{ text }] }]);
@@ -319,7 +348,7 @@ export function plainAsRich(text: string): string {
 export function wordsOfRich(stored: string): string {
   return stored
     .replace(/(^|\n)(?:#{2,3} |> ?|- |\d+\. | {2})/g, '$1')
-    .replace(/\\(.)|\*+|\[|\]\([^)]*\)/g, (_, real: string | undefined) => real ?? '');
+    .replace(/\\(.)|\*+|\[|\]\([^)]*\)/g, '$1');
 }
 
 export function richHtml(blocks: readonly Block[]): Html {

@@ -1,7 +1,8 @@
 // What an entry is called: on the admin's pages, and in a refusal that names it.
 
 import { dayTimeShown } from './day-time.ts';
-import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord } from './store.ts';
+import { wordsOfRich } from './rich-text.ts';
+import { canOpen, type Data, type Entry, type FieldDef, type Opens, type Store, type TypeRecord } from './store.ts';
 
 // What an entry has in a field, as text. hasOwn, because every object has a "constructor", and that's a fine key.
 export function textIn(data: Data | undefined, key: string): string {
@@ -100,10 +101,18 @@ function ownNames(type: TypeRecord, entry: Entry, most: number): { kind: string;
   const ordered = [...named.filter((f) => f.kind !== 'choice'), ...named.filter((f) => f.kind === 'choice')];
   return ordered.flatMap((field) => {
     const stored = textIn(entry.data, field.key).trim();
-    const text = field.kind === 'choice' ? (field.choices?.find((choice) => choice.key === stored)?.label ?? stored) : field.kind === 'date_time' ? dayTimeShown(stored) : stored;
+    const text = calledBy(field, stored);
     if (text === '') return [];
     return [{ kind: field.kind, text: cut(text, most) }];
   });
+}
+
+function calledBy(field: FieldDef, stored: string): string {
+  if (field.kind === 'choice') return field.choices?.find((choice) => choice.key === stored)?.label ?? stored;
+  if (field.kind === 'date_time') return dayTimeShown(stored);
+  // The first line of it, a heading for one. Taking the marks off all of it takes long, and Find asks for every name there is.
+  if (field.kind === 'rich_text') return wordsOfRich(stored.split('\n', 1)[0]!);
+  return stored;
 }
 
 export function cut(text: string, most: number): string {

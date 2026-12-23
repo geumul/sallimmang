@@ -193,7 +193,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, date and time, choice, reference, or picture.
+> "Colour" has the kind "colour", which isn't one of text, long text, formatted text, number, yes/no, date, date and time, choice, reference, or picture.
 >
 > Go to:
 >
@@ -367,7 +367,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 7.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 8.
 
 **Changed by hand: no list of types**
 
@@ -407,7 +407,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, date and time, choice, reference, or picture.
+> "Title" has the kind "colour", which isn't one of text, long text, formatted text, number, yes/no, date, date and time, choice, reference, or picture.
 
 **A yes or no in a file that says version 1 (changed by hand)**
 
@@ -471,6 +471,114 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not saved: 1 field needs fixing.
 >
 > - Starts has to be a real day and time, written like 2026-12-24 19:00, not "2026-12-24 7pm".
+
+**Formatted text with a real star in it**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 3: a \* is never closed. A real \* is written \\\*.
+
+**Formatted text with bold that never ends**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a \*\* is never closed. A real \* is written \\\*.
+
+**Formatted text with too many stars**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: there are 4 \* in a row, which doesn't mean anything. A real \* is written \\\*.
+
+**Formatted text with a list written with stars**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a list is written with - and not with \*. A real \* is written \\\*.
+
+**Formatted text with a heading of the wrong size**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.
+
+**Formatted text with a table**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: there's a table here, and a table can't be in this text. A line that really starts with | is written \\|.
+
+**Formatted text with a picture**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!.
+
+**Formatted text with a list in a list**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 2: there's a list inside a list, and lists only go one deep.
+
+**Formatted text with a heading in a list**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 2: a list item can't be a heading, a quote or another list. If the words really start that way, put a \\ in front.
+
+**Formatted text with an empty item**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 2: there's an item here with nothing in it. A line that's only - is written \\-.
+
+**Formatted text with a year that reads as a list**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a numbered list counts 1, 2, 3, so this would have to be 1. If it isn't a list, write 1986\\.
+
+**Formatted text with a list in a quote**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 2: a quote can't hold a heading, a list or another quote. If the words really start that way, put a \\ in front.
+
+**Formatted text with a \ that does nothing**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: there's a \\ in front of something that needs none. A real \\ is written \\\\.
+
+**Formatted text with a real ] in it**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a link is written \[words\](https://example.com). A real \] is written \\\].
+
+**Formatted text with a [ that never ends**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a \[ is never closed. A link is written \[words\](https://example.com), a real \[ is written \\\[.
+
+**Formatted text with a [ in the words of a link**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: there's a \[ inside the words of a link. A real \[ is written \\\[.
+
+**Formatted text with a link with no words**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: the link to https://example.com has no words to press.
+
+**Formatted text with a link to somewhere else than the web or a mail address**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a link can't go to "www.example.com". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.
 
 **Saving an entry somebody else saved in the meantime**
 
@@ -952,6 +1060,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **A list filtered by long text**
 
 > ?data.body= can't be used: Body is long text, and entries can't be looked up by that.
+
+**A list filtered by formatted text**
+
+> ?data.story= can't be used: Story is formatted text, and entries can't be looked up by that.
 
 **A list filtered by a reference that is not an id**
 

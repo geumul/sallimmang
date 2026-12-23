@@ -3,6 +3,13 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 7.
+
+- A field can be formatted text: headings, bold, italic, links, lists and quotes. A website gets it as HTML, in `html` next to
+  `data`. Once a type has one, 0.5.0 can still show its entries but not save them or download them.
+
 ## 0.5.0
 
 File layout: 7, the same as 0.4.0.
