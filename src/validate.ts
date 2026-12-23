@@ -98,6 +98,10 @@ export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | un
     return field.required ? `${field.label} is required. Fill it in.` : undefined;
   }
   // A "No two the same" value is looked up whole, and only text up to this long has a row to look up (store.ts, field_item).
+  // A half of a surrogate pair can't be looked up as what was stored, so it's refused rather than let in twice (#219).
+  if (field.unique && typeof value === 'string' && !value.isWellFormed()) {
+    return `${field.label} is "No two the same", and has a character that can't be read. Take it out, and type it again.`;
+  }
   if (field.unique && typeof value === 'string' && [...value].length > UNIQUE_LETTERS) {
     return (
       `${field.label} is "No two the same", so it can be ${UNIQUE_LETTERS} letters at most. ` +

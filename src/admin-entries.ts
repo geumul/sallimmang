@@ -425,7 +425,7 @@ export function sentBoxes(type: TypeRecord, sent: URLSearchParams): SentBox[] {
     // A picture ticked to be removed says what's stored for a removed one, so the same removal by both is the same change.
     // Anything else says what the form would show once it's saved: 9:30 typed and 09:30 saved are the same, so Save pressed
     // twice isn't two people.
-    const value = box ? boxValue(box) : valueOf(field.kind, sent.get(name) ?? '');
+    const value = box ? boxValue(box) : keptAs(field, valueOf(field.kind, sent.get(name) ?? ''));
     const text = box ? boxText(box.remove ? { id: '', description: '' } : box) : storedText(field, { [field.key]: value });
     return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined, kept: sent.get(`k_${field.key}`) ?? undefined, ...clashAnswer(sent, field.key) }];
   });
@@ -471,7 +471,7 @@ export function readEntryForm(
     const text = box ? boxText(box) : (sent.get(name) ?? '');
     values.set(field.key, text);
     if (shown && lineEndings(text) === lineEndings(shown.get(field.key) ?? '')) continue;
-    pairs.push([field.key, box ? boxValue(box) : valueOf(field.kind, text)]);
+    pairs.push([field.key, box ? boxValue(box) : keptAs(field, valueOf(field.kind, text))]);
   }
 
   const lost: Lost[] = [];
@@ -504,6 +504,12 @@ function shownAs(field: FieldDef | undefined, text: string): string {
   if (field?.kind === 'choice') return field.choices?.find((choice) => choice.key === text)?.label ?? text;
   if (field?.kind === 'date_time') return dayTimeShown(text);
   return text;
+}
+
+// What a "No two the same" box keeps: its ends are taken off, as the validator does, so Save pressed twice with a space
+// at the end is the same change, not two people (#219).
+function keptAs(field: FieldDef, value: unknown): unknown {
+  return field.unique && typeof value === 'string' ? value.trim() : value;
 }
 
 function valueOf(kind: string, text: string): unknown {
