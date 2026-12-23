@@ -159,6 +159,21 @@ well, because a script should do different things about them:
 Anything after the `?` that a request doesn't take is refused, so a `?dry_run=true` can't save for real by being ignored.
 The same goes for a body on a delete: send none.
 
+A **picture** field reads as an object, or `null` when there's none:
+
+```
+{ "url": "/pictures/Vq3…", "description": "A blue bowl of dal", "width": 1500, "height": 2000 }
+```
+
+The `url` starts at `/pictures/`, so put the address of your sallimmang in front of it:
+`<img src="https://recipes.example.com/pictures/Vq3…">`. The one your script uses to reach it may be no use in somebody
+else's browser, `http://127.0.0.1:3000` for one. No token is needed for it, so anyone who has it can see the picture. It
+works only while the picture is on an entry. It stops when the picture is replaced or removed, its field removed, or the
+entry deleted, and works again if that's brought back. A new picture gets a new address.
+
+A script can't upload a picture yet. Send the object back as you got it, or leave the field out, to keep it. You can
+change its `description`, or send `null` to take the picture off.
+
 **What won't change.** We only add to the API. There's no `/v2` coming: a path, a name or what a request does isn't
 renamed, taken away or given another meaning.
 
@@ -208,9 +223,14 @@ Make the type first, with a field for each column you want. Then open its entrie
 spreadsheet**, and paste the cells with the row of field names on top. You see what will be added before anything is
 saved, and it's all of the rows or none. It only adds: it doesn't update what's there.
 
+Pictures can't be pasted: leave a picture field's column empty, or out, and add each picture on its entry.
+
 A cell with several lines may arrive as one long line. LibreOffice copies it that way; Excel hasn't been tried.
 
 To take a type's entries out, use **Download all as CSV** at the top of its entries. The file has the same row of field names on top, so it can be opened in a spreadsheet and pasted back here.
+A picture is in it as its address, to open in a browser: the picture itself and the words about it aren't, and the address
+only works while this sallimmang runs. No login is needed for it, so whoever you give the file to can see the pictures.
+Empty that column before you paste.
 Text a spreadsheet would change (a formula, or digits and marks such as `01012345678` or `3/4`) has one `'` in front in
 the file, and paste takes it off again. A phone number with dashes, such as `010-1234-5678`, is left as it is. Words such
 as `Jan 5` and `true` a spreadsheet still changes. Excel hasn't been tried with the file either.
@@ -247,7 +267,8 @@ The file is plain JSON, so it can live in git next to the app that uses it.
 
 ## Your data is one file
 
-Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and the entries deleted in the last 30 days.
+Everything is in `sallimmang.sqlite`: types, entries, pictures, tokens, earlier saves, and the entries deleted in the last
+30 days. A phone photo takes a few hundred KB of it, and of every copy.
 
 **A copy every night:** make a folder, put its name in `SALLIMMANG_COPY_TO` and start sallimmang. It keeps the last seven, called
 `sallimmang-2026-12-24-0300.sqlite` and so on, and everybody can keep working while it makes one. The bottom of every admin page says

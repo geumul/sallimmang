@@ -3,6 +3,13 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 6.
+
+- The CSV download has each picture's address. Empty that column before you paste the file back. Anyone you give the file
+  to can open the pictures.
+
 ## 0.2.0
 
 File layout: 6.
