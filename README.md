@@ -274,7 +274,7 @@ Log in to the server and paste one block at a time. Look for errors before the n
 
 ```
 sudo apt update
-sudo apt install -y curl gpg openssl debian-keyring debian-archive-keyring apt-transport-https
+sudo apt install -y curl gpg nano openssl debian-keyring debian-archive-keyring apt-transport-https
 curl -fsSL https://deb.nodesource.com/setup_24.x -o nodesource_setup.sh
 sudo bash nodesource_setup.sh
 sudo apt install -y nodejs
@@ -337,11 +337,18 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now sallimmang
 ```
 
-**5. Open it to the world.** Put your domain name in place of `recipes.example.com` before you press Enter.
+**5. Open it to the world.** First type this line, with your own domain name in place of `recipes.example.com`, and
+press Enter:
 
 ```
-sudo tee /etc/caddy/Caddyfile > /dev/null <<'END'
-recipes.example.com {
+DOMAIN=recipes.example.com
+```
+
+Then paste this, as it is:
+
+```
+sudo tee /etc/caddy/Caddyfile > /dev/null <<END
+${DOMAIN:?type the DOMAIN= line first} {
     reverse_proxy 127.0.0.1:3000
 }
 END
@@ -353,14 +360,30 @@ sudo systemctl reload caddy
 
 The lines after `END` bring Caddy back if it stops by itself too, which its package doesn't do.
 
-Now open `https://recipes.example.com/admin`, with your name in it, from your own computer. Log in with the password
-from step 3. The first time can take a minute while Caddy gets the certificate. If the page doesn't come, the reason is
-in the last lines of one of these:
+Now open `https://recipes.example.com/admin`, with your domain in it, from your own computer. Log in with the password
+from step 3. Your editors get the same two things from you, the address and that password. The first time can take a
+minute while Caddy gets the certificate. If the page doesn't come, the reason is in the last lines of one of these:
 
 ```
 sudo journalctl -u caddy -n 30
 sudo journalctl -u sallimmang -n 30
 ```
+
+### Change the password or a setting
+
+```
+sudo nano /etc/sallimmang.env
+```
+
+The password is what comes after `SALLIMMANG_PASSWORD=`. Letters, numbers and dashes are safe in it. Other
+[settings](#settings) go in the same file, one per line. Save, then:
+
+```
+sudo systemctl restart sallimmang
+```
+
+If you're changing the password because somebody left, look under **Tokens** in the admin too. A token they copied
+still works until you delete it.
 
 ### The copies on a server
 
