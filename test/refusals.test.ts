@@ -20,7 +20,7 @@ import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
 import { BUSY } from '../src/store-copy.ts';
 import { openStore, type Store } from '../src/store.ts';
-import { addPerson, logIn, makeLink, setPassword } from '../src/people.ts';
+import { addPerson, logIn, makeLink, secretFor, setPassword } from '../src/people.ts';
 import { issueToken } from '../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 import { FILE_VERSION } from '../src/type-file.ts';
@@ -250,6 +250,30 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok((await setPassword(store, hers, 'a long password')).ok);
     const cookie = `sallimmang_admin=${await logIn(store, 'Bo', 'a long password')}`;
     say("An editor at an owner's page", await admin('GET', '/admin/tokens', { cookie }));
+  }
+
+  section('Admin: people');
+  {
+    const { store, admin } = await world(t);
+    const add = (name: string) => admin('POST', '/admin/people', { form: { form: 'x', name, kind: 'editor' } });
+    const bo = addPerson(store, { name: 'Bo', kind: 'editor' });
+    const dee = addPerson(store, { name: 'Dee', kind: 'owner' });
+    assert.ok(bo.ok && dee.ok);
+    say('No name', await add(' '));
+    say('A name that is too long', await add('x'.repeat(61)));
+    say('A name the pages use for something else', await add('Admin'));
+    say('A name somebody has', await add('bo'));
+    const cleo = addPerson(store, { name: 'Cleo Kim', kind: 'editor' });
+    assert.ok(cleo.ok);
+    makeLink(store, cleo.person.id, null, secretFor('x', 'new cleo'));
+    say('The form for somebody new, sent a second time when they have another name by now', await admin('POST', '/admin/people', { form: { form: 'x', name: 'Cleo', kind: 'owner' } }));
+    say('A new link from a page that is too old', await admin('POST', `/admin/people/${bo.person.id}`, { form: { form: 'x', seen: 'x' } }));
+    assert.ok((await setPassword(store, makeLink(store, dee.person.id, null)!, 'a long password')).ok);
+    const cookie = `sallimmang_admin=${await logIn(store, 'Dee', 'a long password')}`;
+    say('An owner making themselves an editor (only a hand-made request can do this)', await admin('POST', `/admin/people/${dee.person.id}`, { cookie, form: { kind: 'editor' } }));
+    store.takeOut(dee.person.id);
+    say('The name of somebody who was taken out', await add('Dee'));
+    say('Changing somebody who was taken out', await admin('POST', `/admin/people/${dee.person.id}`, { form: { name: 'Dee Kim' } }));
   }
 
   section('Admin: tokens');

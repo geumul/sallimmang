@@ -148,8 +148,13 @@ test('a link opened while logged in as somebody else says so, and ends that logi
   await one.post('/admin/logout');
   await one.logIn('Ana', GOOD);
   assert.match(says((await one.get(link)).html), /You're logged in as Ana\. This link is for Bo\./);
+  // The keyboard starts below that line, so the box it starts in says it, and again after a refusal.
+  assert.match((await one.get(link)).html, /<p id="instead">You're logged in as[^]*aria-describedby="instead password-format" autofocus/);
+  assert.match((await one.post(link, { password: 'short', same: 'short' })).html, /aria-describedby="refusal instead password-format" autofocus/);
   // Her own link has nobody to warn about.
-  assert.doesNotMatch(says((await one.get(linkOf(ana))).html), /This link is for/);
+  const own = (await one.get(linkOf(ana))).html;
+  assert.doesNotMatch(says(own), /This link is for/);
+  assert.match(own, /aria-describedby="password-format" autofocus/);
 
   const before = one.cookie();
   await one.post(link, { password: GOOD, same: GOOD });

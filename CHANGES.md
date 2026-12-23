@@ -7,13 +7,14 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 7.
 
+It makes room for people and changes nothing else that's in your file.
+
 - A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
-
-- It makes room for people with a login of their own, who can't be added yet, and changes nothing that's in your file. A
-  token made from now on remembers that it was made with the admin password. The login page is ready for them, and looks the
-  same as before until there's somebody.
+- Everybody can have a login of their own. Under **People**, add somebody and send them the link you get: they choose a
+  password with it. An editor adds and changes entries, an owner does everything else too. Earlier saves then say who
+  it was. The admin password goes on working, and until you add somebody the login page looks the same as before.
 
 ## 0.2.1
 

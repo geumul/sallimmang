@@ -73,6 +73,44 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > Nothing was changed. Back to types
 
+## Admin: people
+
+**No name**
+
+> A person needs a name. Type one.
+
+**A name that is too long**
+
+> A name takes up to 60 characters.
+
+**A name the pages use for something else**
+
+> The pages already use that for something else. Pick another name.
+
+**A name somebody has**
+
+> There's already someone called Bo. Add something to tell them apart.
+
+**The form for somebody new, sent a second time when they have another name by now**
+
+> This form was sent before, so nobody was added. If they still have to be, press the button again.
+
+**A new link from a page that is too old**
+
+> No new link was made. Since this page was opened, Bo set a password or got another link. If a new one is still needed, press the button again.
+
+**An owner making themselves an editor (only a hand-made request can do this)**
+
+> Another owner has to do that. Nothing was changed.
+
+**The name of somebody who was taken out**
+
+> Dee was taken out, and the name stays theirs. Add something to tell them apart.
+
+**Changing somebody who was taken out**
+
+> Dee was taken out, so nothing was changed.
+
 ## Admin: tokens
 
 **No name**

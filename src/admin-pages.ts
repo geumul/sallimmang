@@ -259,7 +259,8 @@ function nav({ who, owner }: Late): Html {
   return html`<nav aria-label="Admin">
 <ul role="list">
 <li><a href="/admin">Types</a></li>
-${owner ? html`<li><a href="/admin/tokens">Tokens</a></li>` : ''}
+${owner ? html`<li><a href="/admin/tokens">Tokens</a></li>
+<li><a href="/admin/people">People</a></li>` : ''}
 ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hush">Logged in with: </span>Server password</li>` : html`<li><span class="hush">Logged in as </span>${who.person}</li>`}
 <li>
 <form method="post" action="/admin/logout"><button>Log out</button></form>
@@ -272,8 +273,9 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 export function homePage(types: TypeRecord[], notes: { loaded?: boolean; passwordSet?: boolean } = {}): Html {
   return layout(
     'Types',
-    ({ owner }) => html`<h1>Types</h1>
+    ({ owner, who }) => html`<h1>Types</h1>
 ${notes.loaded ? status('Loaded.') : notes.passwordSet ? status('Your password is set.') : ''}
+${owner && who === undefined ? html`<p>Everyone who edits shares this password. Give each of them their own under <a href="/admin/people">People</a>.</p>` : ''}
 ${owner ? html`<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>` : ''}
 ${
   types.length === 0
