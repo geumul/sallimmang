@@ -1097,6 +1097,19 @@ export class Store {
     return row && toEntry(row);
   }
 
+  // The entry of this type, other than `except`, that holds this exact text in this field (#219). Looked up in `field_item`,
+  // so a text longer than 200 letters, which has no row, is never found here: the caller refuses it before asking.
+  // CROSS JOIN, not JOIN: SQLite would otherwise start at `entry` and read every entry of the type on each save (#219).
+  holderOf(type: string, field: string, value: string, except?: string): Entry | undefined {
+    const row = this.#db
+      .prepare(
+        'SELECT e.* FROM field_item AS f CROSS JOIN entry AS e ON e.created_seq = f.created_seq AND e.type = f.type ' +
+          'WHERE f.type = ? AND f.field = ? AND f.item = ? AND e.id <> ? LIMIT 1',
+      )
+      .get(type, field, value, except ?? '') as EntryRow | undefined;
+    return row && toEntry(row);
+  }
+
   // Stores the data it is given, as a whole. Merging with the saved values (so hidden fields survive)
   // is the caller's job, and so is validation. `wanted` is the new entry's id, unless an entry already has it, or a
   // deleted one with other data: that copy stays to be brought back. With the same data, this is it coming back: its
