@@ -160,6 +160,9 @@ An entry is `{ "id", "type", "version", "createdAt", "updatedAt", "data" }`. Sen
 one. If somebody saved in between, that's a 409 and nothing is lost: read the entry again, and if you still want the change,
 send it with the version you just got.
 
+Sending what's already there changes nothing: `version` and `updatedAt` stay as they were. So a script can send everything again
+every night, and only what's different counts as saved.
+
 In `data` is every field the type has now, `null` when there's nothing in it. A field somebody removed from the type isn't
 `null`, it's not there at all. If empty means something in your app, like "nobody has it", check that the field is there first.
 

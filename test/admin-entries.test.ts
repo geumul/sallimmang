@@ -202,7 +202,7 @@ test('saving a form unchanged leaves every stored value as it was, line breaks a
   assert.equal(res.statusCode, 303);
   const after = store.getEntry('recipe', made.id)!;
   assert.deepEqual(after.data, made.data);
-  assert.equal(after.version, 2);
+  assert.equal(after.version, 1);
 });
 
 test('text typed in a form is stored with LF, so one typed character does not change every line', async (t) => {

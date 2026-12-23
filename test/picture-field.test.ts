@@ -322,8 +322,9 @@ test('a script reads a picture, sends it back, rewords it or removes it, and can
 
   const back = await api('PATCH', one, { version: 1, data: read.data });
   assert.equal(back.status, 200);
+  assert.equal(back.body.version, 1);
   assert.equal(store.listSaves('recipe', entry.id).length, 0);
-  assert.equal((await api('PATCH', one, { version: 2, data: { title: 'Dhal' } })).status, 200);
+  assert.equal((await api('PATCH', one, { version: 1, data: { title: 'Dhal' } })).status, 200);
   assert.equal(held(store.getEntry('recipe', entry.id)!)!.id, id, 'left out, kept');
 
   const url = `/pictures/${id}`;
@@ -336,15 +337,15 @@ test('a script reads a picture, sends it back, rewords it or removes it, and can
     [one, url],
   ];
   for (const [at, value] of refused) {
-    const res = await api('PATCH', at, { version: at === one ? 3 : 1, data: { photo: value } });
+    const res = await api('PATCH', at, { version: at === one ? 2 : 1, data: { photo: value } });
     assert.equal(res.status, 422, JSON.stringify(value));
     assert.equal(res.body.error.fields[0].key, 'photo');
   }
   assert.equal((await api('POST', '/types/recipe/entries', { data: { title: 'Pie', photo: { url, description: '' } } })).status, 422);
 
-  const reworded = await api('PATCH', one, { version: 3, data: { photo: { url, description: 'Dhal, from above' } } });
+  const reworded = await api('PATCH', one, { version: 2, data: { photo: { url, description: 'Dhal, from above' } } });
   assert.deepEqual(reworded.body.data.photo, { ...read.data.photo, description: 'Dhal, from above' });
-  const removed = await api('PATCH', one, { version: 4, data: { photo: null } });
+  const removed = await api('PATCH', one, { version: 3, data: { photo: null } });
   assert.equal(removed.body.data.photo, null);
 });
 
