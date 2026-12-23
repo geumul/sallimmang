@@ -246,11 +246,6 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
       const picture = pictureIn(entry.data, field.key);
       return picture ? [[label, pictureShown(store, picture)]] : [];
     }
-    // Formatted text is shown formatted, whole: it's read, not cut.
-    if (field.kind === 'rich_text') {
-      const shown = formattedIn(field, entry.data);
-      return shown === undefined ? [] : [[label, shown]];
-    }
     const text = filledAs(store, field, entry.data);
     // An entry's name is cut where it's made.
     return text === undefined ? [] : [[label, field.kind === 'reference' ? text : cut(text.trim(), 80)]];
@@ -291,10 +286,10 @@ export function movedLines(store: Store, type: TypeRecord, entry: Entry, keys: r
   const tail = own ? `from ${by} ${ago}.` : `changed by ${by} ${ago}.`;
   return html`${fields.map((field) => {
     if (field.kind === 'rich_text') {
-      const shown = formattedIn(field, entry.data);
+      const shown = formattedIn(field, entry.data, true);
       if (shown === undefined) return html`<p>${field.label} is empty now, ${tail}</p>`;
       return html`<p>${field.label} was changed by ${by} ${ago}.</p>
-<details><summary>Show the new ${field.label}</summary>${shown}</details>`;
+<details><summary>Show the new ${field.label}</summary><div class="formatted">${shown}</div></details>`;
     }
     const text = field.kind === 'picture' ? undefined : filledAs(store, field, entry.data)?.trim();
     if (field.kind === 'picture') return html`<p>${field.label} was changed by ${by} ${ago}.</p>`;
@@ -322,11 +317,12 @@ export function filledAs(store: Store, field: FieldDef, data: Data): string | un
 }
 
 // Formatted text as a page shows it (#208): the words in bold and links, the headings and lists, not the marks. Undefined
-// when it's empty, and for any other kind of field.
-export function formattedIn(field: FieldDef, data: Data): Html | undefined {
+// when it's empty, and for any other kind of field. `compared` is for where it's set beside another version: a link's
+// address is written after it, or two that only go to different places look the same.
+export function formattedIn(field: FieldDef, data: Data, compared = false): Html | undefined {
   if (field.kind !== 'rich_text') return undefined;
   const stored = textIn(data, field.key).trim();
-  return stored === '' ? undefined : formattedOf(stored);
+  return stored === '' ? undefined : formattedOf(stored, compared);
 }
 
 // The most fields a row of the list shows under its name.
@@ -863,7 +859,7 @@ ${(failure.lost ?? []).map(
 }
 
 // Kinds that are typed as text in one form only, and how to write it.
-const MARKS = 'Marks: **bold**, *italic*, [words](address) for a link, ## for a heading, ### for a smaller one, - for a list item, 1. for a numbered one, > for a quote. Put a \\ in front of a real *, [, ] or \\ that you want as it is.';
+const MARKS = 'Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
 const FORMATS: Record<string, string | undefined> = {
   date: 'Write it year-month-day, like 2026-12-24.',
   date_time: 'Write it year-month-day hour:minute, like 2026-12-24 19:00.',
@@ -970,7 +966,6 @@ function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
     const picture = pictureIn(data, field.key);
     return picture ? pictureShown(store, picture) : 'empty';
   }
-  if (field.kind === 'rich_text') return formattedIn(field, data) ?? 'empty';
   const text = textIn(data, field.key);
   if (text.trim() === '') return 'empty';
   return pickers.get(field.key)?.options.find((option) => option.id === text)?.name ?? shownAs(field, text);
@@ -981,13 +976,13 @@ function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
 function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: { pick?: 'yours' | 'theirs'; shown: string }, saved: Entry | undefined): Html {
   const id = `field-${i}`;
   const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
-  // Formatted text is shown formatted, above the answers, not as a box of marks.
-  const formatted = field.kind === 'rich_text' && typeof theirs !== 'string';
-  const long = !formatted && typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n'));
+  // Formatted text is theirs as marks here, not formatted as elsewhere: it's set beside a box of marks, what's copied
+  // from it keeps its links and headings, and a link that now goes somewhere else can be seen.
+  const long = typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n'));
   const picture = field.kind === 'picture';
   // Each answer's words sit in one span, so the radio stays beside them (a flex label would split a picture into columns).
   const yours = picture ? 'Yours' : "Yours, what's in the box";
-  const theirsWords = long || formatted
+  const theirsWords = long
     ? 'Theirs: the text above'
     : picture && typeof theirs !== 'string'
       ? html`Theirs<br>${theirs}`
@@ -997,10 +992,6 @@ function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef
 ${
   long
     ? html`<p><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea><br>To keep both, copy what you need into your box above, then pick Yours.</p>`
-    : ''
-}${
-  formatted
-    ? html`<div class="formatted" role="group" aria-labelledby="${id}-theirs-name"><p id="${id}-theirs-name">Theirs, as it's saved</p>${theirs}</div><p>To keep both, copy what you need into your box above, then pick Yours.</p>`
     : ''
 }
 <p><label><input type="radio" name="pick_${field.key}" value="yours"${clashed.pick === 'yours' ? html` checked` : ''}> <span>${yours}</span></label><br>

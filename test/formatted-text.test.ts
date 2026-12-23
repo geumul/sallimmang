@@ -186,14 +186,27 @@ test('the admin shows it formatted, one heading level down, with links in a new 
   // The form keeps the marks in its box, and says how they're written under it, tied to the box.
   const form = (await send('GET', `${ENTRIES}/${id}`)).page;
   assert.match(form, /<textarea id="field-1"[^>]*aria-describedby="field-1-marks"[^>]*>\n## The pier/);
-  assert.match(form, /<span id="field-1-marks">Marks: \*\*bold\*\*/);
+  assert.match(form, /<span id="field-1-marks">Write \*\*bold\*\*/);
 
-  // Pages that show it: the delete page, with the words and the headings formatted, and no marks left in them.
+  // The delete page is for telling which entry it is: the first of the words, so the button stays near (#208).
   const deleting = (await send('GET', `${ENTRIES}/${id}/delete`)).page;
-  assert.match(deleting, /<h3>The pier<\/h3>/);
-  assert.match(deleting, /<h4>Small<\/h4>/);
-  assert.match(deleting, /<strong>new<\/strong>/);
-  assert.match(deleting, /<a href="https:\/\/a\.example" target="_blank" rel="noopener">open<\/a>/);
-  assert.match(deleting, /<ul><li>one<\/li><li>two<\/li><\/ul>/);
-  assert.doesNotMatch(deleting, /\*\*new\*\*/);
+  assert.match(deleting, /<dd>The pier\s+It is new open/);
+  assert.doesNotMatch(deleting, /<h3>|\*\*new\*\*/);
+
+  // A clash is the other way: theirs as marks, like the box it's compared with, so a changed address can be seen and copied.
+  const opened = Object.fromEntries([...form.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/g)].map(([, name, value]) => [name!, value!]));
+  await send('POST', `${ENTRIES}/${id}`, { ...opened, f_title: 'Pier', f_body: text.replace('a.example', 'b.example') });
+  const clash = (await send('POST', `${ENTRIES}/${id}`, { ...opened, f_title: 'Pier', f_body: `${text}\n\nMore.` })).page;
+  assert.match(clash, /<textarea id="field-1-theirs" readonly[^>]*>\n## The pier/);
+  assert.match(clash, /\[open\]\(https:\/\/b\.example\)/);
+
+  // Set beside another version it's formatted, and says where each link goes, or then and now would look alike.
+  const earlier = (await send('GET', `${ENTRIES}/${id}/saves/1`)).page;
+  assert.match(earlier, /<h3>The pier<\/h3>/);
+  assert.match(earlier, /<h4>Small<\/h4>/);
+  assert.match(earlier, /<strong>new<\/strong>/);
+  assert.match(earlier, /<ul><li>one<\/li><li>two<\/li><\/ul>/);
+  for (const host of ['a', 'b']) {
+    assert.ok(earlier.includes(`<a href="https://${host}.example" target="_blank" rel="noopener">open</a> (https://${host}.example)`));
+  }
 });

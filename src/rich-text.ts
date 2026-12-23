@@ -352,12 +352,15 @@ export function wordsOfRich(stored: string): string {
 }
 
 // The HTML of a text as a person reads it on a page of the admin (#208): a heading one level down, so an article's
-// `##` is an h3 under the page's h2, and a link opens in a new tab, so pressing it doesn't lose what's typed.
-export function formattedOf(stored: string): Html {
-  return richHtml(blocksOf(stored.split('\n')), true);
+// `##` is an h3 under the page's h2, and a link opens in a new tab, so pressing it doesn't lose what's typed. With
+// `addresses`, where each link goes is written after it.
+export function formattedOf(stored: string, addresses = false): Html {
+  return richHtml(blocksOf(stored.split('\n')), { addresses });
 }
 
-export function richHtml(blocks: readonly Block[], admin = false): Html {
+type Admin = { addresses: boolean };
+
+export function richHtml(blocks: readonly Block[], admin?: Admin): Html {
   return html`${blocks.map((block) => {
     switch (block.kind) {
       case 'paragraph':
@@ -376,7 +379,7 @@ export function richHtml(blocks: readonly Block[], admin = false): Html {
 }
 
 // Neighbours that share a link are in one <a>, and in there those that share bold in one <strong>.
-function inline(spans: readonly Span[], admin: boolean): Html {
+function inline(spans: readonly Span[], admin: Admin | undefined): Html {
   return html`${runs(spans, (span) => span.link).map((linked) => {
     const words = runs(linked, (span) => span.bold).map((strong) => {
       const inside = runs(strong, (span) => span.italic).map((em) => {
@@ -386,9 +389,9 @@ function inline(spans: readonly Span[], admin: boolean): Html {
       return strong[0]!.bold ? html`<strong>${inside}</strong>` : html`${inside}`;
     });
     if (linked[0]!.link === undefined) return html`${words}`;
-    return admin
-      ? html`<a href="${linked[0]!.link}" target="_blank" rel="noopener">${words}</a>`
-      : html`<a href="${linked[0]!.link}">${words}</a>`;
+    if (!admin) return html`<a href="${linked[0]!.link}">${words}</a>`;
+    const link = html`<a href="${linked[0]!.link}" target="_blank" rel="noopener">${words}</a>`;
+    return admin.addresses ? html`${link} (${linked[0]!.link})` : link;
   })}`;
 }
 
