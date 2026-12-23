@@ -329,6 +329,30 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Owner" points at "household", and there's no type with that key. Make that type first, or load it from the same file.
 
+## Admin: turning long text into formatted text
+
+**A field that isn't long text (only a hand-made request can do this)**
+
+> "Title" is a text field. Only long text can be turned into formatted text.
+>
+> Open the type as it is now, then decide again there.
+
+**The type changed since the page asking was opened**
+
+> "Article" changed since you opened this page, so nothing was turned into formatted text.
+>
+> Open the type as it is now, then decide again there.
+
+**A type file from a sallimmang where it's formatted text already**
+
+> "Body" is a long text field here, and a type with entries doesn't change its kind like this. It can be turned into formatted text first: open the type, then "Body", and press "Turn into formatted text".
+
+**The field was removed since**
+
+> "Body" was removed from this type. Bring it back first, then turn it into formatted text.
+>
+> Open the type as it is now, then decide again there.
+
 ## Admin: removing a removed field's values
 
 **A field that was never removed (only a hand-made request can do this)**

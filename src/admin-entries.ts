@@ -16,7 +16,7 @@ import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
-import { formattedOf, richToKeep, wordsOfRich } from './rich-text.ts';
+import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
 import { BOX_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
@@ -404,6 +404,29 @@ export function marksOf(type: TypeRecord, entry: Entry): Map<string, string> {
   return new Map([...valuesOf(type, entry)].map(([key, text]) => [key, markOf(text)]));
 }
 
+// A form that was opened while a field was long text, sent after it was turned into formatted text (#212). What's in its box is
+// plain words: read as marks, a `2*3*4` would quietly get an italic 3. A box with marks in it says so (r_<key>), and one that
+// doesn't is put into marks here, before anything else reads the form.
+//
+// Its marks (#127) are of plain words too, and those are gone. A box nobody typed in is told by its own words, any other
+// by the words of what's there now: `shown` is every version of the entry the page may have had on it. Where only spaces were
+// dropped in the turning, neither fits, and then it's asked about like any box that two people changed.
+export function inMarks(type: TypeRecord, sent: URLSearchParams, shown: readonly Data[] = []): URLSearchParams {
+  const turned = visibleFieldsOf(type).filter(({ kind, key }) => kind === 'rich_text' && sent.has(`f_${key}`) && !sent.has(`r_${key}`));
+  if (turned.length === 0) return sent;
+  const now = new URLSearchParams(sent);
+  for (const { key } of turned) {
+    const typed = sent.get(`f_${key}`)!;
+    now.set(`f_${key}`, plainAsRich(typed));
+    const known = new Map([typed, ...shown.map((data) => wordsOfRich(textIn(data, key)))].map((words) => [markOf(words), markOf(plainAsRich(words))]));
+    for (const mark of ['m', 'k', 'l', 't']) {
+      const was = sent.get(`${mark}_${key}`);
+      if (was !== null && known.has(was)) now.set(`${mark}_${key}`, known.get(was)!);
+    }
+  }
+  return now;
+}
+
 // The marks a form sent back, as they were. They're carried, never made again from what's in the boxes now. A field
 // that wasn't on the form (added since it was opened) is filled from what's stored, so its mark is of what's stored (#127).
 export function marksSent(type: TypeRecord, sent: URLSearchParams, entry?: Entry): Map<string, string> {
@@ -694,6 +717,7 @@ ${without.length === 0 ? '' : html`<p>No column for ${without.map((field) => fie
 <form method="post" action="${list}/paste/yes">
 <input type="hidden" name="id" value="${id}">
 <input type="hidden" name="text" value="${text}">
+<input type="hidden" name="formatted" value="${formattedKeys(type)}">
 <p class="actions"><button class="main">Add ${entries(n)}</button> <a href="${list}">Cancel, add nothing</a></p>
 </form>
 ${read.rows.map(
@@ -733,6 +757,12 @@ function notice(form: EntryForm): Html | '' {
       ? bringBackForm(form.type.key, form.entry.id, form.bringable, 'Bring them back')
       : '';
   return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>${form.moved ?? ''}${back}</div>`;
+}
+
+// Which columns were read as marks when the pasted rows were shown. Turned into formatted text since (#212), a column that was
+// shown as plain words would be added as something else.
+export function formattedKeys(type: TypeRecord): string {
+  return visibleFieldsOf(type).filter((field) => field.kind === 'rich_text').map((field) => field.key).sort().join(' ');
 }
 
 // Whether an entry form of this type has the box for formatted text on it, and so a script (#209).
@@ -1024,7 +1054,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   if (field.kind === 'rich_text') {
     // With marks, and a line that says how they're written. box.ts puts the box with buttons in its place, and that needs a
     // <div>: there are no blocks in a <p>.
-    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br><textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><span id="${id}-marks">${MARKS}</span>${
+    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br><textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><input type="hidden" name="r_${field.key}" value="1"><span id="${id}-marks">${MARKS}</span>${
       error === undefined ? '' : html`<span id="${errorId}">${error}</span>`
     }${noteHtml}</div>`;
   }
