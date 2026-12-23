@@ -260,6 +260,18 @@ test('deleted while somebody was editing: Add entry saves it with a copy of the 
   assert.equal((store.getDeleted('recipe', entry.id)!.entry.data.photo as { id: string }).id, id);
 });
 
+test('deleted while somebody was editing: Add pressed twice still saves one entry', async (t) => {
+  const { send, press, added, list, entries, pictures } = await serve(t);
+  const { url, boxes, id } = await added();
+  await press(`${url}/delete`, { version: '1' });
+  // The page both presses came from still has the deleted entry's picture, which the first one copies.
+  const again = { id: '4f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d', f_title: 'Dal', f_photo: id, d_photo: 'A bowl' };
+  assert.equal((await send(list, again)).statusCode, 303);
+  assert.equal((await send(list, again)).statusCode, 303);
+  assert.equal(entries().length, 1);
+  assert.equal(pictures(), 2);
+});
+
 test('a deleted entry is shown with its picture, and brought back with it', async (t) => {
   const { press, get, added, list, app } = await serve(t);
   const { url, id, entry } = await added();
@@ -355,9 +367,20 @@ test('a file picked for a field that was removed meanwhile is not dropped withou
   assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
   const refused = await send(url, boxes, { file_photo: DARK });
   assert.equal(refused.statusCode, 422);
-  assert.match(refused.body, /&quot;Photo&quot; was removed from this type/);
-  assert.doesNotMatch(refused.body, /<textarea readonly[^>]*>\n\{/);
+  // Nothing was typed this time, so there is no text to tell anybody to copy.
+  assert.match(refused.body, /&quot;Photo&quot; was removed from this type while this form was open, so your change to it can&#39;t be saved\. Press Save again to save the rest\./);
+  assert.doesNotMatch(refused.body, /Copy that text|<textarea readonly/);
   assert.equal(only().version, 1);
+});
+
+test('a description typed for a picture field that was removed meanwhile can be copied', async (t) => {
+  const { send, added, store } = await serve(t);
+  const { url, boxes } = await added();
+  assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
+  const refused = await send(url, { ...boxes, d_photo: 'A blue bowl' });
+  assert.equal(refused.statusCode, 422);
+  assert.match(refused.body, /Copy that text if you want to keep it/);
+  assert.match(refused.body, /<textarea readonly[^>]*>\nA blue bowl<\/textarea>/);
 });
 
 test('a picture field cannot be required, and travels in a type file that says version 6', async (t) => {

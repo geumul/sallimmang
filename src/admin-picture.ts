@@ -118,6 +118,9 @@ export function takePictures(
     if (id !== '' && (kept?.type !== type.key || kept.field !== key)) {
       if (!upload) failed.set(key, gone(field.label));
       sent.set(`f_${key}`, had ?? '');
+    } else if (kept && had !== undefined && had !== id && store.samePicture(had, store.pictureBytes(id)!.bytes)) {
+      // Add pressed twice on a form with another entry's picture: the first press made this copy.
+      sent.set(`f_${key}`, had);
     }
   }
   return failed;

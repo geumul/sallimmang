@@ -783,7 +783,7 @@ export function picturesTooBigPage(signedIn: boolean): Html {
   return layout(
     'Not saved',
     html`<h1>Not saved</h1>
-${notice({ message: 'Those pictures are more than 60 MB together, so nothing was saved. Press Back and pick smaller ones.' })}`,
+${notice({ message: 'What you picked is more than 60 MB, so nothing was saved. Press Back and pick smaller pictures.' })}`,
     signedIn,
   );
 }

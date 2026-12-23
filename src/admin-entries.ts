@@ -263,8 +263,10 @@ export function readEntryForm(
     const removed = type.fields.find((f) => f.key === key);
     if (removed?.kind === 'picture') {
       const box = sentBox(sent, key);
-      const same = boxText(box) === boxText(storedBox(entry?.data, key));
-      if (!same || sent.has(`u_${key}`)) lost.push({ label: removed.label, text: box.description });
+      const stored = storedBox(entry?.data, key);
+      // Only a description somebody typed here is there to copy.
+      const typed = box.description === stored.description ? '' : box.description;
+      if (boxText(box) !== boxText(stored) || sent.has(`u_${key}`)) lost.push({ label: removed.label, text: typed });
       continue;
     }
     const text = lineEndings(raw);

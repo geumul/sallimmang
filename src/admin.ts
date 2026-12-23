@@ -1279,10 +1279,12 @@ function lostFailure(store: Store, sent: Lost[], button = 'Save', rest = 'save t
     return type && entry ? { ...item, text: entryName(store, type, entry, 'every') } : item;
   });
   const names = lost.map((item) => `"${item.label}"`).join(', ');
+  // A picked file or an emptied box leaves no text to copy.
+  const why = lost.some((item) => item.text !== '')
+    ? `so there is nowhere to save what you typed for it. Copy that text if you want to keep it, then press ${button} again to ${rest}.`
+    : `so your change to it can't be saved. Press ${button} again to ${rest}.`;
   return {
-    message:
-      `Not saved: ${names} was removed from this type while this form was open, so there is nowhere to save what you typed for it. ` +
-      `Copy that text if you want to keep it, then press ${button} again to ${rest}.`,
+    message: `Not saved: ${names} was removed from this type while this form was open, ${why}`,
     fields: [],
     lost,
   };

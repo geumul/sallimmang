@@ -672,9 +672,12 @@ async function collect(t: TestContext): Promise<string> {
     const entry = createEntry(store, 'recipe', { title: 'Soup' });
     assert.ok(entry.ok);
     const url = `/types/recipe/entries/${entry.entry.id}`;
+    const opened = `${add}/${entry.entry.id}`;
     say('A script sends a picture of its own', await api('PATCH', url, { body: { version: 1, data: { photo: { url: '/pictures/mine', description: '' } } } }));
     say('A list filtered by a picture', await api('GET', '/types/recipe/entries?data.photo=Soup'));
     say('A column of pictures pasted', await admin('POST', `${add}/paste`, { form: { id: PASTE_ID, text: 'Title\tPhoto\nSoup\tsoup.jpg' } }));
+    assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
+    say('A picture picked for a field that was removed in the meantime', await upload(opened, { version: '1', f_title: 'Soup', f_photo: '', d_photo: '' }, { file_photo: Buffer.from('not one') }));
     close();
     say('Something broke on the server, sending a form with a picture box', await upload(add, form));
   }

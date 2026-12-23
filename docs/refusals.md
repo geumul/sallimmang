@@ -917,7 +917,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **More than 60 MB of pictures in one save**
 
-> Those pictures are more than 60 MB together, so nothing was saved. Press Back and pick smaller ones.
+> What you picked is more than 60 MB, so nothing was saved. Press Back and pick smaller pictures.
 
 **A description and no picture**
 
@@ -954,6 +954,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
 >
 > - Pictures can't be pasted. Empty the "Photo" column, paste, then add each picture on its entry.
+
+**A picture picked for a field that was removed in the meantime**
+
+> Not saved: "Photo" was removed from this type while this form was open, so your change to it can't be saved. Press Save again to save the rest.
 
 **Something broke on the server, sending a form with a picture box**
 
