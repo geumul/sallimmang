@@ -58,7 +58,9 @@ export function tellingApart(names: readonly string[][]): (string | undefined)[]
 // `opens` is who is being told. What they can't open counts as having no name: a name is borrowed here and nowhere else.
 export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[], opens: Opens): string[][] {
   const references = type.fields.filter((f) => !f.hidden && f.kind === 'reference');
-  const targets = references.length === 0 ? new Map<string, Entry>() : store.targetsOf(entries.map((entry) => entry.id));
+  // Read from the data, not from the `ref` table: a deleted entry has a name too, and no rows there.
+  const pointedIds = entries.flatMap((entry) => references.map((field) => textIn(entry.data, field.key)));
+  const targets = references.length === 0 ? new Map<string, Entry>() : store.entriesWithIds(pointedIds);
   const types = new Map<string, TypeRecord>();
   const nameOfTarget = (id: string): string | undefined => {
     const target = targets.get(id);

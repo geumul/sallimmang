@@ -460,7 +460,8 @@ function typedChoice(slot: string, choice: ChoiceRow, j: number, number: number 
 }
 
 // Asks before a removed field's values are removed. With a refusal there is no button: the page was out of date.
-export function purgePage(type: TypeRecord, field: FieldDef, count: number, refusal?: string): Html {
+// `deleted` of the `count` are deleted entries that are still kept.
+export function purgePage(type: TypeRecord, field: FieldDef, count: number, refusal?: string, deleted = 0): Html {
   const title = `Remove the values of "${field.label}"`;
   const back = `/admin/types/${type.key}`;
   return layout(
@@ -468,6 +469,11 @@ export function purgePage(type: TypeRecord, field: FieldDef, count: number, refu
     refusal === undefined
       ? html`<h1>${title} from ${count === 1 ? '1 entry' : `${count} entries`}?</h1>
 <p>This can't be undone. The field stays removed. Nothing else in the entries changes.</p>
+${
+  deleted === 0
+    ? ''
+    : html`<p>${deleted === 1 ? '1 of them is a deleted entry' : `${deleted} of them are deleted entries`} that can still be brought back.</p>`
+}
 <form method="post" action="${back}/fields/${field.key}/purge">
 <input type="hidden" name="version" value="${type.version}">
 <p><button>Remove its values</button></p>

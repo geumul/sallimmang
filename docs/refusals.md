@@ -406,13 +406,15 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Saving an entry somebody deleted in the meantime**
 
-> This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it's saved as a new entry.
+> This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it's saved as a new entry. To have the old one back instead, open Deleted entries at the end of the list.
 
 **Opening an entry that was deleted**
 
 > This entry isn't there any more
 >
-> It may have been deleted. Back to the entries.
+> This entry was deleted. Look at it, or bring it back.
+>
+> Back to the entries
 
 **A form with more than 1 MB of text**
 
@@ -453,6 +455,31 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **The same, with some the token can see too**
 
 > Not deleted: 1 entry points at "Ana" through "Owner". Change it first, then delete. It is: Rex. 2 entries this token can't see also point at "Ana". Try deleting it in the admin, at /admin/types/person/entries/ID/delete: the page there says what to do.
+
+## Deleted entries
+
+**Bringing back an entry whose choice is gone, and what it points at is deleted too**
+
+> Not brought back yet. 2 things to put right.
+>
+> - "Cook" was "Ana", which is deleted too. Bring that back first, from the deleted Person entries, then this one. Or pick another, or leave it at No answer yet.
+> - "Soup" isn't a choice for "Course" any more. Pick another, or leave it at No answer yet.
+
+**Bringing back an entry that pointed at one deleted for good**
+
+> Not brought back yet. 1 thing to put right.
+>
+> - What "Cook" pointed at isn't in "Person" any more. Pick another, or leave it at No answer yet.
+
+**A page from before the entry was brought back and deleted again**
+
+> This entry was brought back and deleted again after you opened this page, so nothing was done. Here it is as it was last deleted.
+
+**A deleted entry that has since been deleted for good**
+
+> This entry isn't there any more
+>
+> It was deleted for good, or more than 30 days ago. Back to deleted entries.
 
 ## Admin: pasting rows from a spreadsheet
 
@@ -840,4 +867,4 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 3. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 4. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.

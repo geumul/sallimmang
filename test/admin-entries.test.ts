@@ -342,7 +342,7 @@ test('delete asks first, then removes the entry and says so on the list', async 
   const asked = await send('GET', `/admin/types/recipe/entries/${made.id}/delete`);
   assert.equal(asked.statusCode, 200);
   assert.match(asked.body, /Delete this entry\?/);
-  assert.match(asked.body, /can't be undone/);
+  assert.match(asked.body, /will be kept for 30 days under Deleted entries, then deleted for good/);
   assert.ok(store.getEntry('recipe', made.id), 'asking does not delete');
 
   const res = await send('POST', `/admin/types/recipe/entries/${made.id}/delete`, { version: '1' });
@@ -351,7 +351,7 @@ test('delete asks first, then removes the entry and says so on the list', async 
   assert.equal(store.getEntry('recipe', made.id), undefined);
   const list = await send('GET', '/admin/types/recipe/entries?deleted=1');
   assert.match(list.body, /Deleted\./);
-  assert.match(list.body, /No entries yet\./);
+  assert.match(list.body, /<p>No entries\.<\/p>/);
 });
 
 test('a delete from a page opened before a save is refused, and nothing is deleted', async (t) => {
