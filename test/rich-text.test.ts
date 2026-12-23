@@ -20,7 +20,7 @@ test('each mark comes out as its tag', () => {
     ['See [the **new** pier](https://a.example/?a=1&b=2).', '<p>See <a href="https://a.example/?a=1&amp;b=2">the <strong>new</strong> pier</a>.</p>'],
     ['- a\n- b\n  and more\n\n1. c\n2. d', '<ul><li>a</li><li>b<br>and more</li></ul><ol><li>c</li><li>d</li></ol>'],
     ['- a\n\n- b', '<ul><li>a</li><li>b</li></ul>'],
-    ['> a\n> b\n>\n> c\n\n> d', '<blockquote><p>a<br>b</p><p>c</p></blockquote><blockquote><p>d</p></blockquote>'],
+    ['> a\n> b\n>\n> c', '<blockquote><p>a<br>b</p><p>c</p></blockquote>'],
     ['', ''],
   ] as const) assert.equal(page(source), wanted, source);
 });

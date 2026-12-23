@@ -129,6 +129,28 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 /* It has the keyboard only so that it's read out. There's nothing to press, and a ring makes it look like a second box. */
 #found:focus-visible { outline: none; }
 .formatted { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
+/* The box for formatted text, see box.ts. A browser writes the size and colour of a heading into words that come out of one,
+   and none of that is saved: so it doesn't show either. */
+.rich { margin: 1em 0; }
+.rich [hidden] { display: none; }
+.box { box-sizing: border-box; min-height: 8lh; padding: 0.4rem 0.6rem; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; white-space: pre-wrap; }
+.box > :first-child { margin-top: 0; }
+.box > :last-child { margin-bottom: 0; }
+.box * { color: inherit !important; background: none !important; font-family: inherit !important; }
+.box :is(span, b, strong, i, em, font, a) { font-size: inherit !important; line-height: inherit !important; }
+.box a { color: var(--accent) !important; }
+.box blockquote, .formatted blockquote { margin: 1rem 0; padding-left: 0.75rem; border-left: 4px solid var(--edge); }
+.box blockquote + blockquote { margin-top: -1rem; padding-top: 1rem; }
+.compared .box a::after { content: " (" attr(href) ")"; }
+.tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.5rem 0; background: var(--surface); }
+.tools button { min-height: 2.25rem; padding: 0 0.6rem; border: 1px solid var(--edge); color: var(--ink); font-weight: 400; }
+.tools button[aria-pressed=true], .tools button[aria-expanded=true] { background: var(--ink); color: var(--surface); text-decoration: underline; }
+.tools button:disabled { color: var(--muted); border-style: dashed; cursor: default; }
+.tools .address { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.tools .address input { flex: 1; width: auto; min-width: 10rem; min-height: 2.25rem; }
+.tools .address [role=alert] { flex-basis: 100%; border: 0; padding: 0; margin: 0; color: var(--danger); }
+.rich .pasted { margin: 0.25rem 0 0; padding: 0; border: 0; }
+.rich span[id$=-marks] { color: var(--muted); font-size: 0.9rem; }
 /* A white sheet for what a person fills in or reads through. */
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }

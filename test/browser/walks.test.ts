@@ -173,7 +173,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   // A new page in the admin goes on the list above. The ones left out send a file, not a page.
   const source = readFileSync(new URL('../../src/admin.ts', import.meta.url), 'utf8');
   const routes = [...source.matchAll(/app\.get(?:<[^(]*>)?\(\s*'([^']+)'/g)].map((found) => found[1]!);
-  const files = ['/type-file', '/types/:key/export.csv', '/pictures/:id'];
+  const files = ['/type-file', '/types/:key/export.csv', '/pictures/:id', '/script/:mark/:file'];
   for (const route of routes.filter((r) => !files.includes(r))) {
     const shape = new RegExp(`^/admin${route.replace(/\/$/, '').replace(/:\w+/g, '[^/]+')}$`);
     assert.ok(['/admin/login', ...pages].some((url) => shape.test(url)), `${route} isn't looked at`);

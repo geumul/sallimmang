@@ -219,7 +219,10 @@ export function tidy(blocks: readonly Block[]): Block[] {
       if (text.length > 0) tidied.push({ ...block, text });
     } else if (block.kind === 'quote') {
       const paragraphs = block.paragraphs.flatMap(paragraphsOf);
-      if (paragraphs.length > 0) tidied.push({ kind: 'quote', paragraphs });
+      const last = tidied.at(-1);
+      // Two quotes after one another are one, as with lists: nobody can see where one would end.
+      if (last?.kind === 'quote') for (const paragraph of paragraphs) last.paragraphs.push(paragraph);
+      else if (paragraphs.length > 0) tidied.push({ kind: 'quote', paragraphs });
     } else {
       const items = block.items.map((item) => joined(paragraphsOf(item), '\n')).filter((item) => item.length > 0);
       const last = tidied.at(-1);
@@ -379,7 +382,7 @@ export function richHtml(blocks: readonly Block[], admin?: Admin): Html {
 }
 
 // Neighbours that share a link are in one <a>, and in there those that share bold in one <strong>.
-function inline(spans: readonly Span[], admin: Admin | undefined): Html {
+export function inline(spans: readonly Span[], admin?: Admin): Html {
   return html`${runs(spans, (span) => span.link).map((linked) => {
     const words = runs(linked, (span) => span.bold).map((strong) => {
       const inside = runs(strong, (span) => span.italic).map((em) => {

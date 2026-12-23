@@ -46,6 +46,7 @@ const DOORS = {
     'POST /types/:key/entries/deleted/:id',
     'GET /types/:key/export.csv',
     'GET /pictures/:id',
+    'GET /script/:mark/:file',
   ],
   owner: [
     'GET /new-type',

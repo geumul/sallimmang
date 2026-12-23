@@ -17,6 +17,7 @@ import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import { formattedOf, richToKeep, wordsOfRich } from './rich-text.ts';
+import { BOX_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
@@ -692,6 +693,11 @@ function notice(form: EntryForm): Html | '' {
   return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>${form.moved ?? ''}</div>`;
 }
 
+// Whether an entry form of this type has the box for formatted text on it, and so a script (#209).
+export function hasScript(type: TypeRecord): boolean {
+  return visibleFieldsOf(type).some((field) => field.kind === 'rich_text');
+}
+
 export function entryFormPage(store: Store, form: EntryForm): Html {
   const { type, entry, failure, bringing = false, putting } = form;
   const fields = visibleFieldsOf(type);
@@ -774,7 +780,7 @@ ${
         const box =
           field.kind === 'picture'
             ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
-            : fieldBox(field, i, value, error, at, form.pickers.get(field.key), note);
+            : fieldBox(field, i, value, error, at, form.pickers.get(field.key), note, clashed !== undefined);
         // The mark of what was shown as theirs, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
         // It goes along with every page that hands the form back, a refusal too.
         const theirMark = form.clash?.kept?.get(field.key);
@@ -795,7 +801,8 @@ ${
       : html`<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
           entry && form.earlier ? html` <a href="${savesList(type.key, entry.id)}">Earlier saves</a>` : ''
         }${entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''}</p>`
-}`,
+}${hasScript(type) ? html`
+<script type="module" src="${BOX_SCRIPT}"></script>` : ''}`,
     true,
   );
 }
@@ -827,6 +834,7 @@ function failureBox(store: Store, type: TypeRecord, entry: Entry | undefined, fa
         const picture = pictureIn(failure.current?.data, field.key);
         return picture ? pictureShown(store, picture) : '';
       }
+      if (field.kind === 'rich_text') return formattedIn(field, failure.current?.data ?? {}, true) ?? '';
       const text = textIn(failure.current?.data, field.key);
       return pickers.get(field.key)?.options.find((option) => option.id === text)?.name ?? shownAs(field, text);
     };
@@ -867,8 +875,9 @@ const FORMATS: Record<string, string | undefined> = {
 
 // One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
 // inside its label and carries the attribute, so a screen reader announces it on the box.
+// `compared`: theirs is under it, so a link says where it goes.
 // `note` is a line under the box that says something about it (the other person's change, kept). It's tied to the box.
-function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: string | undefined, picker?: Picker, note?: Html): Html {
+function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: string | undefined, picker?: Picker, note?: Html, compared = false): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const noteId = `${id}-kept`;
@@ -947,12 +956,16 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   }
   // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
   // so one is added after the tag to keep a value that starts with one.
-  const multiline = field.kind === 'long_text' || field.kind === 'rich_text' || /[\r\n]/.test(value);
-  // Formatted text is written with marks, and the box says how, under it, for anyone who can't see the buttons (#208).
-  const marksId = `${id}-marks`;
-  const marks = field.kind === 'rich_text' ? html`<br><span id="${marksId}">${MARKS}</span>` : html``;
+  const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
+  if (field.kind === 'rich_text') {
+    // With marks, and a line that says how they're written. box.ts puts the box with buttons in its place, and that needs a
+    // <div>: there are no blocks in a <p>.
+    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br><textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><span id="${id}-marks">${MARKS}</span>${
+      error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
+    }${noteHtml}</div>`;
+  }
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>${marks}`
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
@@ -976,9 +989,9 @@ function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
 function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: { pick?: 'yours' | 'theirs'; shown: string }, saved: Entry | undefined): Html {
   const id = `field-${i}`;
   const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
-  // Formatted text is theirs as marks here, not formatted as elsewhere: it's set beside a box of marks, what's copied
-  // from it keeps its links and headings, and a link that now goes somewhere else can be seen.
-  const long = typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n'));
+  // Formatted text is sent as marks, like the box above, and box.ts makes both formatted: what's copied from it keeps its links.
+  const rich = field.kind === 'rich_text' && theirs !== 'empty';
+  const long = rich || (typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n')));
   const picture = field.kind === 'picture';
   // Each answer's words sit in one span, so the radio stays beside them (a flex label would split a picture into columns).
   const yours = picture ? 'Yours' : "Yours, what's in the box";
@@ -990,7 +1003,9 @@ function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef
   return html`<fieldset class="picks"><legend>Which ${field.label} should be saved?</legend>
 <input type="hidden" name="t_${field.key}" value="${clashed.shown}">
 ${
-  long
+  rich
+    ? html`<div class="rich compared"><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea></div><p>To keep both, copy what you need into your box above, then pick Yours.</p>`
+    : long
     ? html`<p><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea><br>To keep both, copy what you need into your box above, then pick Yours.</p>`
     : ''
 }
