@@ -289,7 +289,13 @@ export function entryListPage(
     html`<h1>${type.label} entries</h1>
 ${notes.deleted ? status('Deleted.') : ''}
 ${notes.added ? status(`Added ${entries(notes.added)}.`) : ''}
-${notes.already ? status('Those rows were already added. Nothing was added twice.') : ''}
+${
+  notes.already
+    ? status(
+        "Rows from that paste page were added before, so nothing was added now. Look through the entries, and change one here if it needs fixing. To add other rows, choose Paste from a spreadsheet.",
+      )
+    : ''
+}
 <p class="actions"><a href="${list}/new" class="button main">Add an entry</a> ${
       // With no field there is no column a sheet could have.
       visibleFieldsOf(type).length === 0 ? '' : html`<a href="${list}/paste">Paste from a spreadsheet</a> `

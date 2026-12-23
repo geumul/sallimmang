@@ -441,6 +441,11 @@ async function collect(t: TestContext): Promise<string> {
     say('A name in a type with no text field', await paste(cells('Kept in', 'Blue')));
     say('A required cell left empty, and a required name nothing has', await paste('Title\tTester\n\tKim\nSoup\tLee'));
     say('A required name two entries have', await paste('Title\tTester\nSoup\tAna'));
+    // Not a 4xx: the list, with a line at the top.
+    const yes = { id: PASTE_ID, text: 'Title\tTester\nSoup\tKim' };
+    await send('/admin/types/recipe/entries/paste/yes', yes);
+    const again = await send('/admin/types/recipe/entries/paste/yes', yes);
+    say('The button that adds, pressed again', await statusOn(String(again.headers.location)));
     say('Too much text in one paste', await paste('x'.repeat(1_100_000)));
     assert.ok(createType(store, { label: 'Twins', fields: [{ label: 'Note', key: 'a', kind: 'text', required: false }, { label: 'Note', key: 'b', kind: 'text', required: false }] }).ok);
     say('Two fields with one name', await admin('POST', '/admin/types/twins/entries/paste', { form: { id: PASTE_ID, text: 'Note\nhello' } }));

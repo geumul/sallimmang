@@ -53,7 +53,7 @@ import {
 import { createEntry, deleteEntry, updateEntry } from './entries.ts';
 import { entryName, listNames } from './entry-name.ts';
 import type { Html } from './html.ts';
-import { addPaste, cellsOf, readPaste } from './paste.ts';
+import { addPaste, readPaste } from './paste.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { issueToken } from './tokens.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
@@ -469,12 +469,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const sent = pasteSent(request, reply);
     if (!sent) return reply;
     const { type, id, text } = sent;
-    // The same paste page with the same cells is the same paste. Other cells from it, after Back, are another one.
-    const paste = `${id} ${digest(JSON.stringify(cellsOf(text))).toString('hex')}`;
-    const result = addPaste(store, type.key, text, paste);
+    // One paste page adds once, whatever is in the box by then. Back, one cell fixed and Add would otherwise add every
+    // row a second time, and they can only be taken out one by one.
+    const result = addPaste(store, type.key, text, id);
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?added=${result.added}`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
-    // Not an error: what was asked for is there.
+    // Back to the list, not to a refusal: mostly it's the button pressed twice, and what was asked for is there.
     if (result.reason === 'already') return reply.redirect(`/admin/types/${type.key}/entries?already=1`, 303);
     return sendHtml(reply, 422, pastePage(type, id, result.problems));
   });

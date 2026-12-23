@@ -128,19 +128,20 @@ test('the button pressed twice adds once, also from a preview the browser fetche
   assert.equal((await post(`${PASTE}/yes`, first)).statusCode, 303);
   const again = await post(`${PASTE}/yes`, first);
   assert.equal(again.headers.location, '/admin/types/recipe/entries?already=1');
-  assert.match((await get(String(again.headers.location))).body, /Those rows were already added\. Nothing was added twice\./);
+  assert.match((await get(String(again.headers.location))).body, /Rows from that paste page were added before, so nothing was added now\./);
   // Back to the preview sends the paste form again, and the page is made anew.
   const remade = hidden((await post(PASTE, sent)).body);
   assert.equal((await post(`${PASTE}/yes`, remade)).headers.location, '/admin/types/recipe/entries?already=1');
   assert.equal(titles().length, 2);
 });
 
-test('other rows from the same paste page, after Back, are added', async (t) => {
+test('a paste page adds once: a cell fixed after Back does not add the others a second time', async (t) => {
   const { post, titles, open } = await setUp(t);
   const id = await open();
-  assert.equal((await post(`${PASTE}/yes`, { id, text: 'Title\nSoup' })).statusCode, 303);
-  assert.equal((await post(`${PASTE}/yes`, { id, text: 'Title\nBread' })).statusCode, 303);
-  assert.deepEqual(titles().sort(), ['Bread', 'Soup']);
+  assert.equal((await post(`${PASTE}/yes`, { id, text: 'Title\nSoup\nBred' })).headers.location, '/admin/types/recipe/entries?added=2');
+  const again = await post(`${PASTE}/yes`, { id, text: 'Title\nSoup\nBread' });
+  assert.equal(again.headers.location, '/admin/types/recipe/entries?already=1');
+  assert.deepEqual(titles().sort(), ['Bred', 'Soup']);
 });
 
 test('the same rows from a paste page opened anew are asked for again', async (t) => {
