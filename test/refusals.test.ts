@@ -20,6 +20,7 @@ import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
 import { BUSY } from '../src/store-copy.ts';
 import { openStore, type Store } from '../src/store.ts';
+import { addPerson, makeLink } from '../src/people.ts';
 import { issueToken } from '../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 import { FILE_VERSION } from '../src/type-file.ts';
@@ -225,6 +226,26 @@ async function collect(t: TestContext): Promise<string> {
       });
     await guess();
     say('Another try straight after a wrong password', wordsOn((await guess()).body));
+  }
+
+  section('Admin: logging in, once there are people');
+  {
+    const { admin, store } = await world(t);
+    const added = addPerson(store, { name: 'Bo', kind: 'editor' });
+    assert.ok(added.ok);
+    const link = `/admin/link/${makeLink(store, added.person.id, null)}`;
+    const login = (form: Form) => admin('POST', '/admin/login', { signedIn: false, form });
+    say('A name and a password that do not go together', await login({ name: 'Bo', password: 'guess' }));
+    say('No name, and not the server password', await login({ name: '', password: 'guess' }));
+    // As many as may wait, all at once, and one more.
+    const flood = Array.from({ length: 60 }, (_, i) => login({ name: `n${i}`, password: 'guess' }));
+    const busy = (await Promise.all(flood)).filter((words) => words.includes('Too many people'));
+    assert.ok(busy.length > 0);
+    say('More logins at once than can be checked', busy[0]!);
+    const choose = (password: string, same = password) => admin('POST', link, { signedIn: false, form: { password, same } });
+    say('A new password that is too short', await choose('ninechars'));
+    say('The same again is something else', await choose('a long password', 'a long passwrod'));
+    say('A link that was used, replaced, ran out or never was one', await admin('GET', '/admin/link/nothing', { signedIn: false }));
   }
 
   section('Admin: tokens');

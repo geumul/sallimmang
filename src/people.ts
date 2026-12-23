@@ -45,10 +45,14 @@ export function linkFor(store: Store, secret: string): Person | undefined {
 
 export type PasswordSet = { ok: true; person: Person } | { ok: false; reason: 'short' | 'gone' };
 
+export function passwordLength(password: string): number {
+  return [...plainPassword(password)].length;
+}
+
 // 'gone' is a link that was used, replaced, is too old, or never was one.
 export async function setPassword(store: Store, secret: string, password: string): Promise<PasswordSet> {
   if (!linkFor(store, secret)) return { ok: false, reason: 'gone' };
-  if ([...plainPassword(password)].length < PASSWORD_MIN) return { ok: false, reason: 'short' };
+  if (passwordLength(password) < PASSWORD_MIN) return { ok: false, reason: 'short' };
   // Asked again after the hashing: the link may have been used meanwhile.
   const person = store.acceptInvite(hashOf(secret), await hashPassword(password));
   return person ? { ok: true, person } : { ok: false, reason: 'gone' };

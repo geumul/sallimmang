@@ -1,5 +1,6 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { admin } from './admin.ts';
+import { LINK_PATH } from './admin-login.ts';
 import { api } from './api.ts';
 import { pictures } from './pictures.ts';
 import type { CopyNotes } from './copies.ts';
@@ -17,11 +18,13 @@ export type AppOptions = {
 };
 
 export function buildApp(options: AppOptions): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({ logger: options.logger === true && { serializers: { req: loggedRequest } } });
 
   app.get('/health', async () => ({ ok: true }));
   // The address in the log is the one people open first, and there's nothing at it but the way in.
   app.get('/', async (_request, reply) => reply.redirect('/admin', 303));
+  // Fastify's own writes the address into the log, and that can be a link with a typo in front of its secret.
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ message: 'Not found', error: 'Not Found', statusCode: 404 }));
   app.register(api, { prefix: '/api', store: options.store });
   app.register(pictures, { prefix: '/pictures', store: options.store });
   app.register(admin, {
@@ -34,3 +37,21 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   return app;
 }
+
+// What Fastify logs of a request, but without the secret of a link to set a password with: whoever reads the log could use
+// it first. Whatever comes after the path goes. And a link that's slightly off doesn't use it up, so anything as long as a
+// secret goes too, wherever it is in the address.
+function loggedRequest(request: FastifyRequest) {
+  const at = request.url.toLowerCase().indexOf(LINK_PATH);
+  const url = at === -1 ? request.url : `${request.url.slice(0, at + LINK_PATH.length)}[left out]`;
+  return {
+    method: request.method,
+    url: url.replace(LONG, '[left out]'),
+    host: request.host,
+    remoteAddress: request.ip,
+    remotePort: request.socket?.remotePort,
+  };
+}
+
+// A secret is 43 of these. Any of them can be written as a % and two digits.
+const LONG = /(?:[\w-]|%[\da-f]{2}){40,}/gi;

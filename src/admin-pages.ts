@@ -182,9 +182,12 @@ const KIND_NAMES: Record<string, string> = {
   picture: 'Picture',
 };
 
-// `body` can say something about the nightly copies. They're only known when the page is sent, see sendHtml.
+// What a page only knows when it's sent, see sendHtml: the nightly copies, and whose login it is. `who` is a person's name,
+// 'server password', or absent as long as there are no people to tell apart.
+export type Late = { copies: CopyNotes; who?: { person: string } | 'server password' };
+
 export function layout(title: string, body: Html | ((copies: CopyNotes) => Html), signedIn: boolean): Html {
-  const write = (copies: CopyNotes) => html`<!doctype html>
+  const write = ({ copies, who }: Late) => html`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -196,7 +199,7 @@ export function layout(title: string, body: Html | ((copies: CopyNotes) => Html)
 <header>
 <div>
 <p><a href="/admin">sallimmang admin</a></p>
-${signedIn ? nav() : ''}
+${signedIn ? nav(who) : ''}
 </div>
 </header>
 <main>
@@ -206,7 +209,7 @@ ${typeof body === 'function' ? body(copies) : body}
 ${signedIn ? footer(copies) : ''}
 </body>
 </html>`;
-  return new LatePage(write, { on: false });
+  return new LatePage<Late>(write, { copies: { on: false } });
 }
 
 // Only for somebody who's logged in: a stranger doesn't need to know which version this is.
@@ -251,11 +254,12 @@ function dayAndTime(at: Date): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}, ${time}`;
 }
 
-function nav(): Html {
+function nav(who: Late['who']): Html {
   return html`<nav aria-label="Admin">
 <ul role="list">
 <li><a href="/admin">Types</a></li>
 <li><a href="/admin/tokens">Tokens</a></li>
+${who === undefined ? '' : who === 'server password' ? html`<li><span class="hush">Logged in with: </span>Server password</li>` : html`<li><span class="hush">Logged in as </span>${who.person}</li>`}
 <li>
 <form method="post" action="/admin/logout"><button>Log out</button></form>
 </li>
@@ -263,25 +267,12 @@ function nav(): Html {
 </nav>`;
 }
 
-export function loginPage(message?: string): Html {
-  return layout(
-    'Log in',
-    html`<h1>Log in</h1>
-${notice(message === undefined ? undefined : { message }, undefined, [], false)}
-<form method="post" action="/admin/login">
-<p><label for="password">Admin password</label><br><input id="password" name="password" type="password" autocomplete="current-password" required autofocus></p>
-<p><button class="main">Log in</button></p>
-</form>`,
-    false,
-  );
-}
-
 // A type's name opens its entries: that's what most visits are for. Changing the type is the link beside it.
-export function homePage(types: TypeRecord[], loaded = false): Html {
+export function homePage(types: TypeRecord[], notes: { loaded?: boolean; passwordSet?: boolean } = {}): Html {
   return layout(
     'Types',
     html`<h1>Types</h1>
-${loaded ? status('Loaded.') : ''}
+${notes.loaded ? status('Loaded.') : notes.passwordSet ? status('Your password is set.') : ''}
 <p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>
 ${
   types.length === 0

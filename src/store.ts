@@ -998,6 +998,10 @@ export class Store {
     return row && toPerson(row);
   }
 
+  hasPeople(): boolean {
+    return this.#db.prepare('SELECT 1 FROM person LIMIT 1').get() !== undefined;
+  }
+
   listPeople(): Person[] {
     return (this.#db.prepare('SELECT * FROM person ORDER BY folded').all() as PersonRow[]).map(toPerson);
   }

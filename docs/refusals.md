@@ -39,6 +39,34 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Too many wrong passwords. Wait a few seconds and try again.
 
+## Admin: logging in, once there are people
+
+**A name and a password that do not go together**
+
+> That name and password don't go together. Check both.
+
+**No name, and not the server password**
+
+> That isn't the server password. If you have your own, put your name in too.
+
+**More logins at once than can be checked**
+
+> Too many people are logging in right now. Wait a few seconds and try again.
+
+**A new password that is too short**
+
+> That's 9 characters. It needs 12 or more.
+
+**The same again is something else**
+
+> The two don't match. Type both again.
+
+**A link that was used, replaced, ran out or never was one**
+
+> This link doesn't work any more
+>
+> If you've set your password, log in. If not, ask an owner for a new link.
+
 ## Admin: tokens
 
 **No name**
