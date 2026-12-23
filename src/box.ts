@@ -640,7 +640,8 @@ function boxFor(area: HTMLTextAreaElement): void {
   box.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && event.shiftKey && !event.isComposing && document.queryCommandSupported('insertLineBreak')) {
       event.preventDefault();
-      run('insertLineBreak');
+      // A heading is one line, so there it's an Enter.
+      run(at(HEADINGS) ? 'insertParagraph' : 'insertLineBreak');
       return;
     }
     const tool = event.key.toLowerCase() === 'b' ? 'bold' : event.key.toLowerCase() === 'i' ? 'italic' : undefined;
