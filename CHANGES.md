@@ -9,6 +9,7 @@ File layout: 9. It's changed to when the new version first opens your file, with
 open it afterwards.
 
 - Searching a type with a lot of long or formatted text is quicker.
+- A search for `storms` also finds `storm`, `stories` finds `story`, and `story` finds `stories`. English plurals only.
 - Looking an entry up by a field, or listing entries sorted by a number or a date, no longer reads every entry in the type. On 60,000
   articles an article by its web address takes under a millisecond, the front page and a section 5 to 7 ms. The first start
   after the update makes a small table for this, about a second for 60,000 entries.

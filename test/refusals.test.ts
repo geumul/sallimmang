@@ -24,7 +24,7 @@ import { BUSY } from '../src/store-copy.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { addPerson, logIn, makeLink, secretFor, setPassword } from '../src/people.ts';
 import { issueToken } from '../src/tokens.ts';
-import { changeType, createType, type FieldChange } from '../src/types.ts';
+import { changeType, createType, type FieldChange, turnFormatted } from '../src/types.ts';
 import { writeTypeFile, FILE_VERSION } from '../src/type-file.ts';
 
 const file = fileURLToPath(new URL('../docs/refusals.md', import.meta.url));
@@ -398,6 +398,12 @@ async function collect(t: TestContext): Promise<string> {
     say("A type file from a sallimmang where it's formatted text already", loaded.message);
     assert.ok(changeType(store, 'article', { version: 1, label: 'Article', fields: [change[0]!] }).ok);
     say('The field was removed since', await press('body', 2));
+    assert.ok(createType(store, { label: 'Note', fields }).ok);
+    assert.ok(createEntry(store, 'note', { title: 'Soup', body: 'Boil.' }).ok);
+    assert.ok(turnFormatted(store, 'note', 'body', 1).ok);
+    const old = changeType(store, 'note', { version: 2, label: 'Note', fields: change });
+    assert.ok(!old.ok);
+    say('A type file saved before the field was turned into formatted text', old.message);
   }
 
   section("Admin: removing a removed field's values");
@@ -447,6 +453,7 @@ async function collect(t: TestContext): Promise<string> {
     say('A removed choice field whose choice key is not a key, in the file', await load(removedChoiceFile));
 
     say('Publishing in a file that says version 7 (changed by hand)', await load(JSON.stringify({ sallimmang: 7, types: [{ key: 'recipe', label: 'Recipe', publishing: true, fields: [] }] })));
+    say('"No two the same" in a file that says version 7 (changed by hand)', await load(JSON.stringify({ sallimmang: 7, types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'title', label: 'Title', kind: 'text', required: false, unique: true }] }] })));
 
     withRecipe(store);
     addRecipe(store);

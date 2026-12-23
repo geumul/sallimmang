@@ -353,6 +353,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > Open the type as it is now, then decide again there.
 
+**A type file saved before the field was turned into formatted text**
+
+> "Body" is formatted text here and long text in what you're loading, and formatted text isn't turned back. If the file is from before "Body" was turned, save a new one: on the sallimmang it came from, turn "Body" into formatted text if it isn't yet, then save its types to a file again.
+
 ## Admin: removing a removed field's values
 
 **A field that was never removed (only a hand-made request can do this)**
@@ -415,7 +419,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: a misspelled name**
 
-> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, target, choices.
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, target, choices, unique.
 
 **Changed by hand: something missing**
 
@@ -460,6 +464,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **Publishing in a file that says version 7 (changed by hand)**
 
 > Nothing was loaded, because this file can't be read as types. Type "recipe" has publishing on, which a file saved as version 7 can't hold. If you wrote it by hand, change "sallimmang" at the top to 8 and load it again. Otherwise, save the file again from a sallimmang that has publishing.
+
+**"No two the same" in a file that says version 7 (changed by hand)**
+
+> Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is "No two the same", which a file saved as version 7 can't hold. If you wrote it by hand, change "sallimmang" at the top to 8 and load it again. Otherwise, save the file again from a sallimmang that has "No two the same", or turn it off.
 
 **Asks for something the entries here don't meet**
 
