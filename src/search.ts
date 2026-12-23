@@ -78,7 +78,8 @@ export async function searchEntries(
   return { entries: shown.map(({ entry }) => entry), next: last?.seq ?? null };
 }
 
-function readSome(store: Store, typeKey: string, fields: readonly FieldDef[], before: number | undefined): Found[] {
+// The next few, going down from `before`. `fields` are the ones whose text is going to be read. Find uses it too.
+export function readSome(store: Store, typeKey: string, fields: readonly FieldDef[], before: number | undefined): Found[] {
   const some: Found[] = [];
   let size = 0;
   for (const one of store.entriesBySaved(typeKey, before)) {

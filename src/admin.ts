@@ -627,12 +627,28 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return { message: `Not saved: ${count} fixing.`, fields };
   }
 
+  // Files on their way out, and searches and finds still going. A slow line takes a file for minutes, ten searches at once in a
+  // big type take longer than the ten seconds docker gives us. So a stop cuts them off, and the browser says it failed.
+  const underWay = new Set<Readable | ServerResponse>();
+  app.addHook('preClose', async () => {
+    for (const one of underWay) one.destroy();
+  });
+  const cutOffAtStop = (one: Readable | ServerResponse) => {
+    underWay.add(one);
+    one.once('close', () => underWay.delete(one));
+  };
+
   // Every entry form is made here, so each one gets the reference lists as they are now.
   async function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why' | 'shots' | 'finding'>) {
     const newId = form.entry ? undefined : (form.newId ?? randomUUID());
     const sent = reply.request.body === undefined ? undefined : formOf(reply.request);
     const finding = sent && findingIn(sent);
-    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current: form.failure?.current });
+    // A find reads every name. Nothing has been saved when one is on its way, so it can be cut off like a search.
+    if (finding?.words.size) cutOffAtStop(reply.raw);
+    const gone = () => reply.raw.destroyed;
+    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current: form.failure?.current, gone });
+    // Whoever asked has left, or we're stopping.
+    if (!pickers) return reply.hijack();
     const putting = form.putting !== undefined;
     const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     // Only the entry's own page leads to them.
@@ -673,17 +689,6 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     return why;
   }
-
-  // Files on their way out and searches still going. A slow line takes a file for minutes, ten searches at once in a big type
-  // take longer than the ten seconds docker gives us. So a stop cuts them off, and the browser says it failed.
-  const underWay = new Set<Readable | ServerResponse>();
-  app.addHook('preClose', async () => {
-    for (const one of underWay) one.destroy();
-  });
-  const cutOffAtStop = (one: Readable | ServerResponse) => {
-    underWay.add(one);
-    one.once('close', () => underWay.delete(one));
-  };
 
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
