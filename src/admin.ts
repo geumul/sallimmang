@@ -919,7 +919,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const { type, id, text, formatted } = sent;
     if (formatted !== formattedKeys(type)) {
       const read = readPaste(store, type, text);
-      return sendHtml(reply, 422, read.ok ? pastePreviewPage(store, type, id, text, read) : pastePage(type, id, read.problems));
+      if (!read.ok) return sendHtml(reply, 422, pastePage(type, id, read.problems));
+      const before = formatted.split(' ');
+      const turned = read.fields.filter((field) => field.kind === 'rich_text' && !before.includes(field.key)).map((field) => field.label);
+      return sendHtml(reply, 422, pastePreviewPage(store, type, id, text, read, turned));
     }
     // One paste page adds once, whatever is in the box by then. Back, one cell fixed and Add would otherwise add every
     // row a second time, and they can only be taken out one by one.

@@ -720,8 +720,15 @@ ${
 }
 
 // What will be added, before anything is: every value as it will be stored. The text goes back as it was pasted and
-// is read again when it's added.
-export function pastePreviewPage(store: Store, type: TypeRecord, id: string, text: string, read: Extract<Pasted, { ok: true }>): Html {
+// is read again when it's added. `turned` names the fields that became formatted text since these rows were shown.
+export function pastePreviewPage(
+  store: Store,
+  type: TypeRecord,
+  id: string,
+  text: string,
+  read: Extract<Pasted, { ok: true }>,
+  turned: readonly string[] = [],
+): Html {
   const list = `/admin/types/${type.key}/entries`;
   const n = read.rows.length;
   // Pasted rows are published at once, also where a form can save without publishing, so the page says so (#201).
@@ -734,7 +741,11 @@ export function pastePreviewPage(store: Store, type: TypeRecord, id: string, tex
   return layout(
     question,
     html`<h1>${question}</h1>
-${status('Nothing has been added yet.')}
+${status(
+  turned.length === 0
+    ? 'Nothing has been added yet.'
+    : `Nothing has been added yet. ${turned.join(' and ')} ${turned.length === 1 ? 'was' : 'were'} turned into formatted text after you saw these rows, so look at them again.`,
+)}
 ${flattened ? html`<p>Some spreadsheets, LibreOffice for one, copy a cell's lines as one line. Look through the long ones below.</p>` : ''}
 ${without.length === 0 ? '' : html`<p>No column for ${without.map((field) => field.label).join(', ')}, so ${without.length === 1 ? 'it stays' : 'they stay'} empty.</p>`}
 <form method="post" action="${list}/paste/yes">

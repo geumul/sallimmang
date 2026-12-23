@@ -285,6 +285,7 @@ test('pasted rows that were shown before it are shown again, not added as marks'
   const again = await send('POST', add, { id, text, formatted: '' });
   assert.equal(again.status, 422);
   assert.match(again.page, /name="formatted" value="body"/);
+  assert.match(again.page, /Nothing has been added yet\. Body was turned into formatted text after you saw these rows, so look at them again\./);
   assert.equal(store.countEntries('story'), 1);
   assert.equal((await send('POST', add, { id, text, formatted: 'body' })).status, 303);
 });
