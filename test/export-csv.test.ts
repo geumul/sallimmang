@@ -10,6 +10,8 @@ import { addPaste, MAX_ROWS, readPaste } from '../src/paste.ts';
 import { openStore, type Store, type TypeRecord } from '../src/store.ts';
 import { createType, type FieldChange } from '../src/types.ts';
 
+const SITE = 'https://recipes.example.com';
+
 function world(t: TestContext): Store {
   const store = openStore(join(mkdtempSync(join(tmpdir(), 'sallimmang-export-')), 'data.sqlite'));
   t.after(() => void store.close());
@@ -117,7 +119,7 @@ test('the file has the labels on top, names for references, choices as labels, y
   });
   save(store, recipe, { Title: 'Soup', Vegan: false });
 
-  const exported = entriesAsCsv(store, store.getType('recipe')!);
+  const exported = entriesAsCsv(store, store.getType('recipe')!, SITE);
   assert.ok(exported.ok, JSON.stringify(exported));
   assert.ok(exported.text.startsWith('﻿'));
   const rows = fromCsv(exported.text);
@@ -150,7 +152,7 @@ test('what the file holds pastes back, into an empty copy of the type, to the sa
   save(store, recipe, { Title: '01012345678', Method: '3/4 cup', Season: 'Spring' });
   save(store, recipe, { Title: "'90s", Method: '1.50 won', Price: 12 });
 
-  const exported = entriesAsCsv(store, store.getType('recipe')!);
+  const exported = entriesAsCsv(store, store.getType('recipe')!, SITE);
   assert.ok(exported.ok, JSON.stringify(exported));
   const pasted = addPaste(store, copy.key, asCopied(exported.text), '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d');
   assert.deepEqual(pasted, { ok: true, added: 8 });
@@ -202,9 +204,9 @@ test('a reference to a type with no text field is written when no cell holds one
   const tagId = save(store, tag, { Count: 3 });
   const post = type(store, 'Post', [field('Title', 'text', { required: true }), field('Tag', 'reference', { target: 'tag' })]);
   save(store, post, { Title: 'Hello' });
-  assert.ok(entriesAsCsv(store, store.getType('post')!).ok, 'no reference set, so nothing is lost');
+  assert.ok(entriesAsCsv(store, store.getType('post')!, SITE).ok, 'no reference set, so nothing is lost');
   save(store, post, { Title: 'Tagged', Tag: tagId });
-  const refused = entriesAsCsv(store, store.getType('post')!);
+  const refused = entriesAsCsv(store, store.getType('post')!, SITE);
   assert.equal(refused.ok, false);
   assert.match(refused.ok ? '' : refused.problem, /"Tag" points at Tag entries, and Tag has no text field to name them by/);
 });
@@ -215,7 +217,7 @@ test('a reference to an entry with nothing in its text field is refused, since t
   const nameless = save(store, store.getType('person')!, {});
   const recipe = recipeType(store, 'Recipe');
   save(store, recipe, { Title: 'Soup', Cook: nameless });
-  const refused = entriesAsCsv(store, store.getType('recipe')!);
+  const refused = entriesAsCsv(store, store.getType('recipe')!, SITE);
   assert.equal(refused.ok, false);
   assert.match(
     refused.ok ? '' : refused.problem,
@@ -228,7 +230,7 @@ test('a type with more rows than one paste takes exports them all, and one paste
   const store = world(t);
   const list = type(store, 'List', [field('Name', 'text', { required: true })]);
   for (let i = 0; i < MAX_ROWS + 1; i++) save(store, list, { Name: `row ${i}` });
-  const exported = entriesAsCsv(store, store.getType('list')!);
+  const exported = entriesAsCsv(store, store.getType('list')!, SITE);
   assert.ok(exported.ok);
   assert.equal(fromCsv(exported.text).length, MAX_ROWS + 2);
   const read = readPaste(store, store.getType('list')!, asCopied(exported.text));
@@ -259,8 +261,8 @@ async function setUp(t: TestContext) {
   const headers = { host: HOST, origin: `http://${HOST}`, 'content-type': 'application/x-www-form-urlencoded' };
   const login = await app.inject({ method: 'POST', url: '/admin/login', headers, payload: 'password=pw' });
   const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-  const get = (url: string) => app.inject({ method: 'GET', url, headers: { host: HOST, cookie } });
-  return Object.assign(get, { nameless });
+  const get = (url: string, more: Record<string, string> = {}) => app.inject({ method: 'GET', url, headers: { host: HOST, cookie, ...more } });
+  return Object.assign(get, { nameless, store });
 }
 
 test('the list page offers the download, and the download comes with its file name', async (t) => {
@@ -291,4 +293,40 @@ test('a refusal over one entry with no name links to that entry', async (t) => {
   assert.equal(refused.statusCode, 422);
   assert.ok(refused.body.includes(`href="/admin/types/host/entries/${get.nameless}">Open that Host entry<`));
   assert.equal((await get(`/admin/types/host/entries/${get.nameless}`)).statusCode, 200);
+});
+
+test('a picture is written as its whole address, and paste asks for the column to be emptied', (t) => {
+  const store = world(t);
+  const recipe = type(store, 'Recipe', [field('Title'), field('Photo', 'picture')]);
+  const id = store.holdPicture(recipe.key, 'photo', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('soup') });
+  save(store, recipe, { Title: 'Soup', Photo: { id, description: 'a bowl, not in the file' } });
+  save(store, recipe, { Title: 'Toast' });
+
+  const exported = entriesAsCsv(store, store.getType('recipe')!, SITE);
+  assert.ok(exported.ok);
+  const rows = fromCsv(exported.text).sort();
+  assert.deepEqual(rows, [['Soup', `${SITE}/pictures/${id}`], ['Title', 'Photo'], ['Toast', '']]);
+
+  const paste = readPaste(store, store.getType('recipe')!, `Title\tPhoto\nSoup\t${SITE}/pictures/${id}`);
+  assert.ok(!paste.ok && paste.problems.join().includes('Empty the "Photo" column'), JSON.stringify(paste));
+});
+
+// The address is for a person to click, so it's the one their browser has, which a proxy may hide from us.
+test('the download takes its picture addresses from our own page it was asked from, and otherwise from Host', async (t) => {
+  const get = await setUp(t);
+  const dish = type(get.store, 'Dish', [field('Photo', 'picture')]);
+  const id = get.store.holdPicture(dish.key, 'photo', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('soup') });
+  save(get.store, dish, { Photo: { id, description: '' } });
+  const address = async (more: Record<string, string>) => fromCsv((await get('/admin/types/dish/export.csv', more)).body)[1]![0];
+
+  const referer = 'https://recipes.example.com/admin/types/dish/entries';
+  assert.equal(await address({ referer, 'sec-fetch-site': 'same-origin' }), `https://recipes.example.com/pictures/${id}`);
+  // Plain http to another machine sends no Sec-Fetch-Site.
+  assert.equal(await address({ referer }), `https://recipes.example.com/pictures/${id}`);
+  const ours = `http://localhost:3000/pictures/${id}`;
+  assert.equal(await address({}), ours);
+  // Another site's link: a browser sends only where it came from, or says it's elsewhere.
+  assert.equal(await address({ referer: 'https://elsewhere.example/' }), ours);
+  assert.equal(await address({ referer: 'https://elsewhere.example/admin/x', 'sec-fetch-site': 'cross-site' }), ours);
+  assert.equal(await address({ referer: 'nonsense' }), ours);
 });

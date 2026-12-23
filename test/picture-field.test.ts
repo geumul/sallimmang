@@ -348,14 +348,14 @@ test('a script reads a picture, sends it back, rewords it or removes it, and can
   assert.equal(removed.body.data.photo, null);
 });
 
-test('a picture is no name, can be found by its description, and stays out of the CSV', async (t) => {
+test('a picture is no name, can be found by its description, and is an address in the CSV', async (t) => {
   const { added, get, list, press } = await serve(t);
   await added('Turmeric yellow');
   const page = (await get(`${list}?q=turmeric`)).body;
   assert.match(page, /<b>Dal<\/b>/);
   assert.doesNotMatch(page, /&quot;id&quot;|Turmeric yellow<\/p>/);
   const csv = (await get('/admin/types/recipe/export.csv')).body;
-  assert.equal(csv, '﻿Title\r\nDal\r\n');
+  assert.match(csv, /^\uFEFFTitle,Photo\r\nDal,http:\/\/localhost:3000\/pictures\/[\w-]{32}\r\n$/);
   // A sheet with every field, the pictures' column empty.
   const paste = await press(`${list}/paste`, { id: '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d', text: 'Title\tPhoto\nSoup\t' });
   assert.equal(paste.statusCode, 200);

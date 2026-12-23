@@ -1,5 +1,15 @@
 import type { FastifyRequest } from 'fastify';
 
+// This sallimmang's address as the person's browser has it, for what we hand them to use somewhere else (#120). The page
+// their link was on says it, also behind a proxy that puts another Host on what it passes on. Only one of our own pages is
+// believed: another site's link sends no path, unless it goes out of its way to, and then Sec-Fetch-Site gives it away.
+export function ownAddress(request: FastifyRequest): string {
+  const from = URL.parse(request.headers.referer ?? '');
+  const site = request.headers['sec-fetch-site'];
+  if (from?.pathname.startsWith('/admin/') && (site === undefined || site === 'same-origin')) return from.origin;
+  return `${request.protocol}://${request.headers.host}`;
+}
+
 // Sec-Fetch-Site is the browser's own word on where a form came from, and a page can't change it. It's also the only one
 // that holds behind an https proxy: Origin says https and we only see http, and some proxies put another Host on it.
 //

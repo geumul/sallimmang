@@ -71,7 +71,7 @@ import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } f
 import { createEntry, deleteEntry, pictureGone, restoreEntry, updateEntry } from './entries.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
-import { fromThisSite } from './from-this-site.ts';
+import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
 import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
@@ -512,7 +512,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     if (type.fields.every((field) => field.hidden)) return reply.redirect(`/admin/types/${type.key}/entries`, 303);
-    const exported = entriesAsCsv(store, type);
+    const exported = entriesAsCsv(store, type, ownAddress(request));
     if (!exported.ok) return sendHtml(reply, 422, exportRefusedPage(exported.problem, exported.from, exported.target, exported.blank));
     return reply
       .code(200)

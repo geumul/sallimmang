@@ -2,11 +2,16 @@
 // entry. A reference is written as the name of what it points at, the first text field of its type, which is what paste
 // looks for. Nothing here is read back by paste except through the same rules, so the two are kept side by side.
 //
+// A picture is written as its whole address, for a person to click (#120). Paste doesn't take it back, and says to empty
+// the column. The picture itself and the words about it aren't in the file.
+//
 // Text a spreadsheet would change gets one ' in front: a formula, and anything made only of digits and marks that isn't a
 // plain number, since a spreadsheet turns "01012345678" into 1012345678 and "3/4" into a date. Paste takes that one off
 // again. Plain numbers come out as they went in, so they go without.
 
+import { pictureIn } from './admin-picture.ts';
 import { textIn } from './entry-name.ts';
+import { pictureUrl } from './pictures.ts';
 import type { Data, FieldDef, Store, TypeRecord } from './store.ts';
 
 // Kinds whose cells are text, so a quote goes on them and paste takes it off again.
@@ -64,9 +69,9 @@ export type Exported =
 // What a reference's cells say: the name of the entry, by the first text field of the type it points at.
 type Names = { target: TypeRecord; by: FieldDef | undefined; named: Map<string, string> };
 
-export function entriesAsCsv(store: Store, type: TypeRecord): Exported {
-  // Pictures aren't in the file yet (#120, part 3).
-  const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'picture');
+// `site` is this sallimmang's address, see ownAddress.
+export function entriesAsCsv(store: Store, type: TypeRecord, site: string): Exported {
+  const fields = type.fields.filter((field) => !field.hidden);
   const names = new Map<string, Names>();
   for (const field of fields) {
     if (field.kind !== 'reference') continue;
@@ -84,7 +89,7 @@ export function entriesAsCsv(store: Store, type: TypeRecord): Exported {
     lines.push(
       fields
         .map((field) => {
-          const cell = cellOf(field, entry.data, names.get(field.key));
+          const cell = cellOf(field, entry.data, names.get(field.key), site);
           if (typeof cell !== 'string') {
             if (!unnamed.has(field)) unnamed.set(field, cell);
             return '';
@@ -109,13 +114,17 @@ export function entriesAsCsv(store: Store, type: TypeRecord): Exported {
 }
 
 // The cell of one field for one entry, or why a reference can't be named.
-function cellOf(field: FieldDef, data: Data, names: Names | undefined): string | Unnamed {
+function cellOf(field: FieldDef, data: Data, names: Names | undefined, site: string): string | Unnamed {
   const value = Object.hasOwn(data, field.key) ? data[field.key] : null;
   if (value === null || value === undefined) return '';
   switch (field.kind) {
     case 'text':
     case 'long_text':
       return guard(String(value));
+    case 'picture': {
+      const picture = pictureIn(data, field.key);
+      return picture ? `${site}${pictureUrl(picture.id)}` : '';
+    }
     case 'number':
     case 'date':
       return String(value);

@@ -5,6 +5,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { Store } from './store.ts';
 
+// Where one is, under whatever this sallimmang is called.
+export const pictureUrl = (id: string): string => `/pictures/${id}`;
+
 export async function pictures(app: FastifyInstance, { store }: { store: Store }): Promise<void> {
   app.get<{ Params: { id: string } }>('/:id', async (request, reply) => {
     // Kept by a browser, but asked about every time: the entry may be deleted by now, or brought back.

@@ -11,7 +11,7 @@ It adds a table for pictures and changes nothing that's in your file.
 
 - A type can have picture fields. Pick a JPEG, PNG or WebP on an entry: it's made smaller, where it was taken is
   removed, and the original isn't kept. A script reads it as an address under `/pictures/`, which anyone who has it can
-  open. A script can't upload one yet. Pictures can't be pasted, and aren't in the CSV yet.
+  open. A script can't upload one yet. Pictures can't be pasted. The CSV download has each one's address.
 
 - A copy every night: put a folder in `SALLIMMANG_COPY_TO`. It keeps the last seven, and the admin says when the last one was
   made or why it failed. Before a new version changes your file's layout, it puts a copy there first.

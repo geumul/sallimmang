@@ -10,6 +10,7 @@ import { textIn } from './entry-name.ts';
 import { fromThisSite } from './from-this-site.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
+import { pictureUrl } from './pictures.ts';
 import { findToken } from './tokens.ts';
 import { isPicture, type FieldError } from './validate.ts';
 
@@ -319,7 +320,6 @@ function picture(store: Store, id: string, description: string): Record<string, 
   return info ? { url: pictureUrl(id), description, width: info.width, height: info.height } : null;
 }
 
-const pictureUrl = (id: string): string => `/pictures/${id}`;
 
 // What a script sent, with each picture turned back into what's stored. A script can't upload yet, so the only picture
 // it can send is the one the field has: by its address, with any description. Anything else is left as something the
