@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { buildApp } from '../src/app.ts';
 import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
@@ -106,7 +107,20 @@ async function world(t: TestContext) {
     return res.body;
   }
 
-  return { store, admin, api, close, send, statusOn, picture };
+  // The entry form of a type with a picture field, which is sent with its files.
+  async function upload(url: string, values: Form, files: Record<string, Buffer> = {}, signedIn = true): Promise<string> {
+    const body = new FormData();
+    for (const [name, value] of Object.entries(values)) body.append(name, value);
+    for (const [name, bytes] of Object.entries(files)) body.append(name, new File([new Uint8Array(bytes)], 'photo.jpg'));
+    const made = new Response(body);
+    const headers: Form = { host: HOST, origin: `http://${HOST}`, 'content-type': made.headers.get('content-type')! };
+    if (signedIn) headers.cookie = cookie;
+    const res = await app.inject({ method: 'POST', url, headers, payload: Buffer.from(await made.arrayBuffer()) });
+    assert.ok(res.statusCode >= 400, `POST ${url} was not refused: ${res.statusCode}`);
+    return wordsOn(res.body);
+  }
+
+  return { store, admin, api, close, send, statusOn, picture, upload };
 }
 
 // What the page says about the refusal: the paragraphs and field messages of its alert, or of the whole page
@@ -637,6 +651,37 @@ async function collect(t: TestContext): Promise<string> {
     say('Sending a removed field', await api('PATCH', one, { body: { version: 1, data: { minutes: 3 } } }));
     close();
     say('Something broke on the server', await api('GET', '/types'));
+  }
+
+  section('Pictures');
+  {
+    const { admin, api, store, close, upload } = await world(t);
+    say('A required picture', await admin('POST', '/admin/types', { form: { type_label: 'Album', new_label_0: 'Cover', new_kind_0: 'picture', new_required_0: 'on' } }));
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, { label: 'Photo', kind: 'picture', required: false }] }).ok);
+    const add = '/admin/types/recipe/entries';
+    const form = { id: PASTE_ID, f_title: 'Soup', f_photo: '', d_photo: '' };
+    const file = (bytes: Buffer) => upload(add, form, { file_photo: bytes });
+    const heic = Buffer.from(`\0\0\0\x20ftypheic\0\0\0\0mif1heic${'\0'.repeat(40)}`, 'latin1');
+    say('An HEIC picture', await file(heic));
+    say('A file that is not a picture', await file(Buffer.from('not one')));
+    say('A picture over 25 MB', await file(Buffer.alloc(31 * 1024 * 1024)));
+    const huge = await sharp({ create: { width: 16000, height: 12500, channels: 3, background: '#c82828' }, limitInputPixels: false }).png().toBuffer();
+    say('A picture with too many pixels', await file(huge));
+    say('More than 60 MB of pictures in one save', await file(Buffer.alloc(63 * 1024 * 1024)));
+    say('A description and no picture', await upload(add, { ...form, d_photo: 'A bowl' }));
+    say('A held picture that was dropped before the save', await upload(add, { ...form, f_photo: 'gone-by-now' }));
+    say('A form with a picture box sent after being logged out', await upload(add, form, {}, false));
+    const entry = createEntry(store, 'recipe', { title: 'Soup' });
+    assert.ok(entry.ok);
+    const url = `/types/recipe/entries/${entry.entry.id}`;
+    const opened = `${add}/${entry.entry.id}`;
+    say('A script sends a picture of its own', await api('PATCH', url, { body: { version: 1, data: { photo: { url: '/pictures/mine', description: '' } } } }));
+    say('A list filtered by a picture', await api('GET', '/types/recipe/entries?data.photo=Soup'));
+    say('A column of pictures pasted', await admin('POST', `${add}/paste`, { form: { id: PASTE_ID, text: 'Title\tPhoto\nSoup\tsoup.jpg' } }));
+    assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);
+    say('A picture picked for a field that was removed in the meantime', await upload(opened, { version: '1', f_title: 'Soup', f_photo: '', d_photo: '' }, { file_photo: Buffer.from('not one') }));
+    close();
+    say('Something broke on the server, sending a form with a picture box', await upload(add, form));
   }
 
   section('Picture addresses');

@@ -337,6 +337,10 @@ function planFields(
     keysSeen.add(key);
 
     if (!isKind(change.kind)) return refuse(notAKind(label, change.kind), at('kind'));
+    // So there's no type a script can't add to, or one nobody can paste into (#120). It can be allowed later.
+    if (change.kind === 'picture' && change.required) {
+      return refuse(`"${label}" is a picture, and a picture can't be required yet. Untick Required.`, at('required'));
+    }
     if (before !== undefined && change.kind !== before.kind && hasEntries) {
       return refuse(
         `"${before.label}" is a ${kindName(before.kind)} field, and its kind is frozen, because the type already has entries. ` +

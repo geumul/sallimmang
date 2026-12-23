@@ -11,7 +11,7 @@ import { fromThisSite } from './from-this-site.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { findToken } from './tokens.ts';
-import type { FieldError } from './validate.ts';
+import { isPicture, type FieldError } from './validate.ts';
 
 const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 200;
@@ -195,7 +195,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
     const last = page.entries.at(-1);
     return {
-      entries: page.entries.map((entry) => present(type, entry)),
+      entries: page.entries.map((entry) => present(store, type, entry)),
       next: page.next === null || !last ? null : nextOf(page.next, mark, sort && last.data, sort?.key),
     };
   });
@@ -204,15 +204,16 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const type = typeNamed(store, request.params.type);
     const entry = store.getEntry(type.key, request.params.id);
     if (!entry) throw refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
-    return present(type, entry);
+    return present(store, type, entry);
   });
 
   app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {
     const body = bodyOf(request);
-    const result = createEntry(store, request.params.type, dataOf(body, ['data']), undefined, writers.get(request));
+    const sent = fromScript(store, store.getType(request.params.type), dataOf(body, ['data']));
+    const result = createEntry(store, request.params.type, sent, undefined, writers.get(request));
     if (!result.ok) throw refused(result, request.params, 'Not saved');
     reply.code(201);
-    return present(result.type, result.entry);
+    return present(store, result.type, result.entry);
   });
 
   app.patch<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
@@ -225,9 +226,13 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
       );
     }
     const sent = dataOf(body, ['version', 'data']);
-    const result = updateEntry(store, request.params.type, request.params.id, version, sent, writers.get(request));
+    const { type: typeKey, id } = request.params;
+    const result = store.transaction(() => {
+      const read = fromScript(store, store.getType(typeKey), sent, store.getEntry(typeKey, id)?.data);
+      return updateEntry(store, typeKey, id, version, read, writers.get(request));
+    });
     if (!result.ok) throw refused(result, request.params, 'Not saved');
-    return present(result.type, result.entry);
+    return present(store, result.type, result.entry);
   });
 
   app.delete<{ Params: EntryParams }>('/types/:type/entries/:id', { config: { query: ['version'] } }, async (request, reply) => {
@@ -298,11 +303,48 @@ function visibleFields(type: TypeRecord): TypeRecord['fields'] {
 
 // Every visible field, empty ones as null. Hidden ones stay in the file and never leave through here.
 // Named one by one: what goes out here can't be taken back, so a new property of Entry isn't sent until it's added.
-function present(type: TypeRecord, entry: Entry): Entry {
+function present(store: Store, type: TypeRecord, entry: Entry): Entry {
   const data = Object.fromEntries(
-    visibleFields(type).map(({ key }) => [key, Object.hasOwn(entry.data, key) ? entry.data[key] : null]),
+    visibleFields(type).map(({ key, kind }) => {
+      const value = Object.hasOwn(entry.data, key) ? entry.data[key] : null;
+      return [key, kind === 'picture' && isPicture(value) ? picture(store, value.id, value.description) : value];
+    }),
   );
   return { id: entry.id, type: entry.type, version: entry.version, createdAt: entry.createdAt, updatedAt: entry.updatedAt, data };
+}
+
+// A picture as a script reads it (#120). The address is a path: the server can't know what it's called from outside.
+function picture(store: Store, id: string, description: string): Record<string, unknown> | null {
+  const info = store.pictureInfo(id);
+  return info ? { url: pictureUrl(id), description, width: info.width, height: info.height } : null;
+}
+
+const pictureUrl = (id: string): string => `/pictures/${id}`;
+
+// What a script sent, with each picture turned back into what's stored. A script can't upload yet, so the only picture
+// it can send is the one the field has: by its address, with any description. Anything else is left as something the
+// validator refuses, `{ id }` too, or a script could move a picture from one entry to another.
+function fromScript(store: Store, type: TypeRecord | undefined, sent: unknown, stored: Data = {}): unknown {
+  if (!type || typeof sent !== 'object' || sent === null) return sent;
+  const pictures = new Set(type.fields.filter((field) => field.kind === 'picture').map((field) => field.key));
+  return Object.fromEntries(
+    Object.entries(sent).map(([key, value]): [string, unknown] => {
+      if (!pictures.has(key) || value === null || (typeof value === 'string' && value.trim() === '')) return [key, value];
+      const has = Object.hasOwn(stored, key) ? stored[key] : null;
+      return [key, isPicture(has) ? (sameAs(store, has.id, value) ?? false) : false];
+    }),
+  );
+}
+
+// `sent` as the stored picture, if it's the one with this id. A width or height that was changed would be ignored, so
+// it's refused instead.
+function sameAs(store: Store, id: string, sent: unknown): { id: string; description: string } | undefined {
+  if (typeof sent !== 'object' || sent === null) return undefined;
+  const { url, description, width, height, ...more } = sent as Record<string, unknown>;
+  if (url !== pictureUrl(id) || typeof description !== 'string' || Object.keys(more).length > 0) return undefined;
+  const info = store.pictureInfo(id);
+  if ((width !== undefined && width !== info?.width) || (height !== undefined && height !== info?.height)) return undefined;
+  return { id, description };
 }
 
 // A body that isn't an object counts as empty, and is refused for what it lacks.

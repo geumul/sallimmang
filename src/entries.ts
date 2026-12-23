@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { entryName, listNames } from './entry-name.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
-import { validateEntry, type FieldError, type Lookup } from './validate.ts';
+import { isPicture, validateEntry, type FieldError, type Lookup, type Validation } from './validate.ts';
 
 export type Refusal =
   | { ok: false; reason: 'no-type' }
@@ -46,6 +46,26 @@ export function lookupIn(store: Store): Lookup {
   return (type, id) => ({ label: store.getType(type)?.label ?? type, found: store.getEntry(type, id) !== undefined });
 }
 
+// A picture somebody sends has to be one that's kept for this field. A held one is dropped after a day.
+function withPictures(store: Store, type: TypeRecord, checked: Validation): Validation {
+  if (!checked.ok) return checked;
+  const gone = type.fields.flatMap((field): FieldError[] => {
+    if (field.kind !== 'picture' || field.hidden || !Object.hasOwn(checked.data, field.key)) return [];
+    const value = checked.data[field.key];
+    if (!isPicture(value)) return [];
+    const kept = store.pictureInfo(value.id);
+    if (kept && kept.type === type.key && kept.field === field.key) return [];
+    return [{ key: field.key, message: pictureGone(field.label) }];
+  });
+  if (gone.length === 0) return checked;
+  const count = gone.length === 1 ? '1 field needs' : `${gone.length} fields need`;
+  return { ok: false, message: `Not saved: ${count} fixing.`, fields: gone };
+}
+
+export function pictureGone(label: string): string {
+  return `The picture you picked for "${label}" was only held for a day. Pick it again.`;
+}
+
 export type Saved = { ok: true; type: TypeRecord; entry: Entry } | Refusal;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
@@ -54,7 +74,7 @@ export function createEntry(store: Store, typeKey: string, sent: unknown, id?: s
   return store.transaction((): Saved => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
-    const checked = validateEntry(type.fields, sent, {}, lookupIn(store));
+    const checked = withPictures(store, type, validateEntry(type.fields, sent, {}, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const there = id === undefined ? undefined : store.getEntry(typeKey, id);
     // Compared as it would be stored: JSON writes -0 as 0.
@@ -74,7 +94,7 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
     if (!current) return { ok: false, reason: 'no-entry' };
     // Before the validator: what a stale caller sent was written against values that are gone.
     if (current.version !== version) return { ok: false, reason: 'stale', currentVersion: current.version };
-    const checked = validateEntry(type.fields, sent, current.data, lookupIn(store));
+    const checked = withPictures(store, type, validateEntry(type.fields, sent, current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const written = store.updateEntry(typeKey, id, version, checked.data, by);
     if (!written.ok) {
@@ -118,8 +138,12 @@ export function restoreEntry(store: Store, typeKey: string, id: string, version:
     if (deleted.entry.version !== version) return { ok: false, reason: 'stale', currentVersion: deleted.entry.version };
     const lookup = lookupIn(store);
     // It may point at itself, and it isn't there yet.
-    const checked = validateEntry(type.fields, sent, stillThere(store, type, deleted.entry), (target, at) =>
-      target === typeKey && at === id ? { ...lookup(target, at), found: true } : lookup(target, at),
+    const checked = withPictures(
+      store,
+      type,
+      validateEntry(type.fields, sent, stillThere(store, type, deleted.entry), (target, at) =>
+        target === typeKey && at === id ? { ...lookup(target, at), found: true } : lookup(target, at),
+      ),
     );
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const written = store.restoreEntry(typeKey, id, version, checked.data, by);

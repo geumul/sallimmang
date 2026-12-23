@@ -275,11 +275,14 @@ test('pressing Load twice does not say nothing was loaded', async (t) => {
   assert.equal(store.getType('recipe')?.version, 2);
 });
 
-test('only the page for loading types takes an upload', async (t) => {
+// The entry form takes files too, for pictures (pictures.test.ts).
+test('the other pages take no upload', async (t) => {
   const { store, upload } = await box(t);
   make(store, [{ ...title, required: false }]);
-  assert.equal((await upload('/admin/types/recipe/entries', '{}')).statusCode, 415);
-  assert.equal(store.countEntries('recipe'), 0);
+  for (const url of ['/admin/types', '/admin/types/recipe', '/admin/tokens', '/admin/types/recipe/entries/paste']) {
+    assert.equal((await upload(url, '{}')).statusCode, 415, url);
+  }
+  assert.equal(store.getType('recipe')?.version, 1);
 });
 
 test('an upload that is cut off or not an upload at all asks for a file', async (t) => {

@@ -65,7 +65,8 @@ export type Exported =
 type Names = { target: TypeRecord; by: FieldDef | undefined; named: Map<string, string> };
 
 export function entriesAsCsv(store: Store, type: TypeRecord): Exported {
-  const fields = type.fields.filter((field) => !field.hidden);
+  // Pictures aren't in the file yet (#120, part 3).
+  const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'picture');
   const names = new Map<string, Names>();
   for (const field of fields) {
     if (field.kind !== 'reference') continue;

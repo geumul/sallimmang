@@ -118,6 +118,7 @@ button.main, .button.main { background: var(--accent); color: var(--on-accent); 
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 dt { color: var(--muted); }
 dd { margin: 0 0 0.75rem; white-space: pre-wrap; }
+img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
 .quiet { color: var(--muted); }
 .find { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: 1.5rem 0 1rem; }
@@ -178,6 +179,7 @@ const KIND_NAMES: Record<string, string> = {
   date: 'Date',
   choice: 'Choice',
   reference: 'Reference',
+  picture: 'Picture',
 };
 
 // `body` can say something about the nightly copies. They're only known when the page is sent, see sendHtml.
@@ -798,6 +800,33 @@ ${notice({ message: 'This form was sent from another site, so nothing was saved.
   );
 }
 
+// A form with a picture box in it, sent after its session ended. Nothing is read from a stranger, so nothing can be
+// handed back: the typing and the picked file are on the page before.
+export function loggedOutPicturePage(): Html {
+  return layout(
+    'Not saved yet',
+    html`<h1>Not saved yet</h1>
+<div role="alert" tabindex="-1" autofocus>
+<p>You were logged out, so nothing was saved or changed. Don't close this tab: what you typed and picked is on the page before this one.</p>
+<ol>
+<li><a href="/admin/login" target="_blank" rel="noopener">Log in (opens in a new tab)</a>.</li>
+<li>Come back here and press your browser's Back button.</li>
+<li>If you picked a picture, check it's still there. Then save.</li>
+</ol>
+</div>`,
+    false,
+  );
+}
+
+export function picturesTooBigPage(signedIn: boolean): Html {
+  return layout(
+    'Not saved',
+    html`<h1>Not saved</h1>
+${notice({ message: 'What you picked is more than 60 MB, so nothing was saved. Press Back and pick smaller pictures.' })}`,
+    signedIn,
+  );
+}
+
 // A form that was sent after its session ended. What was sent goes back into the page, so logging in in another tab and
 // pressing the button is enough. Only a form from this site gets here, so nobody else can fill this page in.
 export function loggedOutPage(action: string, sent: string): Html {
@@ -823,13 +852,17 @@ function sendAgain(action: string, sent: string): Html {
 }
 
 // Something failed that isn't the person's doing, a full disk for one. `again` is the form they sent, if it was one.
-export function brokenPage(signedIn: boolean, again?: { action: string; sent: string }): Html {
+// `back` is for a form with a picture box, which can't be kept in the page.
+export function brokenPage(signedIn: boolean, again?: { action: string; sent: string }, back = false): Html {
   return layout(
     'Something went wrong',
     html`<h1>Something went wrong</h1>
 <div role="alert" tabindex="-1" autofocus>
 ${
-  again
+  back
+    ? html`<p>Something went wrong on the server, so nothing was saved or changed. Don't close this tab: what you typed and picked is on the page before this one.</p>
+<p>Tell whoever runs sallimmang. Once they've fixed it, press your browser's Back button and save again.</p>`
+    : again
     ? html`<p>Something went wrong on the server, so nothing was saved or changed. What you sent is kept in this page, so don't close it.</p>
 <p>Tell whoever runs sallimmang. Once they've fixed it, press Send again.</p>`
     : html`<p>Something went wrong on the server, so this page can't be shown. Tell whoever runs sallimmang. Once they've fixed it, load this page again.</p>`

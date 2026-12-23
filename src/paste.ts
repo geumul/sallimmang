@@ -114,6 +114,10 @@ function columnsOf(
         `Two fields of "${type.label}" are called ${quote(name)}, so there's no telling which the column is for. ` +
           'Change one of the labels on the type, then paste again.',
       );
+    } else if (field.kind === 'picture') {
+      // An empty one, from a sheet that has every field, is no trouble.
+      if (below.every((row) => same(row[at] ?? '') === '')) continue;
+      problems.push(`Pictures can't be pasted. Empty the ${quote(field.label)} column, paste, then add each picture on its entry.`);
     } else if (columns.some((column) => column.field === field)) {
       problems.push(`Two columns are called ${quote(name)}. Copy only one of them.`);
     } else columns.push({ at, field });

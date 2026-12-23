@@ -460,6 +460,24 @@ export class Store {
     return { mime: row.mime, bytes: Buffer.from(row.bytes) };
   }
 
+  // A picture without its bytes. `entry` is null while it's only held for a form.
+  pictureInfo(id: string): { type: string; field: string; entry: string | null; width: number; height: number } | undefined {
+    const row = this.#db.prepare('SELECT type, field, entry, width, height FROM picture WHERE id = ?').get(id) as
+      | { type: string; field: string; entry: string | null; width: number; height: number }
+      | undefined;
+    return row && { ...row };
+  }
+
+  // For the admin, which sees held, deleted and earlier ones too. Everybody else gets publicPicture.
+  pictureBytes(id: string): { mime: string; bytes: Buffer } | undefined {
+    const row = this.#db.prepare('SELECT mime, bytes FROM picture WHERE id = ?').get(id) as { mime: string; bytes: Uint8Array } | undefined;
+    return row && { mime: row.mime, bytes: Buffer.from(row.bytes) };
+  }
+
+  samePicture(id: string, bytes: Buffer): boolean {
+    return this.#db.prepare('SELECT 1 FROM picture WHERE id = ? AND bytes = ?').get(id, bytes) !== undefined;
+  }
+
   // Types
 
   createType(type: { key: string; label: string; fields: FieldDef[] }): TypeRecord {
@@ -565,6 +583,7 @@ export class Store {
       const version = free && had ? had.version + 1 : 1;
       if (free && had) this.#db.prepare('DELETE FROM past WHERE n = ?').run(had.n);
       const stamp = now();
+      data = this.#ownPictures(record, id, data);
       // A new entry is both the newest saved and the newest created, so one counter value serves both.
       const seq = this.#nextSeq();
       this.#db
@@ -588,6 +607,7 @@ export class Store {
       const row = this.#db.prepare('SELECT * FROM entry WHERE type = ? AND id = ?').get(type, id) as EntryRow | undefined;
       if (!row) return { ok: false, reason: 'not-found' };
       if (row.version !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: row.version };
+      data = this.#ownPictures(this.getType(type)!, id, data);
       // A save that changes nothing keeps nothing: it would push a version that differs out of the newest.
       if (!sameData(row.data, data)) this.#keepSave(row, by);
       this.#db
@@ -648,6 +668,7 @@ export class Store {
       const row = this.#deletedRow(type, id);
       if (!row) return { ok: false, reason: 'not-found' };
       if (row.version !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: row.version };
+      data = this.#ownPictures(this.getType(type)!, id, data);
       this.#db
         .prepare(
           'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made) ' +
@@ -903,6 +924,26 @@ export class Store {
       const target = data[key];
       if (target !== null && target !== undefined) insert.run(id, key, String(target));
     }
+  }
+
+  // One picture belongs to one entry. Saved to a second one, say by Add on a form that was open on a deleted entry,
+  // that one gets a copy of its own. Returns the data to store.
+  #ownPictures(type: TypeRecord, entry: string, data: Data): Data {
+    let own = data;
+    for (const { key, kind } of type.fields) {
+      if (kind !== 'picture' || !Object.hasOwn(data, key)) continue;
+      const value = data[key] as { id: string } | null;
+      if (value === null) continue;
+      const id = randomBytes(24).toString('base64url');
+      const copied = this.#db
+        .prepare(
+          'INSERT INTO picture (id, type, field, mime, width, height, picked, bytes) ' +
+            'SELECT ?, type, field, mime, width, height, ?, bytes FROM picture WHERE id = ? AND entry != ?',
+        )
+        .run(id, now(), value.id, entry);
+      if (copied.changes > 0) own = { ...own, [key]: { ...value, id } };
+    }
+    return own;
   }
 
   // Keeps an entry as it is, just before a save replaces it.

@@ -58,7 +58,7 @@ ${next === null ? '' : html`<p><a href="${list}?before=${next}">Older entries</a
   );
 }
 
-export type DeletedShown = { deleted: Deleted; name: string; contents: readonly [string, string][] };
+export type DeletedShown = { deleted: Deleted; name: string; contents: readonly [string, string | Html][] };
 
 // The page was opened on an earlier delete of this entry: it has been brought back and deleted again since.
 const movedOn = html`<div role="alert" tabindex="-1" autofocus>

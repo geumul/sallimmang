@@ -17,6 +17,7 @@ import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeR
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList } from './admin-saves.ts';
+import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, type Shot } from './admin-picture.ts';
 import type { FieldError } from './validate.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
@@ -64,6 +65,8 @@ export type EntryForm = {
   updated?: boolean;
   // By field key, one for each visible reference field.
   pickers: ReadonlyMap<string, Picker>;
+  // By field key, one for each picture field that has a picture in its box.
+  shots?: ReadonlyMap<string, Shot>;
   // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
   bringing?: boolean;
   // By field key: why what a deleted entry had there can't stay.
@@ -139,19 +142,24 @@ export function visibleFieldsOf(type: TypeRecord): FieldDef[] {
 // What an entry holds, for a person about to delete it: each filled field under its label, then the time its row in
 // the list shows. Two entries can share a name. Reads this entry and what it points at, never the whole type.
 // Removed fields too: their values are still stored (rule 4), and deleting the entry takes them.
-export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label: string, text: string][] {
+export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label: string, text: string | Html][] {
   // Removed ones last, after what the form shows.
   const all = [...visibleFieldsOf(type), ...type.fields.filter((field) => field.hidden)];
-  const fields = all.flatMap((field): [string, string][] => {
-    const text = filledAs(store, field, entry.data);
+  const fields = all.flatMap((field): [string, string | Html][] => {
     const label = field.hidden ? `${field.label} (removed field)` : field.label;
+    if (field.kind === 'picture') {
+      const picture = pictureIn(entry.data, field.key);
+      return picture ? [[label, pictureShown(store, picture)]] : [];
+    }
+    const text = filledAs(store, field, entry.data);
     // An entry's name is cut where it's made.
     return text === undefined ? [] : [[label, field.kind === 'reference' ? text : cut(text.trim(), 80)]];
   });
   return [...fields, ['Saved', personTime(entry.updatedAt)]];
 }
 
-// What a person reads for one filled field: a choice by its label, a reference by name. Nothing for an empty one.
+// What a person reads for one filled field: a choice by its label, a reference by name. Nothing for an empty one. A
+// picture isn't words: see pictureShown.
 export function filledAs(store: Store, field: FieldDef, data: Data): string | undefined {
   const stored = textIn(data, field.key).trim();
   if (stored === '') return undefined;
@@ -173,7 +181,7 @@ const ROW_FIELDS = 3;
 export function rowDetails(store: Store, type: TypeRecord, entries: readonly Entry[]): [label: string, text: string][][] {
   const names = namesOf(store, type, entries, 'every');
   const more = tellingApart(names);
-  const fields = visibleFieldsOf(type).filter((field) => field.kind !== 'long_text');
+  const fields = visibleFieldsOf(type).filter((field) => field.kind !== 'long_text' && field.kind !== 'picture');
   const references = fields.filter((field) => field.kind === 'reference');
   const targets = store.entriesWithIds(entries.flatMap((entry) => references.map((field) => textIn(entry.data, field.key))));
   const called = new Map<string, string>();
@@ -205,9 +213,12 @@ export function rowDetails(store: Store, type: TypeRecord, entries: readonly Ent
 
 // The form as a person opens it: each visible field as it is stored.
 export function valuesOf(type: TypeRecord, entry: Entry): Map<string, string> {
-  return new Map(
-    visibleFieldsOf(type).map((field) => [field.key, textIn(entry.data, field.key)]),
-  );
+  return new Map(visibleFieldsOf(type).map((field) => [field.key, storedText(field, entry.data)]));
+}
+
+// What a box holds for what's stored.
+function storedText(field: FieldDef, data: Data): string {
+  return field.kind === 'picture' ? boxText(storedBox(data, field.key)) : textIn(data, field.key);
 }
 
 export function blankValues(type: TypeRecord): Map<string, string> {
@@ -237,10 +248,11 @@ export function readEntryForm(
       if (shown) values.set(field.key, shown.get(field.key) ?? '');
       continue;
     }
-    const text = sent.get(name) ?? '';
+    const box = field.kind === 'picture' ? sentBox(sent, field.key) : undefined;
+    const text = box ? boxText(box) : (sent.get(name) ?? '');
     values.set(field.key, text);
     if (shown && lineEndings(text) === lineEndings(shown.get(field.key) ?? '')) continue;
-    pairs.push([field.key, valueOf(field.kind, text)]);
+    pairs.push([field.key, box ? boxValue(box) : valueOf(field.kind, text)]);
   }
 
   const lost: Lost[] = [];
@@ -248,6 +260,15 @@ export function readEntryForm(
     if (!name.startsWith('f_')) continue;
     const key = name.slice(2);
     if (visibleFieldsOf(type).some((field) => field.key === key)) continue;
+    const removed = type.fields.find((f) => f.key === key);
+    if (removed?.kind === 'picture') {
+      const box = sentBox(sent, key);
+      const stored = storedBox(entry?.data, key);
+      // Only a description somebody typed here is there to copy.
+      const typed = box.description === stored.description ? '' : box.description;
+      if (boxText(box) !== boxText(stored) || sent.has(`u_${key}`)) lost.push({ label: removed.label, text: typed });
+      continue;
+    }
     const text = lineEndings(raw);
     const stored = lineEndings(textIn(entry?.data, key));
     if (text === stored) continue;
@@ -322,7 +343,7 @@ ${
 }
 <p class="actions"><a href="${list}/new" class="button main">Add an entry</a> ${
       // With no field there is no column a sheet could have.
-      visibleFieldsOf(type).length === 0
+      visibleFieldsOf(type).every((field) => field.kind === 'picture')
         ? ''
         : html`<a href="${list}/paste">Paste from a spreadsheet</a> <a href="/admin/types/${type.key}/export.csv">Download all as CSV</a> `
     }<a href="/admin/types/${type.key}">Change this type</a></p>
@@ -390,7 +411,9 @@ function entries(n: number): string {
 // second row of names would be read as an entry.
 export function pastePage(type: TypeRecord, id: string, problems: readonly string[] = []): Html {
   const list = `/admin/types/${type.key}/entries`;
-  const names = visibleFieldsOf(type).map((field) => (field.required ? `${field.label} (required)` : field.label));
+  const names = visibleFieldsOf(type)
+    .filter((field) => field.kind !== 'picture')
+    .map((field) => (field.required ? `${field.label} (required)` : field.label));
   const refused = problems.length > 0;
   const things = problems.length === 1 ? '1 thing' : `${problems.length} things`;
   return layout(
@@ -457,7 +480,7 @@ export const BACK = {
   cleared: 'Earlier saves deleted.',
 };
 
-export function entryFormPage(form: EntryForm): Html {
+export function entryFormPage(store: Store, form: EntryForm): Html {
   const { type, entry, failure, bringing = false, putting } = form;
   const fields = visibleFieldsOf(type);
   const heading = bringing
@@ -502,13 +525,22 @@ ${form.saved ? status('Saved.') : ''}
 ${form.back ? status(BACK[form.back]) : ''}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
-${refused ? failureBox(type, entry, refused, form.pickers) : ''}
-<form method="post" action="${action}" class="sheet" novalidate>
+${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}
+<form method="post" action="${action}" class="sheet" novalidate${
+    fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
+  }>
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
 ${
   fields.length === 0
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
-    : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), field === landing ? line : undefined, form.pickers.get(field.key)))
+    : fields.map((field, i) => {
+        const value = form.values.get(field.key) ?? '';
+        const error = errorOf.get(field.key);
+        const at = field === landing ? line : undefined;
+        return field.kind === 'picture'
+          ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at)
+          : fieldBox(field, i, value, error, at, form.pickers.get(field.key));
+      })
 }
 <p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : entry ? 'Save entry' : 'Add entry'}</button>${
       // After the main button, so that Enter in a box still saves.
@@ -541,10 +573,14 @@ function updatedLine(gone: string[], tied: boolean): Html {
 }
 
 // The refusal, above the form. Each field message links to its box; a message about no one field is only text.
-function failureBox(type: TypeRecord, entry: Entry | undefined, failure: EntryFailure, pickers: EntryForm['pickers']): Html {
+function failureBox(store: Store, type: TypeRecord, entry: Entry | undefined, failure: EntryFailure, pickers: EntryForm['pickers']): Html {
   const fields = visibleFieldsOf(type);
   if (failure.stale && entry) {
-    const saved = (field: FieldDef): string => {
+    const saved = (field: FieldDef): string | Html => {
+      if (field.kind === 'picture') {
+        const picture = pictureIn(failure.current?.data, field.key);
+        return picture ? pictureShown(store, picture) : '';
+      }
       const text = textIn(failure.current?.data, field.key);
       return pickers.get(field.key)?.options.find((option) => option.id === text)?.name ?? shownAs(field, text);
     };
@@ -566,7 +602,11 @@ ${
       })}</ul>`
 }
 ${(failure.lost ?? []).map(
-  (item) => html`<p><label>What you typed for ${item.label}, which is no longer a field of this type. Copy it if you want to keep it.
+  (item) =>
+    // Nothing to copy: a file was picked for a picture field, with no description.
+    item.text === ''
+      ? ''
+      : html`<p><label>What you typed for ${item.label}, which is no longer a field of this type. Copy it if you want to keep it.
 <textarea readonly rows="4" cols="60">\n${item.text}</textarea></label></p>`,
 )}
 </div>`;
@@ -649,7 +689,7 @@ export function entryDeletePage(
   entry: Entry,
   version: number,
   // What to ask about, or why nothing was deleted.
-  state: { name: string; contents: readonly [string, string][] } | { stale: true } | { pointed: readonly PointingGroup[] },
+  state: { name: string; contents: readonly [string, string | Html][] } | { stale: true } | { pointed: readonly PointingGroup[] },
 ): Html {
   const stale = 'stale' in state;
   const pointed = 'pointed' in state ? state.pointed : undefined;

@@ -91,6 +91,8 @@ function valueOf(field: FieldDef, text: string): Read {
       // An entry that was deleted can't be told from one that never was, so any id will do and may find nothing.
       if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text)) return { ok: true, value: text };
       return { ok: false, message: `${field.label} has to be the id of an entry, as the API gives it, not ${JSON.stringify(text)}.` };
+    case 'picture':
+      return { ok: false, message: `${field.label} is a picture, and entries can't be looked up by that.` };
     case 'long_text':
       // Line breaks are stored as they arrived, so two texts that look the same may not be.
       return { ok: false, message: `${field.label} is long text, and entries can't be looked up by that.` };

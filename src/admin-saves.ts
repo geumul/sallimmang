@@ -17,7 +17,7 @@ export type Saved = { at: string; by: Writer | null };
 export type SaveRow = Saved & { version: number; changes: readonly [string, string][]; more: number };
 
 // A field that differs, both ways, in full.
-export type Change = { label: string; then: string; now: string };
+export type Change = { label: string; then: string | Html; now: string | Html };
 
 function saved({ at, by }: Saved): Html {
   return html`saved <time datetime="${at}">${personTime(at)}</time>, ${by === null ? 'not known who' : who(by)}`;

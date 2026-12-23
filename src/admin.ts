@@ -18,6 +18,8 @@ import {
   loginPage,
   notFoundPage,
   pasteTooBigPage,
+  loggedOutPicturePage,
+  picturesTooBigPage,
   refusedOriginPage,
   tokenDeletePage,
   tokensPage,
@@ -64,8 +66,9 @@ import {
   removeEntryPage,
   type DeletedShown,
 } from './admin-deleted.ts';
+import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
-import { createEntry, deleteEntry, restoreEntry, updateEntry } from './entries.ts';
+import { createEntry, deleteEntry, pictureGone, restoreEntry, updateEntry } from './entries.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite } from './from-this-site.ts';
@@ -97,12 +100,20 @@ const MAX_PASTE_BYTES = 1024 * 1024;
 const MAX_PASTE_FORM_BYTES = 4 * 1024 * 1024;
 const PASTE_ROUTE = { bodyLimit: bodyBytes(MAX_PASTE_FORM_BYTES), config: { formBytes: MAX_PASTE_FORM_BYTES } };
 
+// The routes the entry form is sent to. With a picture field it's sent as multipart, the files in it, and only from
+// somebody logged in: see onRequest. The room on top of the pictures is for the rest of the form.
+const PICTURE_ROUTE = { bodyLimit: PICTURES_MAX_BYTES + MAX_BODY_BYTES, config: { pictures: true } };
+
 // The text of a form as sent. A class of its own, so a JSON or plain text body is never taken for one.
 class FormBody {
   readonly text: string;
+  // By field key: the files of picture boxes, and after preHandler what they were shrunk to.
+  readonly files: ReadonlyMap<string, File>;
+  uploads: ReadonlyMap<string, Upload> = new Map();
 
-  constructor(text: string) {
+  constructor(text: string, files: ReadonlyMap<string, File> = new Map()) {
     this.text = text;
+    this.files = files;
   }
 }
 
@@ -136,9 +147,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     done(null, new FormBody(text));
   });
 
-  // The one form with a file in it. It becomes an ordinary form with the file's text in the box, so everything that
+  // The forms with files in them: the entry form with picture boxes, and the types file. That one becomes an ordinary form with the file's text in the box, so everything that
   // handles forms handles this one, being logged out halfway included.
   app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, async (request: FastifyRequest, body: Buffer) => {
+    if (takesPictures(request)) return pictureForm(request.headers['content-type'] ?? '', body);
     if (pathOf(request) !== LOAD_PATH) throw Object.assign(new Error('Unsupported Media Type'), { statusCode: 415 });
     const text = await fileForm(request.headers['content-type'] ?? '', body);
     if (text.length > MAX_FORM_BYTES) throw Object.assign(new Error('too big'), { statusCode: 413 });
@@ -149,13 +161,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     reply.header('cache-control', 'no-store');
     reply.header(
       'content-security-policy',
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'",
     );
     reply.header('x-content-type-options', 'nosniff');
 
     // A form posted from another site is refused before anything else looks at it.
     if (request.method === 'POST' && !fromThisSite(request)) {
       return sendHtml(reply, 403, refusedOriginPage());
+    }
+    // Megabytes of pictures aren't read from a stranger: answered before the body is.
+    if (request.method === 'POST' && takesPictures(request) && !sessionOf(request)) {
+      const small = Number(request.headers['content-length']) <= MAX_BODY_BYTES;
+      if (isMultipart(request) || !small) return sendHtml(reply, 401, loggedOutPicturePage());
     }
     if (pathOf(request) === LOGIN_PATH || request.method === 'POST') return;
     if (!sessionOf(request)) return reply.redirect(LOGIN_PATH, 303);
@@ -164,8 +181,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // A POST is checked here and not above, because its body has been read by now and can be handed back.
   app.addHook('preHandler', async (request, reply) => {
     const path = pathOf(request);
-    if (path === LOGIN_PATH || sessionOf(request)) return;
+    if (path === LOGIN_PATH || sessionOf(request)) {
+      // Shrunk here, so that nothing in a handler waits between looking something up and saving it.
+      if (request.body instanceof FormBody) request.body.uploads = await shrinkAll(request.body.files);
+      return;
+    }
     if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
+    // Logged out while the form was on its way.
+    if (takesPictures(request) && isMultipart(request)) return sendHtml(reply, 401, loggedOutPicturePage());
     return sendHtml(reply, 401, loggedOutPage(path, textOf(request)));
   });
 
@@ -176,6 +199,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const signedIn = sessionOf(request) !== undefined;
     const status = error.statusCode ?? 500;
     if (status === 413) {
+      // Too big to read at all, or read and found to be. The text of a form that's too long says its own.
+      if (takesPictures(request) && isMultipart(request) && error.code !== 'TEXT_TOO_BIG') {
+        return sendHtml(reply, 413, picturesTooBigPage(signedIn));
+      }
       const pasting = request.routeOptions.url?.includes('/entries/paste') === true;
       return sendHtml(reply, 413, pasting ? pasteTooBigPage(signedIn) : tooBigPage(signedIn));
     }
@@ -183,8 +210,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     request.log.error(error);
     // What was typed is handed back, except a password.
     const path = pathOf(request);
-    const again = request.method === 'POST' && path !== LOGIN_PATH ? { action: path, sent: textOf(request) } : undefined;
-    return sendHtml(reply, 500, brokenPage(signedIn, again));
+    const pictures = request.method === 'POST' && takesPictures(request) && isMultipart(request);
+    const again = request.method === 'POST' && path !== LOGIN_PATH && !pictures ? { action: path, sent: textOf(request) } : undefined;
+    return sendHtml(reply, 500, brokenPage(signedIn, again, pictures));
   });
 
   // Login
@@ -393,8 +421,22 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Entries. Each write goes through entries.ts, the same code the API uses.
 
+  // Holds the files a form came with and puts their ids into what was sent. `current` is what the entry being saved has
+  // now. Has to come before the form is read.
+  function withPictures(request: FastifyRequest, type: TypeRecord, sent: URLSearchParams, current: Data | undefined) {
+    const uploads = request.body instanceof FormBody ? request.body.uploads : new Map<string, Upload>();
+    return takePictures(store, type, sent, uploads, current, pictureGone);
+  }
+
+  // The answer when a picture can't be taken: nothing is saved, and what was typed stays.
+  function pictureFailure(type: TypeRecord, failed: ReadonlyMap<string, string>): EntryFailure {
+    const fields = visibleFieldsOf(type).flatMap(({ key }) => (failed.has(key) ? [{ key, message: failed.get(key)! }] : []));
+    const count = fields.length === 1 ? '1 field needs' : `${fields.length} fields need`;
+    return { message: `Not saved: ${count} fixing.`, fields };
+  }
+
   // Every entry form is made here, so each one gets the reference lists as they are now.
-  function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why'>) {
+  function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why' | 'shots'>) {
     const newId = form.entry ? undefined : (form.newId ?? randomUUID());
     const pickers = pickersOf(store, form.type);
     const putting = form.putting !== undefined;
@@ -402,7 +444,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // Only the entry's own page leads to them.
     const own = form.entry && !form.bringing && !putting;
     const earlier = own ? store.listSaves(form.type.key, form.entry!.id).length > 0 : false;
-    return sendHtml(reply, status, entryFormPage({ ...form, newId, pickers, why, earlier }));
+    const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
+    return sendHtml(reply, status, entryFormPage(store, { ...form, newId, pickers, why, earlier, shots }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
@@ -498,15 +541,17 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  app.post<{ Params: { key: string } }>('/types/:key/entries', async (request, reply) => {
+  app.post<{ Params: { key: string } }>('/types/:key/entries', PICTURE_ROUTE, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const sent = formOf(request);
-    const { values, data, lost } = readEntryForm(type, sent);
     // The form keeps its id however often it comes back.
     const newId = ourId(sent.get('id'));
+    const failed = withPictures(request, type, sent, newId === undefined ? undefined : store.getEntry(type.key, newId)?.data);
+    const { values, data, lost } = readEntryForm(type, sent);
     const form = { type, values, version: 0, newId };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
+    if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
     if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
     const result = createEntry(store, type.key, data, newId, 'admin');
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
@@ -580,7 +625,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
-  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id', async (request, reply) => {
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id', PICTURE_ROUTE, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const sent = formOf(request);
@@ -588,19 +633,25 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const stored = store.getEntry(type.key, request.params.id);
     // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
     if (!stored) {
+      // What's kept of the deleted one has its pictures, and Add makes copies of them.
+      const failed = withPictures(request, type, sent, store.getDeleted(type.key, request.params.id)?.entry.data);
       const { values } = readEntryForm(type, sent);
       const back = store.getDeleted(type.key, request.params.id)
         ? ' To have the old one back instead, open Deleted entries at the end of the list.'
         : '';
       const failure: EntryFailure = {
         message: `This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it's saved as a new entry.${back}`,
-        fields: [],
+        fields: pictureFailure(type, failed).fields,
       };
       return sendForm(reply, 422, { type, values, version: 0, failure });
     }
+    const failed = withPictures(request, type, sent, stored.data);
     const { values, data, lost } = readEntryForm(type, sent, stored);
     if (lost.length > 0) {
       return sendForm(reply, 422, { type, entry: stored, values, version, failure: lostFailure(store, lost) });
+    }
+    if (failed.size > 0) {
+      return sendForm(reply, 422, { type, entry: stored, values, version, failure: pictureFailure(type, failed) });
     }
     // The version stays the one the form was opened at, so saving after this is still refused if someone saved first.
     if (sent.has('lists')) return sendForm(reply, 200, { type, entry: stored, values, version, updated: true });
@@ -676,7 +727,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Bring back. From the entry's own page only the version is sent; if it doesn't fit its type, the answer is the
   // entry form, and that sends its boxes here too.
-  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id', async (request, reply) => {
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id', PICTURE_ROUTE, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const { id } = request.params;
@@ -688,6 +739,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const live = store.getEntry(type.key, id);
       if (!live) return sendHtml(reply, 404, deletedGonePage(type.key));
       // Brought back already: the button pressed twice. Something typed since isn't dropped without a word.
+      withPictures(request, type, sent, live.data);
       const { values, data, lost } = readEntryForm(type, sent, live);
       if (Object.keys(data).length === 0 && lost.length === 0) return reply.redirect(`${there}already`, 303);
       const failure: EntryFailure = { message: '', fields: [], stale: true, current: live };
@@ -696,9 +748,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (deleted.entry.version !== version) {
       return sendHtml(reply, 422, deletedEntryPage(type, deletedShown(type, deleted), true));
     }
+    const failed = withPictures(request, type, sent, deleted.entry.data);
     const { values, data, lost } = readEntryForm(type, sent, deleted.entry);
     const form = { type, entry: deleted.entry, values, version, bringing: true };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost, 'Save and bring back', 'bring back the rest') });
+    if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
     if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
     const result = restoreEntry(store, type.key, id, version, data, 'admin');
     if (result.ok) return reply.redirect(`${there}now`, 303);
@@ -753,6 +807,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // What a person reads for a field that differs, on both sides. Two entries picked by the same name are told apart.
   function changeOf(field: FieldDef, then: Data, now: Data): Change {
+    if (field.kind === 'picture') {
+      const shown = (data: Data) => {
+        const picture = pictureIn(data, field.key);
+        return picture ? pictureShown(store, picture) : '(empty)';
+      };
+      return { label: field.label, then: shown(then), now: shown(now) };
+    }
     const read = (data: Data) => filledAs(store, field, data) ?? '(empty)';
     const change = { label: field.label, then: read(then), now: read(now) };
     if (field.kind !== 'reference' || change.then !== change.now) return change;
@@ -761,6 +822,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (both.length < 2) return change;
     const [first, second] = listNames(store, target, both, 'every');
     return { label: field.label, then: first!, now: second! };
+  }
+
+  // What a row of the list of saves says a differing field held then. A picture isn't words, so it's only said that
+  // there was another.
+  function rowText(field: FieldDef, then: Data, now: Data): string {
+    if (field.kind !== 'picture') return filledAs(store, field, then) ?? '(empty)';
+    const [was, is] = [pictureIn(then, field.key), pictureIn(now, field.key)];
+    if (!was) return '(empty)';
+    if (!is) return 'a picture';
+    return was.id === is.id ? 'another description' : 'another picture';
   }
 
   // The entry and one of its earlier saves, or the answer if either isn't there.
@@ -791,7 +862,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const changed = differing(type, data, entry.data);
       const changes = changed
         .slice(0, 3)
-        .map((field): [string, string] => [field.label, cut(filledAs(store, field, data) ?? '(empty)', 60)]);
+        .map((field): [string, string] => [field.label, cut(rowText(field, data, entry.data), 60)]);
       return { version, at, by, changes, more: changed.length - changes.length };
     });
     const now = { at: entry.updatedAt, by: store.savedBy(type.key, entry.id) };
@@ -811,6 +882,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // version is sent; if that doesn't fit the type, the answer is the entry form, and that sends its boxes here too.
   app.post<{ Params: { key: string; id: string; version: string } }>(
     '/types/:key/entries/:id/saves/:version',
+    PICTURE_ROUTE,
     async (request, reply) => {
       const found = saveAt(request, reply);
       if (!found) return reply;
@@ -820,6 +892,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const back = Object.fromEntries(
         differing(type, save.data, entry.data).map(({ key }) => [key, Object.hasOwn(save.data, key) ? save.data[key] : null]),
       );
+      const failed = withPictures(request, type, sent, save.data);
       // What the form showed is what was there then, so that's what its boxes are read against.
       const { values, data: typed, lost } = readEntryForm(type, sent, { ...entry, data: save.data });
       const data: Data = Object.fromEntries([...Object.entries(back), ...Object.entries(typed)]);
@@ -838,6 +911,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       if (lost.length > 0) {
         return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost, 'Save and put back', 'put back the rest') });
       }
+      if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
       if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
       const result = updateEntry(store, type.key, entry.id, version, data, 'admin');
       if (result.ok) return reply.redirect(done, 303);
@@ -877,6 +951,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     store.removeSaves(type.key, entry.id);
     return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?back=cleared`, 303);
+  });
+
+  // Pictures. Held, deleted and earlier ones too, which the public address doesn't answer for.
+  app.get<{ Params: { id: string } }>('/pictures/:id', async (request, reply) => {
+    const picture = store.pictureBytes(request.params.id);
+    if (!picture) return sendHtml(reply, 404, notFoundPage());
+    return reply.type(picture.mime).send(picture.bytes);
   });
 
   // Tokens
@@ -928,6 +1009,36 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 }
 
 // Requests
+
+function takesPictures(request: FastifyRequest): boolean {
+  return (request.routeOptions.config as { pictures?: boolean } | undefined)?.pictures === true;
+}
+
+function isMultipart(request: FastifyRequest): boolean {
+  return /^multipart\/form-data\b/i.test(request.headers['content-type'] ?? '');
+}
+
+// The entry form with files in it, as the same text an ordinary form is, and the files apart. A file box that nothing
+// was picked in is sent as a file with no name and nothing in it, and is left out.
+async function pictureForm(contentType: string, body: Buffer): Promise<FormBody> {
+  const form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData().catch(() => {
+    throw Object.assign(new Error('not a form'), { statusCode: 400 });
+  });
+  const text = new URLSearchParams();
+  const files = new Map<string, File>();
+  let bytes = 0;
+  for (const [name, value] of form) {
+    if (typeof value === 'string') text.append(name, value);
+    else if (name.startsWith('file_') && (value.name !== '' || value.size > 0)) {
+      files.set(name.slice('file_'.length), value);
+      bytes += value.size;
+    }
+  }
+  if (bytes > PICTURES_MAX_BYTES) throw Object.assign(new Error('too big'), { statusCode: 413 });
+  const sent = text.toString();
+  if (Buffer.byteLength(sent) > MAX_FORM_BYTES) throw Object.assign(new Error('too big'), { statusCode: 413, code: 'TEXT_TOO_BIG' });
+  return new FormBody(sent, files);
+}
 
 function pathOf(request: FastifyRequest): string {
   return request.url.split('?')[0] ?? '';
@@ -1174,10 +1285,12 @@ function lostFailure(store: Store, sent: Lost[], button = 'Save', rest = 'save t
     return type && entry ? { ...item, text: entryName(store, type, entry, 'every') } : item;
   });
   const names = lost.map((item) => `"${item.label}"`).join(', ');
+  // A picked file or an emptied box leaves no text to copy.
+  const why = lost.some((item) => item.text !== '')
+    ? `so there is nowhere to save what you typed for it. Copy that text if you want to keep it, then press ${button} again to ${rest}.`
+    : `so your change to it can't be saved. Press ${button} again to ${rest}.`;
   return {
-    message:
-      `Not saved: ${names} was removed from this type while this form was open, so there is nowhere to save what you typed for it. ` +
-      `Copy that text if you want to keep it, then press ${button} again to ${rest}.`,
+    message: `Not saved: ${names} was removed from this type while this form was open, ${why}`,
     fields: [],
     lost,
   };
