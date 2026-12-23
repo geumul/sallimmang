@@ -199,7 +199,7 @@ CREATE TABLE past (
   gone_by_made TEXT,
   UNIQUE (entry, version)
 );
-CREATE INDEX past_type ON past (type, n);
+CREATE INDEX past_deleted ON past (type, n, gone) WHERE deleted = 1;
 CREATE INDEX past_gone ON past (gone);
 `;
 
@@ -520,8 +520,11 @@ export class Store {
     });
   }
 
+  // By id. The `+` keeps SQLite off the index on type, which would walk every deleted entry of the type to find one.
   #deletedRow(type: string, id: string): PastRow | undefined {
-    return this.#db.prepare(`SELECT * ${DELETED} AND entry = ?`).get(type, cutoff(), id) as PastRow | undefined;
+    return this.#db
+      .prepare('SELECT * FROM past WHERE entry = ? AND deleted = 1 AND +type = ? AND gone >= ?')
+      .get(id, type, cutoff()) as PastRow | undefined;
   }
 
   // What points at an entry, oldest created first: which entry, of which type, through which field. An entry that points
@@ -544,12 +547,17 @@ export class Store {
     return new Map(rows.map((row) => [row.id, toEntry(row)]));
   }
 
-  // The entries with these ids, whatever their types. An id that's no entry's is left out.
+  // The entries with these ids, whatever their types, deleted ones that are still kept too: this is for names, and
+  // deleted entries point at each other. An id that's neither is left out.
   entriesWithIds(ids: readonly string[]): Map<string, Entry> {
     const rows = this.#db
       .prepare('SELECT * FROM entry WHERE id IN (SELECT value FROM json_each(?))')
       .all(JSON.stringify(ids)) as EntryRow[];
-    return new Map(rows.map((row) => [row.id, toEntry(row)]));
+    const deleted = this.#db
+      .prepare('SELECT * FROM past WHERE deleted = 1 AND gone >= ? AND entry IN (SELECT value FROM json_each(?))')
+      .all(cutoff(), JSON.stringify(ids)) as PastRow[];
+    const found = [...rows.map(toEntry), ...deleted.map((row) => toDeleted(row).entry)];
+    return new Map(found.map((entry) => [entry.id, entry]));
   }
 
   // Every entry of a type, oldest created first, one at a time, so a check over a big type does not hold

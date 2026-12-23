@@ -330,7 +330,7 @@ ${
 }
 ${
   total === 0 && !searching
-    ? html`<p>No entries yet.</p>`
+    ? html`<p>${notes.kept ? 'No entries.' : 'No entries yet.'}</p>`
     : html`${searching ? foundLine(list, words, page, first, total) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
 ${
   // An "Older entries" link followed after those entries were deleted.

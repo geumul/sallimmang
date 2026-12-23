@@ -398,3 +398,18 @@ test('twenty to a page, last deleted first', async (t) => {
   assert.doesNotMatch(rest, /Dish 2</);
   assert.doesNotMatch(rest, /Older entries/);
 });
+
+test('after what they pointed at was deleted too, the rows still say which is which', async (t) => {
+  const { store, send, add, del } = await world(t);
+  assert.ok(createType(store, { label: 'Loan', fields: [{ label: 'Borrower', kind: 'reference', required: false, target: 'person' }] }).ok);
+  assert.match((await send('GET', '/admin/types/loan/entries')).page, /<p>No entries yet\.<\/p>/);
+  const fatima = add('person', { name: 'Fatima' });
+  const kim = add('person', { name: 'Kim' });
+  const loans = [add('loan', { borrower: fatima.id }), add('loan', { borrower: kim.id })];
+  for (const entry of [...loans, fatima, kim]) del(entry);
+
+  const list = (await send('GET', '/admin/types/loan/entries/deleted')).page;
+  assert.match(list, /<b>Fatima<\/b>/);
+  assert.match(list, /<b>Kim<\/b>/);
+  assert.doesNotMatch(list, /Untitled entry/);
+});
