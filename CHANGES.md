@@ -23,6 +23,8 @@ File layout: 7.
   runs: an entry is in the file as it was when its turn came.
 - A reference to a type with more than 200 entries has no dropdown any more. You type words from the name and press Find.
   A dropdown of 60,000 made a form of megabytes, and everybody else waited while it was made.
+- Adding an optional field to a big type no longer makes everybody wait, and making a field required or taking a choice
+  off makes them wait a good deal less.
 
 ## 0.3.0
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deleteEntry, restoreEntry } from '../src/entries.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { changeType, createType, keyFromLabel, type FieldChange, type RuleResult } from '../src/types.ts';
 
@@ -268,6 +269,49 @@ test('a removed field can come back as optional even with entries', () => {
   store.createEntry('recipe', { title: 'Dal', steps: 'Boil.' });
   ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, cook] }));
   ok(changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields: [title, steps, cook] }));
+});
+
+test('a new optional field reads no entries, so a big type does not wait for them', (t) => {
+  const store = fresh();
+  makeRecipe(store);
+  store.createEntry('recipe', { title: 'Dal' });
+  t.mock.method(store, 'allEntries', () => assert.fail('it read the entries'));
+  ok(
+    changeType(store, 'recipe', {
+      version: latest(store, 'recipe'),
+      label: 'Recipe',
+      fields: [
+        title,
+        steps,
+        cook,
+        { label: 'Serves', kind: 'number', required: false },
+        { label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Main' }] },
+        { label: 'Goes with', kind: 'reference', target: 'recipe', required: false },
+      ],
+    }),
+  );
+});
+
+// A removed field's value isn't checked by a restore, so it can come back holding a choice that was taken off meanwhile.
+test('a field that comes back is checked against the entries, optional or not', () => {
+  const store = fresh();
+  const course: FieldChange = { from: 'course', label: 'Course', kind: 'choice', required: false };
+  const change = (fields: FieldChange[]) => changeType(store, 'recipe', { version: latest(store, 'recipe'), label: 'Recipe', fields });
+  ok(
+    createType(store, {
+      label: 'Recipe',
+      fields: [{ label: 'Title', kind: 'text', required: true }, { label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Main' }, { label: 'Side' }] }],
+    }),
+  );
+  const entry = store.createEntry('recipe', { title: 'Dal', course: 'side' });
+  assert.ok(deleteEntry(store, 'recipe', entry.id, 1, 'every').ok);
+  ok(change([title, { ...course, choices: [{ from: 'main', label: 'Main' }] }]));
+  ok(change([title]));
+  assert.ok(restoreEntry(store, 'recipe', entry.id, 1, {}).ok);
+
+  const result = refused(change([title, course]));
+  assert.match(result.message, /"Course" can't come back yet: 1 entry holds a value in it that doesn't fit/);
+  assert.deepEqual(result.entries, [entry.id]);
 });
 
 test('a key still used by another field is refused, and so is a key two new fields share', () => {
