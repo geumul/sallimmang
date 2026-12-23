@@ -1,0 +1,178 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isAddress, plainAsRich, readRich, richHtml, tidy, wordsOfRich, writeRich, type Block, type Span } from '../src/rich-text.ts';
+
+function page(source: string): string {
+  const read = readRich(source);
+  assert.ok(read.ok, `${JSON.stringify(source)}: ${JSON.stringify(read)}`);
+  return richHtml(read.blocks).value;
+}
+
+test('each mark comes out as its tag', () => {
+  for (const [source, wanted] of [
+    ['Dal', '<p>Dal</p>'],
+    ['One\nline break\n\nTwo', '<p>One<br>line break</p><p>Two</p>'],
+    ['## Pier\n### Cost\nWords', '<h2>Pier</h2><h3>Cost</h3><p>Words</p>'],
+    ['a **b** *c* d ***e***', '<p>a <strong>b</strong> <em>c</em> d <strong><em>e</em></strong></p>'],
+    ['**a\nb**', '<p><strong>a<br>b</strong></p>'],
+    ['**a***b*', '<p><strong>a</strong><em>b</em></p>'],
+    ['**a *b* c**', '<p><strong>a <em>b</em> c</strong></p>'],
+    ['See [the **new** pier](https://a.example/?a=1&b=2).', '<p>See <a href="https://a.example/?a=1&amp;b=2">the <strong>new</strong> pier</a>.</p>'],
+    ['- a\n- b\n  and more\n\n1. c\n2. d', '<ul><li>a</li><li>b<br>and more</li></ul><ol><li>c</li><li>d</li></ol>'],
+    ['- a\n\n- b', '<ul><li>a</li><li>b</li></ul>'],
+    ['> a\n> b\n>\n> c\n\n> d', '<blockquote><p>a<br>b</p><p>c</p></blockquote><blockquote><p>d</p></blockquote>'],
+    ['', ''],
+  ] as const) assert.equal(page(source), wanted, source);
+});
+
+// Markdown shows the stars in all of these: bold that ends in a bracket or a quote can't have a letter right after it.
+test('bold works in the middle of Korean, and next to any letter', () => {
+  assert.equal(page('**서울(Seoul)**에서'), '<p><strong>서울(Seoul)</strong>에서</p>');
+  assert.equal(page('**"안녕"**이라고 **10%**를'), '<p><strong>&quot;안녕&quot;</strong>이라고 <strong>10%</strong>를</p>');
+  assert.equal(page('**Note:**the'), '<p><strong>Note:</strong>the</p>');
+  assert.equal(page('**[보도자료](https://a.kr)**를'), '<p><a href="https://a.kr"><strong>보도자료</strong></a>를</p>');
+  assert.equal(page('snake_case_name'), '<p>snake_case_name</p>');
+});
+
+test('HTML in the text is words', () => {
+  assert.equal(page('<script>alert(1)</script> & "b"'), '<p>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;b&quot;</p>');
+});
+
+test('what it cannot hold is refused, with the line and what to write instead', () => {
+  for (const [source, line, problem] of [
+    ['ok\n\n5 * 3', 3, 'a * is never closed. A real * is written \\*.'],
+    ['ok\n**a\nb', 2, 'a ** is never closed. A real * is written \\*.'],
+    ['a ****b****', 1, 'there are 4 * in a row, and that says nothing. A real * is written \\*.'],
+    ['* a\n* b', 1, 'a list is written with - and not with *. A real * is written \\*.'],
+    ['a\n| b | c |', 2, "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|."],
+    ['![pier](https://a.example/a.jpg)', 1, "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!."],
+    ['# Big', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
+    ['#hashtag', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
+    ['- a\n  - b', 2, "there's a list inside a list, and lists only go one deep."],
+    ['- a\n  ## b', 2, 'an item of a list holds only words and links, and has at least a word. A real mark at the start gets a \\ in front.'],
+    ['- - a', 1, 'an item of a list holds only words and links, and has at least a word. A real mark at the start gets a \\ in front.'],
+    ['1986. A good year', 1, 'a numbered list counts 1, 2, 3, so this would be 1. A line that only starts with a number is written 1986\\.'],
+    ['> a\n> - b', 2, 'a quote holds only words and links, no headings or lists. A real mark at the start gets a \\ in front.'],
+    ['C:\\temp', 1, "there's a \\ in front of something that needs none. A real \\ is written \\\\."],
+    ['[note]', 1, 'a link is written [words](https://example.com). A real ] is written \\].'],
+    ['a\n[note', 2, 'a [ is never closed. A link is written [words](https://example.com), a real [ is written \\[.'],
+    ['[a [b](https://a.example)', 1, "there's a [ inside the words of a link. A real [ is written \\[."],
+    ['[ ](https://a.example)', 1, 'the link to https://a.example has no words to press.'],
+    [
+      '[a](javascript:alert(1))',
+      1,
+      'a link can\'t go to "javascript:alert(1". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.',
+    ],
+  ] as const) assert.deepEqual(readRich(source), { ok: false, line, problem }, source);
+});
+
+test('a link goes to the web or to a mail address, and nowhere else', () => {
+  for (const good of ['https://a.example', 'http://a.example/b?c=d#e', 'HTTPS://A.EXAMPLE', 'mailto:ana@a.example', 'https://ko.wikipedia.org/wiki/그물', 'https://a.example/%28b%29'])
+    assert.ok(isAddress(good), good);
+  for (const bad of [
+    '', 'a.example', '/a', '//a.example', '#a', 'javascript:alert(1)', 'JaVaScRiPt:a', 'data:text/html,a', 'file:///etc', 'https://', 'https:a', 'mailto:',
+    ' https://a.example', 'https://a.example/a b', 'https://a.example/\n', 'https://a.example/\u0000', 'java\tscript:a', 'https://a.example/\u202E', 'https://a.example/"a', "https://a.example/<a>", 'https://a.example/(a)', 'https:\\\\a.example',
+    'https://a.example:99999', 'https://%',
+  ]) assert.ok(!isAddress(bad), JSON.stringify(bad));
+  assert.throws(() => writeRich([{ kind: 'paragraph', text: [{ text: 'a', link: 'javascript:a' }] }]));
+});
+
+test('words from a plain box come out as they were, marks included', () => {
+  const plain = ['* not a list', '- nor this', '1986. A year', '3. Mai', '# a', '> b', '| c |', '![d](e)', '[note] 5*3*2 **b** C:\\temp \\* snake_case'].join('\n');
+  const stored = plainAsRich(plain);
+  assert.equal(wordsOfRich(stored), plain);
+  assert.equal(page(stored).replaceAll('<br>', '\n'), `<p>${plain.replaceAll('>', '&gt;')}</p>`);
+  // Most text has nothing in it to change.
+  assert.equal(plainAsRich('Boil.\nServe.\n\nEat - it is 5 o\'clock.'), 'Boil.\nServe.\n\nEat - it is 5 o\'clock.');
+});
+
+test('a page cut in pieces is written as somebody would', () => {
+  const link = 'https://a.example';
+  const text: Span[] = [{ text: 'The', bold: true }, { text: ' ' }, { text: 'pier', bold: true }, { text: ' ', link }, { text: 'opens', link }, { text: ' ', link }, { text: 'now\n' }, { text: ' ', italic: true }];
+  assert.equal(writeRich([{ kind: 'paragraph', text }, { kind: 'paragraph', text: [{ text: ' \n' }] }]), '**The pier** [opens](https://a.example) now');
+  const list = (...items: string[]): Block => ({ kind: 'list', numbered: true, items: items.map((item) => [{ text: item }]) });
+  assert.equal(writeRich([list('a', ' '), list('b')]), '1. a\n2. b');
+});
+
+// Anything the box could make, with every letter that could be mistaken for a mark. Seeded, so a failure comes back.
+function maker(seed: number) {
+  const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)]!;
+  const some = <T>(most: number, make: () => T): T[] => Array.from({ length: Math.floor(random() * (most + 1)) }, make);
+  const letters = ['*', '**', '\\', '[', ']', '](', '(', ')', '#', '## ', '>', '- ', '-', '.', '1. ', '12.', '|', '!', '![', ' ', '  ', '\n', '\n\n', '\t', '\r\n', '\r', 'a', 'b', '가', '😀', '<b>', '&', '"', '_', '\u00a0', '\u2028', '\u200b'];
+  const text = () => some(5, () => pick(letters)).join('');
+  const link = () => pick([undefined, undefined, undefined, 'https://a.example', 'https://b.example/*a*[b]_c', 'mailto:ana@a.example']);
+  const span = (): Span => ({ text: text(), bold: random() < 0.3, italic: random() < 0.3, link: link() });
+  const spans = () => some(5, span);
+  const block = (): Block =>
+    pick<() => Block>([
+      () => ({ kind: 'paragraph', text: spans() }),
+      () => ({ kind: 'heading', level: pick([2, 3]), text: spans() }),
+      () => ({ kind: 'list', numbered: random() < 0.5, items: some(3, spans) }),
+      () => ({ kind: 'quote', paragraphs: some(3, spans) }),
+    ])();
+  return { blocks: () => some(4, block), source: () => some(12, () => pick(letters)).join('') };
+}
+
+const wordsIn = (blocks: readonly Block[]): string =>
+  blocks
+    .map((block) => (block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text]).map((spans) => spans.map((span) => span.text).join('')))
+    .map((parts, i) => parts.join(blocks[i]!.kind === 'quote' ? '\n\n' : '\n'))
+    .join('\n\n');
+
+const TAGS = /<\/?(?:p|h2|h3|ul|ol|li|blockquote|strong|em)>|<br>|<a href="(?:https?:\/\/|mailto:)[^"<>]*">|<\/a>/g;
+
+test('whatever the box makes is the same when it is written and read back, and written again', () => {
+  const make = maker(7);
+  for (let i = 0; i < 20_000; i++) {
+    const blocks = make.blocks();
+    const stored = writeRich(blocks);
+    const read = readRich(stored);
+    const said = JSON.stringify({ blocks, stored, read });
+    assert.ok(read.ok, said);
+    assert.deepEqual(read.blocks, tidy(blocks), said);
+    assert.deepEqual(tidy(read.blocks), read.blocks, said);
+    assert.equal(writeRich(read.blocks), stored, said);
+    assert.equal(wordsOfRich(stored), wordsIn(read.blocks), said);
+    assert.doesNotMatch(richHtml(read.blocks).value.replace(TAGS, ''), /[<>"]/, said);
+  }
+});
+
+test('whatever a script sends is refused or read, and what is stored of it reads the same', () => {
+  const make = maker(11);
+  let read = 0;
+  for (let i = 0; i < 50_000; i++) {
+    const source = make.source();
+    const first = readRich(source);
+    if (!first.ok) {
+      assert.ok(first.line >= 1 && first.line <= source.split(/\r\n?|\n/).length, JSON.stringify({ source, first }));
+      continue;
+    }
+    read++;
+    const stored = writeRich(first.blocks);
+    assert.deepEqual(readRich(stored), first, JSON.stringify({ source, stored }));
+  }
+  assert.ok(read > 5000, `${read} were read`);
+});
+
+test('any plain text keeps every word', () => {
+  const make = maker(13);
+  const bare = (text: string) => text.replace(/\r\n?/g, '\n').split('\n').map((line) => line.trim()).join('\n').replace(/\n{2,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+  for (let i = 0; i < 20_000; i++) {
+    const text = make.source();
+    const stored = plainAsRich(text);
+    assert.equal(wordsOfRich(stored), bare(text), JSON.stringify({ text, stored }));
+    assert.equal(plainAsRich(wordsOfRich(stored)), stored);
+    assert.ok(readRich(stored).ok);
+  }
+});
+
+test('a megabyte of marks is read in no time', () => {
+  for (const [part, times] of [['*', 1_000_000], ['[', 1_000_000], ['*a* ', 250_000], ['[a](https://a.example) ', 40_000], ['- a\n', 250_000], ['> a\n', 250_000], ['a\n', 500_000], [' ', 1_000_000], ['1', 1_000_000], ['](', 500_000]] as const) {
+    const start = performance.now();
+    const read = readRich(part.repeat(times));
+    if (read.ok) wordsOfRich(writeRich(read.blocks));
+    plainAsRich(part.repeat(times));
+    assert.ok(performance.now() - start < 5000, `${JSON.stringify(part)}: ${Math.round(performance.now() - start)} ms`);
+  }
+});
