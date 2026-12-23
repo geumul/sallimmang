@@ -73,6 +73,8 @@ export type Left = {
   tokens: readonly Token[];
   // Who's in with a password from a link of theirs, the newest first: they may have opened that link themselves.
   people: readonly Person[];
+  // Let in the same way, without a password by now, and what they made goes on too.
+  gone: readonly Person[];
   // Whoever's looking is one of those, and can't take themselves out.
   you: boolean;
   // There are tokens nobody knows the maker of.
@@ -96,8 +98,6 @@ export type PersonNotes = {
   saved?: boolean;
   // They were taken out just now.
   out?: boolean;
-  // Taken out with them, and they made things too.
-  too?: readonly Person[];
   // Ticked, and still in: their password has come from somebody else's link since.
   still?: readonly Person[];
   message?: string;
@@ -119,7 +119,7 @@ export function personPage(shown: PersonShown, notes: PersonNotes = {}): Html {
     name,
     html`<h1>${name}</h1>
 <p><a href="/admin/people">People</a></p>
-${done(notes)}
+${notes.saved ? done(notes, 'Saved.') : ''}
 ${alert(notes.message, notes.name === undefined)}
 <p>${standing(person, link)}.</p>
 <form method="post" action="${action}">
@@ -152,10 +152,12 @@ ${other === 'editor' && left.tokens.length > 0 ? html`<p>Tokens they made keep w
   );
 }
 
-function done({ saved, too = [], still = [] }: PersonNotes, said = saved ? 'Saved.' : ''): Html | string {
+const madeToo = ({ gone }: Left) => gone.map(({ id, name }) => html`<p>${name} made things too. Check <a href="/admin/people/${id}">${name}'s page</a>.</p>`);
+
+function done({ still = [] }: PersonNotes, said: string, left?: Left): Html | string {
   if (said === '') return '';
   return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>
-${too.map(({ id, name }) => html`<p>${name} made things too. Check <a href="/admin/people/${id}">${name}'s page</a>.</p>`)}
+${left ? madeToo(left) : ''}
 ${still.map(({ id, name }) => html`<p>${name} is still in: since you opened that page, their password came from somebody else's link. If they should be out, do it on <a href="/admin/people/${id}">${name}'s page</a>.</p>`)}</div>`;
 }
 
@@ -163,12 +165,13 @@ ${still.map(({ id, name }) => html`<p>${name} is still in: since you opened that
 function outPage({ person, left, form, seen }: PersonShown, notes: PersonNotes): Html {
   const { id, name } = person;
   const { tokens, people } = left;
+  const said = notes.out ? `${name} is taken out.` : notes.saved ? 'Done.' : '';
   const go = tokens.length === 0 ? 'Take out the ones I ticked' : people.length === 0 ? 'Delete the ones I ticked' : 'Delete and take out what I ticked';
   return layout(
     name,
     html`<h1>${name}</h1>
 <p><a href="/admin/people">People</a></p>
-${done(notes, notes.out ? `${name} is taken out.` : notes.saved ? 'Done.' : '')}
+${done(notes, said, left)}
 ${alert(notes.message, true)}
 <p>${standing(person, undefined)}.</p>
 ${notes.out ? serverPassword(name) : ''}
@@ -181,6 +184,7 @@ ${leftBoxes(name, left)}
 ${tokens.length + people.length === 0 ? '' : html`<p><button>${go}</button></p>`}
 </form>`
 }
+${said === '' ? madeToo(left) : ''}
 ${unknownTokens(left)}
 <h2>Let ${name} back in</h2>
 <p>You get a new link for them, and they choose a new password with it. The old one stays dead.</p>
@@ -206,6 +210,7 @@ ${madeFor.length > 0 ? html`<p>Their unused links stop working: ${madeFor.join('
 <form method="post" action="/admin/people/${id}/out">
 <input type="hidden" name="out" value="yes">
 ${leftBoxes(name, left)}
+${madeToo(left)}
 ${unknownTokens(left)}
 ${serverPassword(name)}
 <p><button>Take out ${name}</button></p>

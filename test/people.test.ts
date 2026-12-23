@@ -85,8 +85,8 @@ test('taken out is out on the next click, with every link they made, and the one
   const bo = await withPassword(store, 'Bo', ana.id);
   const forCleo = makeLink(store, add(store, 'Cleo').id, ana.id)!;
   const hers = makeLink(store, ana.id, null)!;
-  assert.equal(bo.password?.from, ana.id);
-  assert.equal(ana.password?.from, null);
+  assert.equal(bo.from, ana.id);
+  assert.equal(ana.from, null);
 
   store.takeOut(ana.id);
   assert.equal(whoIs(store, session), undefined);
@@ -98,7 +98,7 @@ test('taken out is out on the next click, with every link they made, and the one
   assert.equal(makeLink(store, bo.id, ana.id), undefined);
   // The old password doesn't wait for her to come back.
   assert.equal(store.getPerson(ana.id)?.password, null);
-  assert.equal(store.getPerson(bo.id)?.password?.from, ana.id);
+  assert.equal(store.getPerson(bo.id)?.from, ana.id);
   const since = store.getPerson(ana.id)?.out;
   assert.ok(since);
   store.takeOut(ana.id);
@@ -110,9 +110,31 @@ test("who made the link somebody's password came from stays, whatever they do ab
   const ana = await withPassword(store, 'Ana');
   const bo = await withPassword(store, 'Bo', ana.id);
   assert.ok((await setPassword(store, makeLink(store, bo.id, bo.id)!, 'another long one')).ok);
-  assert.equal(store.getPerson(bo.id)?.password?.from, ana.id);
+  assert.equal(store.getPerson(bo.id)?.from, ana.id);
   assert.ok((await setPassword(store, makeLink(store, bo.id, null)!, GOOD)).ok);
-  assert.equal(store.getPerson(bo.id)?.password?.from, null);
+  assert.equal(store.getPerson(bo.id)?.from, null);
+});
+
+test('no way round it: from anybody Ana let in, a link from somebody they let in does not lose her', async (t) => {
+  const { store } = opened(t);
+  const ana = await withPassword(store, 'Ana');
+  const zed = await withPassword(store, 'Zed', ana.id);
+  const yan = await withPassword(store, 'Yan', zed.id);
+  const xia = await withPassword(store, 'Xia', yan.id);
+  const from = (person: Person) => store.getPerson(person.id)!.from;
+  for (const by of [yan, xia, zed]) {
+    assert.ok((await setPassword(store, makeLink(store, zed.id, by.id)!, GOOD)).ok);
+    assert.equal(from(zed), ana.id, by.name);
+  }
+  // Out and back in changes nothing about that, unless it's somebody else who lets them in.
+  store.takeOut(zed.id);
+  assert.equal(from(zed), ana.id);
+  assert.ok((await setPassword(store, letBackIn(store, zed.id, { kind: 'owner', by: xia.id, secret: 'from xia' })!, GOOD)).ok);
+  assert.equal(from(zed), ana.id);
+  const kim = await withPassword(store, 'Kim');
+  assert.ok((await setPassword(store, makeLink(store, zed.id, kim.id)!, GOOD)).ok);
+  assert.equal(from(zed), kim.id);
+  assert.deepEqual([from(yan), from(xia)], [zed.id, yan.id]);
 });
 
 test('folding a name twice is folding it once, and capitals never matter, for every character there is', () => {

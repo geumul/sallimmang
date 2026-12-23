@@ -1218,14 +1218,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return linkMade(request, reply, added.person, secret);
   });
 
-  type PersonQuery = { saved?: string; out?: string; too?: string; still?: string };
+  type PersonQuery = { saved?: string; out?: string; still?: string };
   app.get<{ Params: { id: string }; Querystring: PersonQuery }>('/people/:id', OWNER, async (request, reply) => {
     const person = personAt(request.params.id);
     if (!person) return sendHtml(reply, 404, notFoundPage());
     const { query } = request;
-    // What happened to the ones who were ticked is looked up: the address only says who.
-    const ticked = (ids: string | undefined) => peopleIn(String(ids ?? '').split(','));
-    const notes = { saved: query.saved === '1', out: query.out === '1', too: ticked(query.too).filter(leftThings), still: ticked(query.still).filter((other) => other.out === null) };
+    // The address only says who. Whether they're in is looked up.
+    const still = peopleIn(String(query.still ?? '').split(',')).filter((other) => other.out === null);
+    const notes = { saved: query.saved === '1', out: query.out === '1', still };
     return sendHtml(reply, 200, personPage(personShown(request, person), notes));
   });
 
@@ -1294,38 +1294,29 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       for (const token of left.tokens) if (tokens.includes(tokenMark(token))) store.deleteToken(token.id);
       for (const other of left.people) if (people.includes(String(other.id))) store.takeOut(other.id);
     });
-    const ticked = peopleIn(people);
-    const ids = (some: Person[]) => some.map((other) => other.id).join(',');
-    const to = new URLSearchParams(out ? { out: '1' } : { saved: '1' });
-    const [too, still] = [ids(ticked.filter(leftThings)), ids(ticked.filter((other) => other.out === null))];
-    if (too) to.set('too', too);
-    if (still) to.set('still', still);
-    return reply.redirect(`/admin/people/${person.id}?${to}`, 303);
+    const still = peopleIn(people).filter((other) => other.out === null);
+    const names = still.length > 0 ? `&still=${still.map((other) => other.id).join(',')}` : '';
+    return reply.redirect(`/admin/people/${person.id}?${out ? 'out' : 'saved'}=1${names}`, 303);
   });
 
   const peopleIn = (ids: string[]): Person[] => ids.flatMap((id) => personAt(id) ?? []);
 
-  function tokensBy(person: Person): Token[] {
-    return store.listTokens().filter(({ by }) => by !== null && typeof by === 'object' && 'person' in by && by.person === person.id);
-  }
-
-  function letInBy(person: Person): Person[] {
-    return store.listPeople().filter((other) => other.password?.from === person.id);
-  }
-
-  // Somebody who's out, and what they made is still there.
-  function leftThings(person: Person): boolean {
-    return person.out !== null && (tokensBy(person).length > 0 || letInBy(person).length > 0);
-  }
-
+  // What somebody made and who they let in, one step down. Somebody they let in who's out may have let in others, or made a
+  // token: that one's named, and their page has the next step.
   function leftBy(request: FastifyRequest, person: Person): Left {
-    const me = byWhom(request);
-    const people = letInBy(person).sort((a, b) => (a.password!.set < b.password!.set ? 1 : -1));
+    const [everybody, all, me] = [store.listPeople(), store.listTokens(), byWhom(request)];
+    const tokensOf = ({ id }: Person) => all.filter(({ by }) => by !== null && typeof by === 'object' && 'person' in by && by.person === id);
+    const letIn = ({ id }: Person) => everybody.filter((other) => other.from === id);
+    const leftThings = (other: Person): boolean => tokensOf(other).length > 0 || letIn(other).some((next) => next.password !== null || leftThings(next));
+    const people = letIn(person)
+      .filter((other) => other.password !== null)
+      .sort((a, b) => (a.password!.set < b.password!.set ? 1 : -1));
     return {
-      tokens: tokensBy(person),
+      tokens: tokensOf(person),
       people: people.filter((other) => other.id !== me),
+      gone: letIn(person).filter((other) => other.password === null && leftThings(other)),
       you: people.some((other) => other.id === me),
-      unknown: store.listTokens().some((token) => token.by === null),
+      unknown: all.some((token) => token.by === null),
     };
   }
 

@@ -75,15 +75,16 @@ export type Writer = 'admin' | { person: number; name: string } | { token: strin
 export type PersonKind = 'owner' | 'editor';
 
 // Somebody with a login of their own (#132). `out` is since when they can't log in any more. `password` is null until
-// they've set one. `from` is who made the link it was set with, null for the server password: somebody taken out may have
-// opened that link themselves.
+// they've set one. `from` is who made the link they last set one with, null for the server password: somebody taken out may
+// have opened that link themselves. It stays when they're out, and it never goes round in a circle, see acceptInvite.
 export type Person = {
   id: number;
   name: string;
   kind: PersonKind;
   made: string;
   out: string | null;
-  password: { set: string; from: number | null } | null;
+  password: { set: string } | null;
+  from: number | null;
 };
 
 // A link that still works, for whom and by whom, null for the server password.
@@ -386,7 +387,8 @@ function toPerson(row: PersonRow): Person {
     kind: row.kind === 'owner' ? 'owner' : 'editor',
     made: row.made,
     out: row.out,
-    password: row.password === null ? null : { set: row.password_set!, from: row.password_from },
+    password: row.password === null ? null : { set: row.password_set! },
+    from: row.password_from,
   };
 }
 
@@ -1056,7 +1058,7 @@ export class Store {
   takeOut(id: number): void {
     this.transaction(() => {
       this.#db
-        .prepare('UPDATE person SET out = ?, password = NULL, password_set = NULL, password_from = NULL WHERE id = ? AND out IS NULL')
+        .prepare('UPDATE person SET out = ?, password = NULL, password_set = NULL WHERE id = ? AND out IS NULL')
         .run(now(), id);
       this.#db.prepare('DELETE FROM invite WHERE person = ? OR made_by = ?').run(id, id);
       this.#db.prepare('DELETE FROM session WHERE person = ?').run(id);
@@ -1096,19 +1098,24 @@ export class Store {
     return row && toPerson(row);
   }
 
-  // Uses a link up. The password there was and the logins made with it end here. A link they made for themselves says
-  // nothing about who may have opened it, so whoever made the one before stays: or Ana, who set Bo's password, would get
-  // rid of that by making Bo a new link as Bo.
+  // Uses a link up. The password there was and the logins made with it end here. A link from somebody they let in, or from
+  // themselves, says nothing about who may have opened it, so whoever made the one before stays: or Ana, who set Bo's
+  // password, would get rid of that by making Bo a new link as Bo, or as somebody Bo let in. So from anybody who's in,
+  // it's one way up to the server password, and whoever Ana let in is found from Ana.
   acceptInvite(hash: string, password: string): Person | undefined {
     return this.transaction(() => {
       const person = this.invited(hash);
       if (!person) return undefined;
-      this.#db
+      const { by } = this.#db.prepare('SELECT made_by AS by FROM invite WHERE hash = ?').get(hash) as { by: number | null };
+      const circle = this.#db
         .prepare(
-          'UPDATE person SET password = ?, password_set = ?, password_from = ' +
-            '(SELECT CASE WHEN made_by IS person THEN password_from ELSE made_by END FROM invite WHERE hash = ?) WHERE id = ?',
+          'WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT password_from FROM person JOIN up ON person.id = up.id) ' +
+            'SELECT 1 FROM up WHERE id = ?',
         )
-        .run(password, now(), hash, person.id);
+        .get(by, person.id);
+      this.#db
+        .prepare('UPDATE person SET password = ?, password_set = ?, password_from = ? WHERE id = ?')
+        .run(password, now(), circle ? person.from : by, person.id);
       this.#db.prepare('DELETE FROM invite WHERE hash = ?').run(hash);
       this.#db.prepare('DELETE FROM session WHERE person = ?').run(person.id);
       return this.getPerson(person.id);

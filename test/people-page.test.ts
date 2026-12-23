@@ -327,7 +327,8 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   assert.equal(none.status, 422);
   assert.match(says(none.html), /Nothing was ticked, so nothing was changed\. Tick what should go, then press the button again\./);
   const rest = await server.post(`${at}/out`, { token: mark(script), person: String(cleo.id) });
-  assert.match(says((await server.get(rest.to)).html), /Done\. Owner\. Taken out \d+ \w+\. Let Ana back in/);
+  assert.match(says((await server.get(rest.to)).html), /Done\. Bo made things too\. Check Bo's page\. Owner\. Taken out \d+ \w+\. Let Ana back in/);
+  assert.match(says((await server.get(at)).html), /Taken out \d+ \w+\. Bo made things too\. Check Bo's page\. Let Ana back in/);
   assert.equal((await cleo.get('/admin')).status, 303);
   assert.equal((await dee.get('/admin')).status, 200);
   assert.match(says((await server.get(`/admin/people/${bo.id}`)).html), /What Bo left .*Take out Dee too, [^.]* Take out the ones I ticked/);
@@ -353,7 +354,27 @@ test('only what somebody made can go with them, and never a token that got the n
   assert.equal(store.getPerson(bo.id)!.out, null);
   assert.match(says((await server.get(late.to)).html), /Done\. Bo is still in: since you opened that page, their password came from somebody else's link\. If they should be out, do it on Bo's page\./);
   // The address says who, and what's said is looked up.
-  assert.doesNotMatch(says((await server.get(`/admin/people/${ana.id}?out=1&too=${cleo.id},x,99&still=${ana.id}`)).html), /made things|still in/);
+  assert.doesNotMatch(says((await server.get(`/admin/people/${ana.id}?out=1&still=${ana.id},x,99`)).html), /made things|still in/);
+});
+
+test('somebody let in by somebody let in, and the one between them taken out: still found from the first', async (t) => {
+  const { store, person, server } = await setUp(t);
+  const ana = await person('Ana', 'owner');
+  const zed = await person('Zed', 'owner', ana.id);
+  const yan = await person('Yan', 'owner', zed.id);
+  const xia = await person('Xia', 'owner', yan.id);
+  // All of it Ana, before anybody looks.
+  await xia.post(`/admin/people/${zed.id}/out`, { out: 'yes' });
+  await xia.post(`/admin/people/${yan.id}/out`, { out: 'yes' });
+  const at = `/admin/people/${ana.id}`;
+  assert.match(says((await server.get(`${at}/out`)).html), /they saved\. Zed made things too\. Check Zed's page\./);
+  await server.post(`${at}/out`, { out: 'yes' });
+  assert.match(says((await server.get(`/admin/people/${zed.id}`)).html), /Yan made things too\. Check Yan's page\./);
+  assert.match(says((await server.get(`/admin/people/${yan.id}`)).html), /Take out Xia too/);
+  await server.post(`/admin/people/${yan.id}/out`, { person: String(xia.id) });
+  assert.equal((await xia.get('/admin')).status, 303);
+  for (const { id } of [ana, zed, yan]) assert.doesNotMatch((await server.get(`/admin/people/${id}`)).html, /made things too/);
+  assert.equal(store.listPeople().every((one) => one.out !== null), true);
 });
 
 test('nobody takes themselves out, and somebody let in by who they take out hears it', async (t) => {
