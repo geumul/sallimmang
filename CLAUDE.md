@@ -75,7 +75,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 - `CHANGES.md` is for whoever runs it, not for us. A change they'd notice adds a line under `## Not released yet`, in the
   same pull request. Its `File layout:` line is the schema; a new schema says there what happens to their file.
 - To release: put the number in `package.json` and over that section, run `node test/fixtures/make-release.ts`, merge, tag
-  that commit `v<number>`, and make the GitHub release from the tag.
+  that commit `v<number>`, and make the GitHub release from the tag. The README downloads `sallimmang.tar.gz` from the
+  latest one, so attach it: `git archive --prefix=sallimmang/ -o sallimmang.tar.gz v<number>`.
 - `test/release.test.ts` opens the file of every release there's been, and asks its API what it was asked then. The files
   in `test/fixtures` are never made again.
 

@@ -14,10 +14,23 @@ From nothing to your own recipe in your own script.
 Windows, PowerShell), type `node --version` and press Enter. If the number is below 24, or you're told there's
 no such command, install it from [nodejs.org](https://nodejs.org), then open a new terminal.
 
-**2. Get sallimmang.**
+**2. Get sallimmang.** Type these one by one. It lands in a new folder called `sallimmang`, inside the one your terminal
+is in.
+
+Mac and Linux:
 
 ```
-git clone https://github.com/geumul/sallimmang.git
+curl -LO https://github.com/geumul/sallimmang/releases/latest/download/sallimmang.tar.gz
+tar -xf sallimmang.tar.gz
+cd sallimmang
+npm install
+```
+
+Windows, in PowerShell:
+
+```
+curl.exe -LO https://github.com/geumul/sallimmang/releases/latest/download/sallimmang.tar.gz
+tar -xf sallimmang.tar.gz
 cd sallimmang
 npm install
 ```
@@ -259,9 +272,15 @@ from a type stays until you choose **Remove its values** on that type's page.
 After any of these, give them what `npm run copy` makes and not `sallimmang.sqlite` itself: a little of what you deleted can stay
 behind in there, and the copy leaves it out.
 
-**Before you update sallimmang,** stop it and copy the file. A newer version may change how the file is laid out when it
-first starts, and after that the older one won't open it. [CHANGES.md](CHANGES.md) says when that
-happens, and what else is different. The number of yours is at the bottom of every admin page, and the first line it prints.
+**To update sallimmang:**
+
+1. Read [CHANGES.md](CHANGES.md): what's different, and if your file gets a new layout. The number of yours is at the
+   bottom of every admin page, and the first line it prints.
+2. Stop it and copy the file. Once a newer version has changed the layout, an older one won't open it, so that copy is
+   your way back.
+3. Go to the folder that has the `sallimmang` folder in it (`cd ..` if you're inside) and do step 2 of the quickstart
+   again. It writes over the program and leaves your `sallimmang.sqlite` alone.
+4. Start it like you always do.
 
 To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
 left next to a copy scrambles it, and nothing warns you.
