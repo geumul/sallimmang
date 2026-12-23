@@ -881,7 +881,7 @@ export class Store {
   }
 
   // Entries of a type one at a time, oldest created first, each with the number to go on from (`after`), so a reader can
-  // stop, let others at the file, and carry on. Nothing may write while it runs.
+  // stop, let others at the file, and carry on with a new one. Nothing may write between two entries of the same one.
   *entriesByCreated(type: string, after = 0): Generator<{ entry: Entry; seq: number }> {
     const rows = this.#db
       .prepare('SELECT * FROM entry WHERE type = ? AND created_seq > ? ORDER BY created_seq')
