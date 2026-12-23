@@ -137,7 +137,24 @@ GET /api/types/event/entries?data.day.from=2026-12-22&sort=data.day&limit=5
 For the next page, send the same address again with the cursor. Don't sort when you want every entry there is: one whose day
 changes while you're paging can move past you.
 
-A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
+A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`. The two kinds of 409 have an `error.code` as
+well, because a script should do different things about them:
+
+- `stale`: somebody saved in between. Read the entry again.
+- `pointed_at`: something points at the entry you're deleting. Trying again won't help until that's changed.
+
+Anything after the `?` that a request doesn't take is refused, so a `?dry_run=true` can't save for real by being ignored.
+
+**What won't change.** We only add to the API. There's no `/v2` coming: a path, a name or what a request does isn't
+renamed, taken away or given another meaning.
+
+- **Expect more than you see today:** new properties, new kinds of field, new choices, new codes. Have your script skip
+  what it doesn't know.
+- **The words of a refusal do change.** They're for a person to read. In a script, go by the status and `error.code`.
+- **`next` is for the pages you're reading now.** Don't keep it for another day.
+- **We may close a hole.** If something we accept turns out to be unsafe, we'll start refusing it.
+- **This is our side only.** Your types are yours: remove a field in the admin, or tick Required, and a script can break
+  that same minute.
 
 **From a web page.** A page on any site can read the API with `fetch`, the same way as in step 7, with a **read** token.
 

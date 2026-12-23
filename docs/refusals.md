@@ -785,6 +785,22 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > There is no "?page=". A list takes ?limit=, ?cursor=, ?sort= and a field after "data.", like ?data.title=Soup.
 
+**A parameter where none is taken**
+
+> There is no "?fields=" here. Take it out of the address.
+
+**A parameter on a new entry**
+
+> Not saved: there is no "?dry\_run=" here. Take it out of the address.
+
+**A parameter on a change**
+
+> Not saved: there is no "?dry\_run=" here. Take it out of the address.
+
+**A parameter on a delete**
+
+> Not deleted: there is no "?force=" here. Delete takes ?version= and nothing else.
+
 **A limit out of range**
 
 > ?limit= has to be a whole number from 1 to 200.

@@ -233,6 +233,7 @@ test('409: a stale version changes nothing, and says which version it is at', as
   assert.equal(stale.status, 409);
   assert.deepEqual(stale.body, {
     error: {
+      code: 'stale',
       message:
         'Not saved: this entry changed since you read it, and is at version 2 now. Read it again, then send that version.',
       fields: [],
@@ -363,4 +364,92 @@ test('a body over 1 MB is refused in the same shape', async (t) => {
 test('/health still answers without a token', async (t) => {
   const { call } = await serve(t);
   assert.equal((await call('GET', '/health', { token: null })).status, 200);
+});
+
+test('a name after the "?" that a route does not take is refused, and nothing is done', async (t) => {
+  const { call, add, read, store } = await serve(t);
+  const { id } = await add('Dal');
+  const one = `${ENTRIES}/${id}`;
+  const change = { version: 1, data: { minutes: 5 } };
+  const cases: [string, string, unknown, string][] = [
+    ['GET', '/api/types?_=1', undefined, 'There is no "?_=" here. Take it out of the address.'],
+    ['GET', `${one}?fields=name`, undefined, 'There is no "?fields=" here. Take it out of the address.'],
+    ['POST', `${ENTRIES}?dry_run=true`, { data: { name: 'Soup' } }, 'Not saved: there is no "?dry_run=" here. Take it out of the address.'],
+    ['PATCH', `${one}?dry_run=true`, change, 'Not saved: there is no "?dry_run=" here. Take it out of the address.'],
+    ['DELETE', `${one}?version=1&dry_run=true`, undefined, 'Not deleted: there is no "?dry_run=" here. Delete takes ?version= and nothing else.'],
+  ];
+  for (const [method, path, body, message] of cases) {
+    const res = await call(method, path, { body });
+    assert.equal(res.status, 400, `${method} ${path}`);
+    assert.deepEqual(res.body, { error: { message, fields: [] } });
+  }
+  assert.equal((await call('HEAD', `${one}?x=1`)).status, 400);
+  // Nothing was added, changed or deleted.
+  const { entries } = store.listEntries('recipe', { order: 'created', limit: 10 });
+  assert.deepEqual(entries.map((entry) => [entry.id, entry.version]), [[id, 1]]);
+
+  // Who is asking comes first, and an address with nothing at it says that.
+  assert.equal((await call('GET', '/api/types?_=1', { token: null })).status, 401);
+  assert.equal((await call('POST', `${ENTRIES}?dry_run=true`, { token: read.secret, body: { data: {} } })).status, 403);
+  assert.equal((await call('GET', '/api/nothing?x=1')).status, 404);
+  // A bare "?" names nothing.
+  assert.equal((await call('GET', `${one}?`)).status, 200);
+});
+
+test('the two 409s have a code each, and no other refusal has one', async (t) => {
+  const { call, add, store } = await serve(t);
+  store.createType({
+    key: 'menu',
+    label: 'Menu',
+    fields: [{ key: 'main', label: 'Main', kind: 'reference', required: false, hidden: false, target: 'recipe' }],
+  });
+  const { id } = await add('Dal');
+  const one = `${ENTRIES}/${id}`;
+  assert.equal((await call('POST', '/api/types/menu/entries', { body: { data: { main: id } } })).status, 201);
+
+  for (const [method, path, body, code] of [
+    ['PATCH', one, { version: 9, data: {} }, 'stale'],
+    ['DELETE', `${one}?version=9`, undefined, 'stale'],
+    ['DELETE', `${one}?version=1`, undefined, 'pointed_at'],
+  ] as const) {
+    const res = await call(method, path, { body });
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error.code, code, `${method} ${path}`);
+    assert.deepEqual(Object.keys(res.body.error), ['code', 'message', 'fields']);
+  }
+
+  const missing = await call('GET', `${ENTRIES}/nope`);
+  assert.deepEqual(Object.keys(missing.body.error), ['message', 'fields']);
+});
+
+test('an entry is sent as six names, whatever else the store knows about it', async (t) => {
+  const { call, store } = await serve(t);
+  const createEntry = store.createEntry.bind(store);
+  const updateEntry = store.updateEntry.bind(store);
+  const getEntry = store.getEntry.bind(store);
+  const listEntries = store.listEntries.bind(store);
+  // As if Entry had grown a seventh.
+  const more = <T extends object>(entry: T): T => ({ ...entry, secret: 'no' });
+  store.createEntry = (...args) => more(createEntry(...args));
+  store.updateEntry = (...args) => {
+    const written = updateEntry(...args);
+    return written.ok ? { ...written, entry: more(written.entry) } : written;
+  };
+  store.getEntry = (...args) => {
+    const entry = getEntry(...args);
+    return entry && more(entry);
+  };
+  store.listEntries = (...args) => {
+    const page = listEntries(...args);
+    return { ...page, entries: page.entries.map(more) };
+  };
+
+  const made = await call('POST', ENTRIES, { body: { data: { name: 'Dal' } } });
+  const one = `${ENTRIES}/${made.body.id}`;
+  const changed = await call('PATCH', one, { body: { version: 1, data: { minutes: 5 } } });
+  const read = await call('GET', one);
+  const list = await call('GET', ENTRIES);
+  for (const entry of [made.body, changed.body, read.body, list.body.entries[0]]) {
+    assert.deepEqual(Object.keys(entry), ['id', 'type', 'version', 'createdAt', 'updatedAt', 'data']);
+  }
 });

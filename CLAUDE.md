@@ -43,6 +43,12 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     the validator, and its version goes on from the last one. Removing a field's values takes them out of `past` too. A save says nothing
     about a field added after it, so putting it back leaves that field as it is.
 
+13. The API only grows (#126). No `/v2`: a path, name, status or meaning that scripts have had isn't renamed, removed
+    or changed. We may add routes, parameters, properties, field kinds, choices and codes, accept what was refused, and
+    refuse what turns out to be unsafe. The words of a refusal aren't promised, nor what's inside a `next`, which is good
+    for one walk through a list. A route refuses a name after the `?` that it doesn't take, and an entry is sent as names
+    written out in `present`: one added there is there for good.
+
 ## Rules for the code
 
 - All SQL lives in the storage module. Nothing else imports `node:sqlite`, so the driver can be swapped.
