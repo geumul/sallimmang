@@ -1,5 +1,6 @@
 // What an entry is called: on the admin's pages, and in a refusal that names it.
 
+import { dayTimeShown } from './day-time.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord } from './store.ts';
 
 // What an entry has in a field, as text. hasOwn, because every object has a "constructor", and that's a fine key.
@@ -79,7 +80,7 @@ export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[
     // The first two that have a name. Not a comma between: a refusal puts commas between entries.
     const pointed = filled.flatMap((field) => nameOfTarget(textIn(entry.data, field.key)) ?? []).slice(0, 2);
     const ofKind = (test: (kind: string) => boolean): string[] => own.filter((name) => test(name.kind)).map((name) => name.text);
-    const measured = (kind: string): boolean => kind === 'number' || kind === 'date';
+    const measured = (kind: string): boolean => kind === 'number' || kind === 'date' || kind === 'date_time';
     return [
       ...ofKind((kind) => !measured(kind) && kind !== 'choice'),
       ...(pointed.length === 0 ? [] : [pointed.join(' – ')]),
@@ -98,7 +99,7 @@ function ownNames(type: TypeRecord, entry: Entry): { kind: string; text: string 
   const ordered = [...named.filter((f) => f.kind !== 'choice'), ...named.filter((f) => f.kind === 'choice')];
   return ordered.flatMap((field) => {
     const stored = textIn(entry.data, field.key).trim();
-    const text = field.kind === 'choice' ? (field.choices?.find((choice) => choice.key === stored)?.label ?? stored) : stored;
+    const text = field.kind === 'choice' ? (field.choices?.find((choice) => choice.key === stored)?.label ?? stored) : field.kind === 'date_time' ? dayTimeShown(stored) : stored;
     if (text === '') return [];
     return [{ kind: field.kind, text: cut(text, 80) }];
   });
