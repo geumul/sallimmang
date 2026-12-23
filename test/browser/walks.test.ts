@@ -153,7 +153,8 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   await page.goto('/admin/people');
   await page.fill('[name=name]', `x${LONG.slice(0, 59)}`);
   await press(page, 'Add and make a link');
-  assert.equal(await page.evaluate('document.activeElement.id'), 'link');
+  // Chrome sometimes gives it the keyboard a moment after 'load'.
+  await until(async () => (await page.evaluate('document.activeElement.id')) === 'link');
   await look('a new link');
 
   // Last, because from here on it's that person who's logged in, with their name at the top.
