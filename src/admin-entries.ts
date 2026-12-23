@@ -16,7 +16,7 @@ import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
-import { richToKeep } from './rich-text.ts';
+import { formattedOf, richToKeep, wordsOfRich } from './rich-text.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
@@ -285,6 +285,12 @@ export function movedLines(store: Store, type: TypeRecord, entry: Entry, keys: r
   const ago = own ? 'after you opened this' : 'while you had this open';
   const tail = own ? `from ${by} ${ago}.` : `changed by ${by} ${ago}.`;
   return html`${fields.map((field) => {
+    if (field.kind === 'rich_text') {
+      const shown = formattedIn(field, entry.data, true);
+      if (shown === undefined) return html`<p>${field.label} is empty now, ${tail}</p>`;
+      return html`<p>${field.label} was changed by ${by} ${ago}.</p>
+<details><summary>Show the new ${field.label}</summary><div class="formatted">${shown}</div></details>`;
+    }
     const text = field.kind === 'picture' ? undefined : filledAs(store, field, entry.data)?.trim();
     if (field.kind === 'picture') return html`<p>${field.label} was changed by ${by} ${ago}.</p>`;
     if (text === undefined) return html`<p>${field.label} is empty now, ${tail}</p>`;
@@ -299,6 +305,8 @@ export function movedLines(store: Store, type: TypeRecord, entry: Entry, keys: r
 export function filledAs(store: Store, field: FieldDef, data: Data): string | undefined {
   const stored = textIn(data, field.key).trim();
   if (stored === '') return undefined;
+  // Formatted text is only its words here (a row, a search); a page that shows it formatted asks formattedIn.
+  if (field.kind === 'rich_text') return wordsOfRich(stored);
   if (field.kind !== 'reference') return shownAs(field, textIn(data, field.key));
   const type = store.getType(field.target!)!;
   const target = store.getEntry(type.key, stored);
@@ -306,6 +314,15 @@ export function filledAs(store: Store, field: FieldDef, data: Data): string | un
   // Only a deleted entry can point at what isn't there.
   const deleted = store.getDeleted(type.key, stored);
   return deleted ? `${entryName(store, type, deleted.entry, 'every')} (deleted)` : 'an entry that has been removed';
+}
+
+// Formatted text as a page shows it (#208): the words in bold and links, the headings and lists, not the marks. Undefined
+// when it's empty, and for any other kind of field. `compared` is for where it's set beside another version: a link's
+// address is written after it, or two that only go to different places look the same.
+export function formattedIn(field: FieldDef, data: Data, compared = false): Html | undefined {
+  if (field.kind !== 'rich_text') return undefined;
+  const stored = textIn(data, field.key).trim();
+  return stored === '' ? undefined : formattedOf(stored, compared);
 }
 
 // The most fields a row of the list shows under its name.
@@ -651,7 +668,7 @@ ${without.length === 0 ? '' : html`<p>No column for ${without.map((field) => fie
 ${read.rows.map(
   ({ row, data }) => html`<h2>Row ${row}</h2>
 <dl class="sheet">${read.fields.map((field) => {
-    const shown = filledAs(store, field, data);
+    const shown = formattedIn(field, data) ?? filledAs(store, field, data);
     return shown === undefined ? '' : html`<dt>${field.label}</dt><dd>${shown}</dd>`;
   })}</dl>`,
 )}`,
@@ -842,6 +859,7 @@ ${(failure.lost ?? []).map(
 }
 
 // Kinds that are typed as text in one form only, and how to write it.
+const MARKS = 'Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
 const FORMATS: Record<string, string | undefined> = {
   date: 'Write it year-month-day, like 2026-12-24.',
   date_time: 'Write it year-month-day hour:minute, like 2026-12-24 19:00.',
@@ -897,7 +915,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
 <p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a>${noteHtml}</p>
 </fieldset>`;
   }
-  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
+  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', field.kind === 'rich_text' ? `${id}-marks` : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   if (field.kind === 'yes_no' || field.kind === 'choice') {
     // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
@@ -930,8 +948,11 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
   // so one is added after the tag to keep a value that starts with one.
   const multiline = field.kind === 'long_text' || field.kind === 'rich_text' || /[\r\n]/.test(value);
+  // Formatted text is written with marks, and the box says how, under it, for anyone who can't see the buttons (#208).
+  const marksId = `${id}-marks`;
+  const marks = field.kind === 'rich_text' ? html`<br><span id="${marksId}">${MARKS}</span>` : html``;
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>${marks}`
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
@@ -955,6 +976,8 @@ function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
 function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: { pick?: 'yours' | 'theirs'; shown: string }, saved: Entry | undefined): Html {
   const id = `field-${i}`;
   const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
+  // Formatted text is theirs as marks here, not formatted as elsewhere: it's set beside a box of marks, what's copied
+  // from it keeps its links and headings, and a link that now goes somewhere else can be seen.
   const long = typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n'));
   const picture = field.kind === 'picture';
   // Each answer's words sit in one span, so the radio stays beside them (a flex label would split a picture into columns).
