@@ -1,6 +1,8 @@
 // The installed Google Chrome on the real server, for what only a browser can break. `npm run test:browser`.
 // A walk of your own can import this too.
 
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, type Page } from 'playwright-core';
@@ -53,4 +55,18 @@ export async function until(done: () => Promise<boolean>): Promise<void> {
     await sleep(50);
   }
   throw new Error('still not there after 10s');
+}
+
+// axe-core on the page as it is now (#138). Its WCAG 2.0 and 2.1 A and AA rules only, so a best-practice opinion can't
+// turn a walk red. It can't see reading order, what's announced after a save, or where focus goes: NVDA and a person do.
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+export async function accessibilityProblems(page: Page): Promise<string[]> {
+  await page.evaluate(AXE);
+  const found = (await page.evaluate(
+    `axe.run(document, { runOnly: { type: 'tag', values: ${JSON.stringify(WCAG)} } }).then((r) =>
+       r.violations.map((v) => v.id + ' (' + v.impact + '): ' + v.help + ' at ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')))`,
+  )) as string[];
+  return found.map((line) => `${new URL(page.url()).pathname}: ${line}`);
 }
