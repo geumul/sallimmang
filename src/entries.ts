@@ -67,6 +67,29 @@ export function pictureGone(label: string): string {
   return `The picture you picked for "${label}" was only held for a day. Pick it again.`;
 }
 
+// "No two the same" (#219): a value another entry of this type already holds is refused, and that entry is named. The
+// validator can't ask the database, so this runs in the caller's transaction, after it. Every write of this type is
+// checked here, the form's, the API's, a paste's, a clash save's, a bringing back and a Publish's. A writer gets here
+// only if the type is one it opens (api.ts), so naming the other entry is allowed.
+export function doubledRefusal(store: Store, type: TypeRecord, data: Data, except?: string): Refusal | undefined {
+  const fields = type.fields.flatMap((field): FieldError[] => {
+    const value = data[field.key];
+    if (!field.unique || field.hidden || typeof value !== 'string') return [];
+    const other = store.holderOf(type.key, field.key, value, except);
+    if (!other) return [];
+    const name = entryName(store, type, other, 'every');
+    return [
+      {
+        key: field.key,
+        message: `Another ${type.label} has the ${field.label} "${value}" already: ${name}. Change yours, or change that one first.`,
+      },
+    ];
+  });
+  if (fields.length === 0) return undefined;
+  const count = fields.length === 1 ? '1 field needs' : `${fields.length} fields need`;
+  return { ok: false, reason: 'invalid', message: `Not saved: ${count} fixing.`, fields };
+}
+
 // `unchanged`: a plain Save that had nothing of its own left to save. Nothing is written, and `entry` is what's there.
 // Not set when what the person changed is already in (a second press): that one is saved, and is said so.
 // `moved`: the fields the other person changed and were kept (#127 clause 9). `theirs` is the version their save made, when
@@ -92,6 +115,8 @@ export function createEntry(store: Store, typeKey: string, sent: unknown, id?: s
     if (there && isDeepStrictEqual(there.data, JSON.parse(JSON.stringify(checked.data)))) {
       return { ok: true, type, entry: there };
     }
+    const twice = doubledRefusal(store, type, checked.data);
+    if (twice) return twice;
     return { ok: true, type, entry: store.createEntry(typeKey, checked.data, id, by) };
   });
 }
@@ -107,6 +132,8 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
     if (current.version !== version) return { ok: false, reason: 'stale', currentVersion: current.version };
     const checked = withPictures(store, type, validateEntry(type.fields, sent, current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
+    const twice = doubledRefusal(store, type, checked.data, id);
+    if (twice) return twice;
     const written = store.updateEntry(typeKey, id, version, checked.data, by);
     if (!written.ok) {
       return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };
@@ -202,6 +229,8 @@ export function mergeEntry(
     if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: !ours, moved };
     const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
+    const twice = doubledRefusal(store, type, checked.data, id);
+    if (twice) return twice;
     const written = store.updateEntry(typeKey, id, current.version, checked.data, by);
     if (!written.ok) {
       return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };
@@ -252,6 +281,8 @@ export function restoreEntry(store: Store, typeKey: string, id: string, version:
       ),
     );
     if (!checked.ok) return { ...checked, reason: 'invalid' };
+    const twice = doubledRefusal(store, type, checked.data, id);
+    if (twice) return twice;
     const written = store.restoreEntry(typeKey, id, version, checked.data, by);
     if (!written.ok) {
       return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };

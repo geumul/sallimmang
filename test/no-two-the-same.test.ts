@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openStore, type Store } from '../src/store.ts';
+import { createEntry, updateEntry } from '../src/entries.ts';
+import { readPaste } from '../src/paste.ts';
 import { readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange, type RuleResult } from '../src/types.ts';
 
@@ -88,5 +91,76 @@ test('the flag round-trips in a type file, and a file without it writes the same
   const loaded = readTypeFile(JSON.stringify({ ...ticked, sallimmang: 8 }));
   assert.equal(loaded.ok, true, loaded.ok ? "" : loaded.message);
   assert.equal(loaded.ok && loaded.types[0].fields.find((f) => f.key === "web_address")?.unique, true);
+  store.close();
+});
+
+// The rule can't be turned on yet, so these tests set the flag in the file directly, as a later version will.
+function ticked(path: string, store: Store, key: string): void {
+  const db = new DatabaseSync(path);
+  const row = db.prepare('SELECT fields FROM type WHERE key = ?').get(key) as { fields: string };
+  const fields = JSON.parse(row.fields) as { key: string; unique?: boolean }[];
+  for (const field of fields) if (field.key === 'web_address') field.unique = true;
+  db.prepare('UPDATE type SET fields = ? WHERE key = ?').run(JSON.stringify(fields), key);
+  db.close();
+  assert.equal(store.getType(key)?.fields.find((field) => field.key === 'web_address')?.unique, true);
+}
+
+function withTicked(): { store: Store; path: string } {
+  const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-unique-')), 'data.sqlite');
+  const store = openStore(path);
+  makeWebsite(store);
+  ticked(path, store, 'article');
+  return { store, path };
+}
+
+test('a second entry with the same value is refused, and the first one is named; the same entry can keep its own', () => {
+  const { store } = withTicked();
+  const first = createEntry(store, 'article', { title: 'Council meeting moves to May', web_address: 'council-meeting' });
+  assert.equal(first.ok, true);
+  const second = createEntry(store, 'article', { title: 'Another', web_address: 'council-meeting' });
+  assert.equal(second.ok, false);
+  assert.equal(second.ok ? '' : second.message, 'Not saved: 1 field needs fixing.');
+  assert.equal(
+    second.ok ? '' : second.fields[0]!.message,
+    'Another Article has the Web address "council-meeting" already: Council meeting moves to May. Change yours, or change that one first.',
+  );
+  // Saving the entry that has it again is not a double of itself.
+  if (first.ok) {
+    const again = updateEntry(store, 'article', first.entry.id, first.entry.version, { title: 'Council meeting moves to 12 May' });
+    assert.equal(again.ok, true, again.ok ? '' : again.message);
+  }
+  store.close();
+});
+
+test('spaces at the ends are taken off when saved, so they never make a double', () => {
+  const { store } = withTicked();
+  const first = createEntry(store, 'article', { title: 'Budget', web_address: '  budget ' });
+  assert.equal(first.ok && first.entry.data.web_address, 'budget');
+  const second = createEntry(store, 'article', { title: 'Budget again', web_address: 'budget' });
+  assert.equal(second.ok, false);
+  store.close();
+});
+
+test('a value longer than 200 letters is refused, not looked up', () => {
+  const { store } = withTicked();
+  const long = 'a'.repeat(201);
+  const result = createEntry(store, 'article', { title: 'Long', web_address: long });
+  assert.equal(result.ok, false);
+  assert.match(result.ok ? '' : result.fields[0]!.message, /can be 200 letters at most\. This one is 201\./);
+  store.close();
+});
+
+test('a paste that says the same twice, or what an entry has, is refused before anything is added', () => {
+  const { store } = withTicked();
+  const type = store.getType('article')!;
+  assert.equal(createEntry(store, 'article', { title: 'Taken', web_address: 'budget' }).ok, true);
+  const text = ['Title\tWeb address', 'A\tcouncil', 'B\tcouncil', 'C\tbudget'].join('\n');
+  const read = readPaste(store, type, text);
+  assert.equal(read.ok, false);
+  if (!read.ok) {
+    assert.equal(read.problems.length, 2);
+    assert.match(read.problems[0]!, /^Rows 2 and 3, "Web address": they all say "council"/);
+    assert.match(read.problems[1]!, /^Row 4, "Web address": it says "budget"\. Another Article has that already/);
+  }
   store.close();
 });
