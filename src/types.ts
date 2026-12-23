@@ -75,6 +75,8 @@ export type Refusal = {
   entries: string[];
   // The parts of the form the message is about. Empty when it is about the whole form, like a stale save.
   pointers: Pointer[];
+  // Publishing can't be turned off yet: the entries are the ones with something waiting.
+  waiting?: boolean;
 };
 
 export type RuleResult = { ok: true; type: TypeRecord } | Refusal;
@@ -190,9 +192,9 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
     if (waiting.length > 0) {
       const one = waiting.length === 1;
       const message =
-        `Publishing can't be turned off for "${current.label}" yet: ${one ? '1 entry has a change' : `${waiting.length} entries have changes`} ` +
-        `waiting to be published. Publish ${one ? 'it' : 'them'} or throw ${one ? 'it' : 'them'} away first.`;
-      return { ok: false, message, entries: waiting, pointers: [] };
+        `${one ? `1 entry of "${current.label}" has a change that isn't` : `${waiting.length} entries of "${current.label}" have changes that aren't`} ` +
+        `published. Publish ${one ? 'it' : 'them'} or throw ${one ? 'it' : 'them'} away first.`;
+      return { ok: false, message, entries: waiting, pointers: [], waiting: true };
     }
 
     if (newKey !== key) store.renameType(key, newKey);

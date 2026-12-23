@@ -11,8 +11,10 @@ open it afterwards.
 - Searching a type with a lot of long or formatted text is quicker.
 - A field can be formatted text: headings, bold, italic, links, lists and quotes. A website gets it as HTML, in `html` next to
   `data`.
-- A type file can turn publishing on for a type. The form of an entry that's already there then has `Save, don't publish`
-  and `Publish`: what's only saved, apps don't get. New entries, pasted rows and scripts still publish at once.
+- A type's page has `Let people save without publishing`. With it ticked, the form of an entry that's already there has
+  `Save, don't publish` and `Publish`: what's only saved, apps don't get. The list says which entries have something
+  waiting, and it can be thrown away and brought back for 30 days. New entries, pasted rows and scripts still publish at
+  once.
 
 ## 0.5.0
 

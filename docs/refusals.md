@@ -451,11 +451,21 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A file that turns publishing off while something waits**
 
-> Publishing can't be turned off for "Recipe" yet: 1 entry has a change waiting to be published. Publish it or throw it away first.
+> 1 entry of "Recipe" has a change that isn't published. Publish it or throw it away first.
 >
 > These entries are in the way (each opens in a new tab):
 >
 > \[the entries, by name, as links\]
+
+**Unticking publishing while something waits**
+
+> 1 entry of "Recipe" has a change that isn't published. Publish it or throw it away first.
+>
+> These entries are in the way (each opens in a new tab):
+>
+> \[the entries, by name, as links\]
+>
+> Show them (opens in a new tab)
 
 ## Admin: entries
 
@@ -681,6 +691,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **Publishing over a box that was changed for apps since**
 
 > Not published. Minutes was changed since this change was made. Pick which one to keep.
+
+**Throwing away what has changed since the page asked**
+
+> What's waiting was changed after you opened this page, so nothing was thrown away. Look at it again, then decide.
+
+**Bringing back over a newer change to the same box**
+
+> Publish or throw away the newer changes first.
 
 **Saving from a page opened before publishing was turned off**
 

@@ -443,7 +443,7 @@ test('publishing is off unless somebody turns it on, and can\'t go off while som
   const refused = off();
   assert.equal(
     !refused.ok && refused.message,
-    'Publishing can\'t be turned off for "Dish" yet: 1 entry has a change waiting to be published. Publish it or throw it away first.',
+    '1 entry of "Dish" has a change that isn\'t published. Publish it or throw it away first.',
   );
   assert.ok(out(dal.id).ok);
   assert.ok(off().ok);

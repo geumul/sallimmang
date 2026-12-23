@@ -434,12 +434,14 @@ async function collect(t: TestContext): Promise<string> {
     const required = recipe({ fields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'minutes', label: 'Minutes', kind: 'number', required: true }] });
     say('Asks for something the entries here don\'t meet', await load(required));
     say('The type here changed after the preview', await admin('POST', '/admin/load-types/yes', { form: { file: field({}), seen: '{"recipe":0}' } }));
-    // Turning publishing off takes a file until there's a box for it on the type's page.
     const type = store.getType('recipe')!;
     store.updateType('recipe', { label: type.label, fields: type.fields, publishing: true });
     const waits = store.listEntries('recipe').entries[0]!;
     store.putWaiting({ type: 'recipe', id: waits.id, isNew: false, data: { title: 'Stew' }, was: { title: { mark: '', by: 'admin', at: '' } } }, true);
     say('A file that turns publishing off while something waits', await load(writeTypeFile([{ ...type, publishing: false }])));
+    const there = store.getType('recipe')!;
+    const unticked: Form = { version: String(there.version), type_label: 'Recipe', keep_title: 'on', label_title: 'Title', kind_title: 'text', keep_minutes: 'on', label_minutes: 'Minutes', kind_minutes: 'number' };
+    say('Unticking publishing while something waits', await admin('POST', '/admin/types/recipe', { form: unticked }));
   }
 
   section('Admin: entries');
@@ -549,6 +551,13 @@ async function collect(t: TestContext): Promise<string> {
     store.putWaiting({ type: 'recipe', id: soup.id, isNew: false, data: { minutes: 15 }, was: { minutes: { mark: '', by: 'admin', at: '' } } }, true);
     const now = { version: '2', w: String(store.getWaiting('recipe', soup.id)!.version), m_minutes: markOf('15'), f_minutes: '15' };
     say('Publishing over a box that was changed for apps since', await admin('POST', url, { form: sent(now) }));
+    const asked = String(store.getWaiting('recipe', soup.id)!.version);
+    store.putWaiting({ type: 'recipe', id: soup.id, isNew: false, data: { minutes: 16 }, was: { minutes: { mark: '', by: 'admin', at: '' } } }, true);
+    say('Throwing away what has changed since the page asked', await admin('POST', `${url}/throw-away`, { form: { w: asked } }));
+    const thrown = store.getWaiting('recipe', soup.id)!.version;
+    store.throwWaiting('recipe', soup.id, 'admin');
+    store.putWaiting({ type: 'recipe', id: soup.id, isNew: false, data: { minutes: 17 }, was: { minutes: { mark: '', by: 'admin', at: '' } } }, true);
+    say('Bringing back over a newer change to the same box', await admin('POST', `${url}/bring-back`, { form: { v: String(thrown) } }));
     store.removeWaiting(soup.id);
     const type = store.getType('recipe')!;
     store.updateType('recipe', { label: type.label, fields: type.fields, publishing: false });

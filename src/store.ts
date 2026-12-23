@@ -764,6 +764,29 @@ export class Store {
     return rows.map((row) => row.entry);
   }
 
+  // How many entries that are out have something waiting.
+  countWaiting(type: string): number {
+    const row = this.#db
+      .prepare(
+        'SELECT count(*) AS n FROM waiting WHERE type = ? AND thrown IS NULL AND new = 0 ' +
+          'AND EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)',
+      )
+      .get(type) as { n: number };
+    return row.n;
+  }
+
+  // What's waiting for entries that are out, the last saved first. `before` is the `next` of the page before.
+  listWaiting(type: string, options: { limit: number; before?: number }): { waiting: Waiting[]; next: number | null } {
+    const rows = this.#db
+      .prepare(
+        'SELECT * FROM waiting WHERE type = ? AND thrown IS NULL AND new = 0 AND version < ? ' +
+          'AND EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry) ORDER BY version DESC LIMIT ?',
+      )
+      .all(type, options.before ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as WaitingRow[];
+    const shown = rows.slice(0, options.limit);
+    return { waiting: shown.map((row) => this.#toWaiting(row)), next: rows.length > options.limit ? shown.at(-1)!.version : null };
+  }
+
   // No entry has this id, or had it and is still kept, and none that's waiting.
   isFreeId(id: string): boolean {
     return (
