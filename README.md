@@ -8,7 +8,7 @@ copy of the file.
 
 ## Quickstart
 
-From nothing to your own recipe in your own script.
+From nothing to your own recipe on your own page.
 
 **1. Get Node 24 or newer.** Node is the free program that sallimmang runs on. To see if you have it, open a terminal (on
 Windows, PowerShell), type `node --version` and press Enter. If the number is below 24, or you're told there's
@@ -64,6 +64,7 @@ these fields. Leave the Key lines closed.
 | Method | Long text | |
 
 Press **Make type**. Each field now has a key: `title`, `cook_time`, `method`. Scripts use the keys, people see the labels.
+For a type of your own, open a field on the type's page to see its key.
 
 **5. Add a recipe.** On the page you're on, choose **Entries of this type**, then **Add an entry**. Fill in the title and
 the cook time, in minutes, just the number. Press **Add entry**.
@@ -90,6 +91,41 @@ node recipes.mjs
 ```
 
 That's your recipe.
+
+**8. Put it on a page.** Save this as `recipes.html`, with the same token pasted in, and double-click it:
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>Recipes</title>
+<h1>Recipes</h1>
+<ul></ul>
+<script type="module">
+  const sallimmang = 'http://127.0.0.1:3000';
+  const token = 'PASTE-YOUR-TOKEN-HERE';
+
+  const response = await fetch(`${sallimmang}/api/types/recipe/entries`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = await response.json();
+  if (!response.ok) document.body.append(body.error.message);
+
+  for (const { data } of body.entries ?? []) {
+    const item = document.createElement('li');
+    item.textContent = `${data.title}, ${data.cook_time} minutes`;
+    // Shows a picture if you give Recipe a field called Photo, of kind Picture.
+    if (data.photo) {
+      const picture = new Image(240);
+      picture.src = sallimmang + data.photo.url;
+      picture.alt = data.photo.description ?? '';
+      item.append(document.createElement('br'), picture);
+    }
+    document.querySelector('ul').append(item);
+  }
+</script>
+```
+
+Anybody who gets that file gets the token too. Read [From a web page](#from-a-web-page) before you put it anywhere.
 
 ## API
 
@@ -159,6 +195,12 @@ well, because a script should do different things about them:
 Anything after the `?` that a request doesn't take is refused, so a `?dry_run=true` can't save for real by being ignored.
 The same goes for a body on a delete: send none.
 
+A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
+that something points at can't be deleted: that's a 409, and the message names what points at it. In the admin, pick
+**Reference** as the field's kind, then the other type under **Points at**; in a [type file](#the-same-type-on-another-sallimmang)
+it's `"kind": "reference"` and `"target": "person"`, the other type's key. On the entry form the field is a dropdown of
+those entries by name.
+
 A **picture** field reads as an object, or `null` when there's none:
 
 ```
@@ -185,7 +227,9 @@ renamed, taken away or given another meaning.
 - **This is our side only.** Your types are yours: remove a field in the admin, or tick Required, and a script can break
   that same minute.
 
-**From a web page.** A page on any site can read the API with `fetch`, the same way as in step 7, with a **read** token.
+### From a web page
+
+A page on any site can read the API with `fetch`, the same way as in step 8, with a **read** token.
 
 - **A token in a page is public.** Anybody who opens the page can copy it and read everything it opens, not just what the
   page shows. Tick only the types you'd put on the page whole. To close it again, delete the token.
@@ -193,12 +237,6 @@ renamed, taken away or given another meaning.
   the token, a dev server that passes `/api` on for instance. If that one gets refused too, have it leave out the
   `Origin` header.
 - A page on `https` can't read a sallimmang on `http`, the browser blocks it. See [On a server](#settings).
-
-A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
-that something points at can't be deleted: that's a 409, and the message names what points at it. In the admin, pick
-**Reference** as the field's kind, then the other type under **Points at**; in a [type file](#the-same-type-on-another-sallimmang)
-it's `"kind": "reference"` and `"target": "person"`, the other type's key. On the entry form the field is a dropdown of
-those entries by name.
 
 ## Settings
 
