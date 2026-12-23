@@ -345,8 +345,13 @@ recipes.example.com {
     reverse_proxy 127.0.0.1:3000
 }
 END
+sudo mkdir -p /etc/systemd/system/caddy.service.d
+printf '[Service]\nRestart=always\nRestartSec=5\n' | sudo tee /etc/systemd/system/caddy.service.d/restart.conf
+sudo systemctl daemon-reload
 sudo systemctl reload caddy
 ```
+
+The lines after `END` bring Caddy back if it stops by itself too, which its package doesn't do.
 
 Now open `https://recipes.example.com/admin`, with your name in it, from your own computer. Log in with the password
 from step 3. The first time can take a minute while Caddy gets the certificate. If the page doesn't come, the reason is
