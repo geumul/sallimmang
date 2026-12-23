@@ -940,3 +940,29 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **The database is from a newer sallimmang**
 
 > sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 6. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+
+## Copying the file
+
+**There is a file with that name**
+
+> sallimmang: There's already a file called /home/you/monday.sqlite. Pick another name, nothing was copied.
+
+**A folder that does not exist**
+
+> sallimmang: Couldn't make the copy /home/you/missing/tuesday.sqlite: can't write in /home/you/missing. Check that its folder is there, that you can write in it, and that there's room for a copy there and for another one next to /home/you/sallimmang.sqlite.
+
+**There is nothing to copy**
+
+> sallimmang: There's no /home/you/nothing.sqlite here to copy. Go to the folder your sallimmang.sqlite is in, or set SALLIMMANG\_DB to where it is.
+
+**The file is something else**
+
+> sallimmang: Couldn't read /home/you/notes.txt: file is not a database. Nothing was copied.
+
+**The file belongs to another program**
+
+> sallimmang: /home/you/other.sqlite is not a sallimmang database. Set SALLIMMANG\_DB to the one you want a copy of.
+
+**Saves come in faster than it can copy**
+
+> sallimmang: New saves keep coming in, and every one makes it start over. Stop sallimmang, copy again, and start it. Nothing was copied.

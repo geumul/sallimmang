@@ -56,12 +56,14 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 
 ## Rules for the code
 
-- All SQL lives in the storage module. Nothing else imports `node:sqlite`, so the driver can be swapped.
-- `journal_mode=delete`, not WAL. "Copy the file" is our export: **stop the server, then copy it.** WAL can leave finished
-  saves in a second file, and a copy of the main one alone misses them without a word.
-- After a crash there may be a `-journal` file next to the database. Start the server and stop it once, then copy. Never
-  copy the main file away from its journal: killed in the middle of a 30,000-row write, 12 of 12 such copies were corrupt,
-  and 0 of 12 taken after reopening.
+- All SQL lives in the storage module: `store.ts`, and `store-copy.ts` and its helper, which make copies. Nothing else
+  imports `node:sqlite`, so the driver can be swapped.
+- `journal_mode=delete`, not WAL. The one file is our export, and WAL can leave finished saves in a second one: a copy of
+  the main file alone misses them without a word.
+- **Stop it first, or use the copy sallimmang makes. Never `cp` a running one** (#135). Nor one with a `-journal` next to
+  it: killed in the middle of a 30,000-row write, 12 of 12 such copies were corrupt. A copy gets its real name last.
+- Stopping is quick, whatever the size of the file: `docker stop` kills after 10 seconds. What `secure_delete` misses is
+  left out of the copies, not wiped at the stop.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
 - A refusal says what's wrong, where, and what to do next, in words a person who doesn't code can use. Its text is
   asserted in a test, because it's the only part of the rules most people will ever see.
