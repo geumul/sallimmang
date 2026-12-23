@@ -163,8 +163,10 @@ test('pasted as sheets write it, and the download pastes back as it was', async 
   add('event', { title: 'Choir', starts: '2026-12-24T19:00' });
   const file = entriesAsCsv(store, type, 'http://localhost');
   assert.ok(file.ok);
-  assert.match(file.text, /Choir,2026-12-24 19:00/);
-  const back = readPaste(store, type, file.text.replace(/^\uFEFF/, '').replaceAll(',', '\t'));
+  let text = '';
+  for await (const piece of file.pieces) text += piece;
+  assert.match(text, /Choir,2026-12-24 19:00/);
+  const back = readPaste(store, type, text.replace(/^\uFEFF/, '').replaceAll(',', '\t'));
   assert.ok(back.ok, JSON.stringify(back));
   assert.deepEqual(back.rows.map(({ data }) => data), [{ title: 'Choir', starts: '2026-12-24T19:00' }]);
 });

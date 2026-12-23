@@ -192,10 +192,10 @@ GET /api/types/event/entries?data.day.from=2026-12-22&sort=data.day&limit=5
 **A date and time** is `2026-12-24T19:00`, and there's no time zone in it: it's what the clock says where the thing happens,
 and everybody reads the same. Send it like that too, without seconds. Don't give it to `new Date()` as it is. That reads it as
 the time where your script runs, so a server in another country shows another hour. In JavaScript, call it UTC on the way in and
-on the way out:
+on the way out. An empty one is `null`, so look first:
 
 ```js
-new Date(`${data.starts}Z`).toLocaleString('en-GB', { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' });
+data.starts && new Date(`${data.starts}Z`).toLocaleString('en-GB', { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' });
 // 24 Dec 2026, 19:00
 ```
 
