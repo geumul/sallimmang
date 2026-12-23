@@ -195,6 +195,8 @@ Set these the same way as the password, before you start it.
 | `PORT` | `3000` | The port it listens on. |
 | `SALLIMMANG_HOST` | `127.0.0.1` | Who can reach it. As it is, only this machine. `0.0.0.0` is every machine that can reach yours. |
 | `SALLIMMANG_DB` | `sallimmang.sqlite` in this folder | The file with everything in it. |
+| `SALLIMMANG_COPY_TO` | no copies | A folder that's there already. Every night a copy of the file goes into it, see [Your data is one file](#your-data-is-one-file). |
+| `SALLIMMANG_COPY_HOUR` | `3` | The hour for that, from 0 to 23, on this machine's clock. |
 
 **On a server,** put a proxy that does https in front, like nginx (the one we've tried) or Caddy, and have it send
 everything on to `http://127.0.0.1:3000`. There's nothing to set here for that. It needs a name of its own, like
@@ -245,8 +247,19 @@ The file is plain JSON, so it can live in git next to the app that uses it.
 
 ## Your data is one file
 
-Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and the entries deleted in the last 30 days. To back
-it up, move it or give it to somebody, make a copy. Open a terminal in the `sallimmang` folder and type:
+Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and the entries deleted in the last 30 days.
+
+**A copy every night:** make a folder, put its name in `SALLIMMANG_COPY_TO` and start sallimmang. It keeps the last seven, called
+`sallimmang-2026-12-24-0300.sqlite` and so on, and everybody can keep working while it makes one. The bottom of every admin page says
+when the last one was made, and if one fails, every page says why.
+
+- Make the folder on another disk, and name that folder, not the disk itself: `/mnt/backup/sallimmang`, not `/mnt/backup`. If the
+  disk isn't there, the folder isn't either, and the admin tells you. A copy next to the file dies with it. It needs room for nine times the file, and one more next to the file while it copies.
+- Give each sallimmang a folder of its own, or they throw away each other's copies.
+- Something you delete for good is still in the copies made before that, for up to 7 days.
+- Before a new version changes the layout of your file, it puts a copy there too.
+
+**A copy right now,** to move it or give it to somebody: open a terminal in the `sallimmang` folder and type:
 
 ```
 npm run copy
@@ -257,7 +270,8 @@ disk say, name that folder: `npm run copy /media/usb`. If you start sallimmang w
 says running scripts is disabled, it's `npm.cmd` again.
 
 sallimmang can keep running while you do this. With a big file and saves coming in all the time it may not get through, and then
-it tells you to stop sallimmang first. While it's copying it needs room for one more, next to your file.
+it tells you to stop sallimmang first. The one every night does get through. While it's copying it needs room for one more, next to
+your file.
 
 **Don't copy `sallimmang.sqlite` by hand while sallimmang runs,** or when there's a `sallimmang.sqlite-journal` next to it. That
 copy can be broken, and you'd find out the day you need it. `npm run copy` is fine with either.
@@ -283,7 +297,7 @@ behind in there, and the copy leaves it out.
 4. Start it like you always do. If it comes up with nothing in it, step 3 ran in the wrong folder, and your data is
    still where it was. Stop it and do step 3 again, from the folder that holds the `sallimmang` you used before.
 
-To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
+To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite` with the copy, under that name. An old journal
 left next to a copy scrambles it, and nothing warns you.
 
 Built by [geumul](https://github.com/geumul/byeori).

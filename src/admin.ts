@@ -69,7 +69,8 @@ import { createEntry, deleteEntry, restoreEntry, updateEntry } from './entries.t
 import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite } from './from-this-site.ts';
-import type { Html } from './html.ts';
+import type { CopyNotes } from './copies.ts';
+import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
 import type { Data, Deleted, Entry, FieldDef, Save, Store, TypeRecord } from './store.ts';
 import { searchEntries, wordsOf } from './search.ts';
@@ -108,6 +109,8 @@ class FormBody {
 export type AdminOptions = {
   store: Store;
   password: string;
+  // What every page says about the nightly copies.
+  copies?: () => CopyNotes;
   // After a wrong password, every login attempt is refused without being checked for this many milliseconds
   // times how many wrong ones in a row there have been, up to ten. Tests set it to 0.
   wrongGuessDelayMs?: number;
@@ -115,6 +118,7 @@ export type AdminOptions = {
 
 export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
   const { store } = options;
+  app.decorate('copies', options.copies ?? (() => ({ on: false })));
   const expected = digest(options.password);
   const guessDelayMs = options.wrongGuessDelayMs ?? 1000;
   const sessions = new Set<string>();
@@ -977,7 +981,9 @@ function seenIn(text: string | null): Seen {
 }
 
 function sendHtml(reply: FastifyReply, status: number, page: Html) {
-  return reply.code(status).type('text/html; charset=utf-8').send(page.value);
+  const { copies } = reply.server as unknown as { copies: () => CopyNotes };
+  const written = page instanceof LatePage ? (page as LatePage<CopyNotes>).with(copies()) : page;
+  return reply.code(status).type('text/html; charset=utf-8').send(written.value);
 }
 
 function digest(text: string): Buffer {

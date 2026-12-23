@@ -7,7 +7,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -668,6 +668,7 @@ async function collect(t: TestContext): Promise<string> {
     const taken = createServer().listen(0, '127.0.0.1');
     await once(taken, 'listening');
     const port = (taken.address() as { port: number }).port;
+    say('An hour for the copies that is not one', start({ SALLIMMANG_COPY_TO: dir, SALLIMMANG_COPY_HOUR: '3:30' }));
     say('The port is taken', start({ PORT: String(port) }).replaceAll(String(port), '3000').replaceAll(String(port + 1), '3001'));
     taken.close();
     // These two depend on the machine, so they are asked for directly.
@@ -682,6 +683,11 @@ async function collect(t: TestContext): Promise<string> {
     openStore(join(dir, 'whole.sqlite')).close();
     writeFileSync(join(dir, 'cut.sqlite'), readFileSync(join(dir, 'whole.sqlite')).subarray(0, 4096));
     say('The database file is cut short', start({ SALLIMMANG_DB: join(dir, 'cut.sqlite') }));
+    copyFileSync(fileURLToPath(new URL('./fixtures/0.1.0.db', import.meta.url)), join(dir, 'older.sqlite'));
+    say(
+      'The copy before a new layout cannot be made',
+      start({ SALLIMMANG_DB: join(dir, 'older.sqlite'), SALLIMMANG_COPY_TO: join(dir, 'missing') }).replace(/\d{4}-\d\d-\d\d-\d{4}/g, '2026-12-24-0300'),
+    );
     // Takes a couple of seconds: the server waits for the other program to let go before it gives up.
     const holder = new DatabaseSync(join(dir, 'whole.sqlite'));
     holder.exec('BEGIN EXCLUSIVE');

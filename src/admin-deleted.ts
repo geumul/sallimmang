@@ -2,7 +2,7 @@
 // it's deleted for good. Bringing back one that no longer fits its type uses the entry form (see admin-entries.ts).
 
 import { html, type Html } from './html.ts';
-import { layout, status } from './admin-pages.ts';
+import { inCopiesToo, layout, status } from './admin-pages.ts';
 import { DAYS_KEPT, type Deleted, type TypeRecord, type Writer } from './store.ts';
 import { personTime } from './person-time.ts';
 
@@ -87,9 +87,10 @@ export function removeEntryPage(type: TypeRecord, { deleted, name, contents }: D
   const at = `${deletedList(type.key)}/${deleted.entry.id}`;
   return layout(
     'Delete this entry for good?',
-    html`<h1>Delete this entry for good?</h1>
+    (copies) => html`<h1>Delete this entry for good?</h1>
 ${stale ? movedOn : ''}
 <p>"${name}" and everything saved in it will be gone. This can't be undone.</p>
+${inCopiesToo(copies)}
 <dl class="sheet">${contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="${at}/remove">
 <input type="hidden" name="version" value="${deleted.entry.version}">

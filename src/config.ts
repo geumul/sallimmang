@@ -1,11 +1,16 @@
 // Everything the server needs from its environment, checked once at boot.
 // A missing or broken setting stops the boot with a reason a person can act on.
 
+import { dirname } from 'node:path';
+import type { CopyPlan } from './copies.ts';
+
 export type Config = {
   password: string;
   host: string;
   port: number;
   dbPath: string;
+  // Where a copy goes every night, and when. Undefined: none are made.
+  copies: CopyPlan | undefined;
 };
 
 export class ConfigError extends Error {}
@@ -15,6 +20,7 @@ export class ConfigError extends Error {}
 // says nothing, so the browser may open somebody else's app.
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 3000;
+const DEFAULT_COPY_HOUR = 3;
 const DEFAULT_DB_PATH = 'sallimmang.sqlite';
 
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
@@ -36,7 +42,17 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
   // network for somebody who never asked.
   const host = env.SALLIMMANG_HOST?.trim() || DEFAULT_HOST;
 
-  return { password, host, port, dbPath: dbPathOf(env) };
+  return { password, host, port, dbPath: dbPathOf(env), copies: copyPlan(env) };
+}
+
+function copyPlan(env: Readonly<Record<string, string | undefined>>): CopyPlan | undefined {
+  const folder = env.SALLIMMANG_COPY_TO;
+  if (!folder?.trim()) return undefined;
+  const hour = env.SALLIMMANG_COPY_HOUR?.trim() || String(DEFAULT_COPY_HOUR);
+  if (!/^\d{1,2}$/.test(hour) || Number(hour) > 23) {
+    throw new ConfigError(`SALLIMMANG_COPY_HOUR must be a whole number from 0 to 23, like 3 for three at night. It is set to "${hour}".`);
+  }
+  return { folder, hour: Number(hour), beside: dirname(dbPathOf(env)) };
 }
 
 export function dbPathOf(env: Readonly<Record<string, string | undefined>>): string {

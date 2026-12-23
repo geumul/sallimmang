@@ -13,6 +13,16 @@ class Html {
   }
 }
 
+// A page with a part that isn't known where it's written, only where it's sent.
+export class LatePage<T> extends Html {
+  readonly with: (late: T) => Html;
+
+  constructor(write: (late: T) => Html, otherwise: T) {
+    super(write(otherwise).value);
+    this.with = write;
+  }
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')

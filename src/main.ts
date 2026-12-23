@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import { buildApp } from './app.ts';
+import { beforeName, Copies } from './copies.ts';
 import { listenErrorMessage } from './listen-error.ts';
 import { ConfigError, loadConfig, type Config } from './config.ts';
 import { openStore, SCHEMA_VERSION, StoreError, type Store } from './store.ts';
@@ -21,7 +23,8 @@ try {
 // Opening the file is the boot check: a file this version can't read stops the boot here, not on the first request.
 let store: Store;
 try {
-  store = openStore(config.dbPath);
+  const folder = config.copies?.folder;
+  store = openStore(config.dbPath, folder === undefined ? undefined : (layout) => join(folder, beforeName(layout, new Date())));
 } catch (error) {
   if (error instanceof StoreError) {
     console.error(`sallimmang: ${error.message}`);
@@ -37,10 +40,12 @@ if (store.layoutBefore !== undefined) {
   );
 }
 
-const app = buildApp({ store, password: config.password, logger: true });
+const copies = config.copies && new Copies(config.copies, (file) => store.copyTo(file), (line) => console.log(`sallimmang: ${line}`));
+const app = buildApp({ store, password: config.password, logger: true, copies: () => copies?.notes ?? { on: false } });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
+  copies?.stop();
   await app.close();
   store.close();
   process.exit(0);
@@ -51,6 +56,7 @@ process.once('SIGINT', () => void shutdown('SIGINT'));
 
 try {
   await app.listen({ host: config.host, port: config.port });
+  copies?.start();
 } catch (error) {
   const message = listenErrorMessage(error, config);
   if (message === undefined) throw error;
