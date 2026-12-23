@@ -842,10 +842,14 @@ export class Store {
       this.#db.prepare("DELETE FROM waiting WHERE type = ? AND new = 0 AND data = '{}'").run(type);
 
       const rewriteAll = (table: 'entry' | 'past', set: string): number => {
+        // This field alone first, as JSON. Reading a whole article to see that its address is fine takes ten times as long.
+        const look = this.#db.prepare(`SELECT data -> ? AS value FROM ${table} WHERE rowid = ?`);
         const read = this.#db.prepare(`SELECT data FROM ${table} WHERE rowid = ?`);
         const write = this.#db.prepare(`UPDATE ${table} SET ${set} WHERE rowid = ?`);
         let count = 0;
         for (const { at } of this.#db.prepare(`SELECT rowid AS at FROM ${table} WHERE type = ? ORDER BY rowid`).all(type) as { at: number }[]) {
+          const value = JSON.parse((look.get(field, at) as { value: string | null }).value ?? 'null') as unknown;
+          if (value === null || isDeepStrictEqual(rewrite(value), value)) continue;
           const data = changed((read.get(at) as { data: string }).data);
           if (data === undefined) continue;
           write.run(data, at);
