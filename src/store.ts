@@ -383,7 +383,8 @@ CREATE INDEX waiting_thrown ON waiting (thrown) WHERE thrown IS NOT NULL;
 // entry's JSON (#217). `item` is what `->>` gives for the field, so the same values compare the same way. Numbers are
 // REAL, whatever JSON wrote, as a bound number is. Text longer than 200 letters has no row: nearly all of it is articles, which
 // no filter takes, and the few that are looked up by something that long are found the way they were before. The whole entry
-// is still checked. Nothing here is kept as the truth: the triggers make these rows from `data` on every write of it, and
+// is still checked. Text has no from, to or sort (filter.ts refuses them), so nothing orders it from these rows. Whoever gives
+// text an order one day needs its rows first: a long text would have none. Nothing here is kept as the truth: the triggers make these rows from `data` on every write of it, and
 // removing a field's values changes `data` too, so they follow it.
 // Objects and arrays aren't looked up by any filter, so they have no rows. `created_seq` is the entry, and is unique.
 // The `json_each` row `j` of a field, as an item. Used by the triggers and the one-off fill below, so they can't disagree.
