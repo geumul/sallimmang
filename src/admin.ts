@@ -16,6 +16,7 @@ import {
   loggedOutPage,
   loginPage,
   notFoundPage,
+  pasteTooBigPage,
   refusedOriginPage,
   tokensPage,
   tooBigPage,
@@ -36,7 +37,10 @@ import {
   entryFormPage,
   entryGonePage,
   entryListPage,
+  lineEndings,
   ourId,
+  pastePage,
+  pastePreviewPage,
   pickersOf,
   readEntryForm,
   rowDetails,
@@ -49,6 +53,7 @@ import {
 import { createEntry, deleteEntry, updateEntry } from './entries.ts';
 import { entryName, listNames } from './entry-name.ts';
 import type { Html } from './html.ts';
+import { addPaste, readPaste } from './paste.ts';
 import type { Store, TypeRecord } from './store.ts';
 import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
@@ -65,7 +70,14 @@ const NOT_UTF8 = 'not_utf8';
 // `again`, which is a third longer on the way in, so the web server's limit is that much higher.
 const MAX_FORM_BYTES = 1024 * 1024;
 const AGAIN = 'again=';
-const MAX_BODY_BYTES = AGAIN.length + Math.ceil((MAX_FORM_BYTES * 4) / 3);
+const bodyBytes = (formBytes: number) => AGAIN.length + Math.ceil((formBytes * 4) / 3);
+const MAX_BODY_BYTES = bodyBytes(MAX_FORM_BYTES);
+
+// Pasting rows is measured by the text that was pasted, not by what the browser makes of it on the way: a Korean
+// character is 3 bytes of text and 9 in a form. So the two paste routes read more form than the rest.
+const MAX_PASTE_BYTES = 1024 * 1024;
+const MAX_PASTE_FORM_BYTES = 4 * 1024 * 1024;
+const PASTE_ROUTE = { bodyLimit: bodyBytes(MAX_PASTE_FORM_BYTES), config: { formBytes: MAX_PASTE_FORM_BYTES } };
 
 // The text of a form as sent. A class of its own, so a JSON or plain text body is never taken for one.
 class FormBody {
@@ -95,10 +107,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Forms are plain URL-encoded text. It's kept as text here and only read into boxes where one is needed, so a
   // logged-out form is never parsed. One that was handed back and sent again is unwrapped first.
   const formType = 'application/x-www-form-urlencoded';
-  app.addContentTypeParser(formType, { parseAs: 'string', bodyLimit: MAX_BODY_BYTES }, (_request, body, done) => {
+  app.addContentTypeParser(formType, { parseAs: 'string', bodyLimit: MAX_BODY_BYTES }, (request, body, done) => {
     const sent = String(body);
     const text = sent.startsWith(AGAIN) ? Buffer.from(sent.slice(AGAIN.length), 'base64url').toString() : sent;
-    if (Buffer.byteLength(text) > MAX_FORM_BYTES) return done(Object.assign(new Error('too big'), { statusCode: 413 }));
+    const most = (request.routeOptions.config as { formBytes?: number }).formBytes ?? MAX_FORM_BYTES;
+    if (Buffer.byteLength(text) > most) return done(Object.assign(new Error('too big'), { statusCode: 413 }));
     done(null, new FormBody(text));
   });
 
@@ -141,7 +154,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.setErrorHandler<FastifyError>((error, request, reply) => {
     const signedIn = sessionOf(request) !== undefined;
     const status = error.statusCode ?? 500;
-    if (status === 413) return sendHtml(reply, 413, tooBigPage(signedIn));
+    if (status === 413) {
+      const pasting = request.routeOptions.url?.includes('/entries/paste') === true;
+      return sendHtml(reply, 413, pasting ? pasteTooBigPage(signedIn) : tooBigPage(signedIn));
+    }
     if (status < 500) return reply.send(error);
     request.log.error(error);
     // What was typed is handed back, except a password.
@@ -362,7 +378,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, status, entryFormPage({ ...form, newId, pickers: pickersOf(store, form.type) }));
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; before?: string; q?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
     async (request, reply) => {
       const type = store.getType(request.params.key);
@@ -374,7 +390,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
       const options = { limit: LIST_SHOWN, before: safe };
       const page = words.length > 0 ? searchEntries(store, type, words, options) : store.listEntries(type.key, options);
-      const notes = { deleted: request.query.deleted === '1', words, first: safe === undefined };
+      const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
+      const notes = { deleted: request.query.deleted === '1', added, already: request.query.already === '1', words, first: safe === undefined };
       const names = listNames(store, type, page.entries, 'every');
       const details = rowDetails(store, type, page.entries);
       return sendHtml(reply, 200, entryListPage(type, page, names, details, store.countEntries(type.key), notes));
@@ -417,6 +434,53 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
     const failure = { message: result.message, fields: result.fields };
     return sendForm(reply, 422, { ...form, failure });
+  });
+
+  // Rows from a spreadsheet. The paste page's address carries the id of this paste, like a blank entry form's.
+  const pasteStart = (typeKey: string) => `/admin/types/${typeKey}/entries/paste?${new URLSearchParams({ id: randomUUID() })}`;
+
+  app.get<{ Params: { key: string }; Querystring: { id?: string } }>('/types/:key/entries/paste', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const id = ourId(request.query.id);
+    if (id === undefined) return reply.redirect(pasteStart(type.key), 303);
+    return sendHtml(reply, 200, pastePage(type, id));
+  });
+
+  // The type, the id and the text of a form from the paste pages, or the answer if there's nothing to work with.
+  function pasteSent(request: FastifyRequest<{ Params: { key: string } }>, reply: FastifyReply) {
+    const type = store.getType(request.params.key);
+    if (!type) return void sendHtml(reply, 404, notFoundPage());
+    const sent = formOf(request);
+    const id = ourId(sent.get('id'));
+    if (id === undefined) return void reply.redirect(pasteStart(type.key), 303);
+    const text = sent.get('text') ?? '';
+    // A browser sends each line break as two bytes; the person pasted one.
+    if (Buffer.byteLength(lineEndings(text)) > MAX_PASTE_BYTES) return void sendHtml(reply, 413, pasteTooBigPage(true));
+    return { type, id, text };
+  }
+
+  app.post<{ Params: { key: string } }>('/types/:key/entries/paste', PASTE_ROUTE, async (request, reply) => {
+    const sent = pasteSent(request, reply);
+    if (!sent) return reply;
+    const { type, id, text } = sent;
+    const read = readPaste(store, type, text);
+    if (!read.ok) return sendHtml(reply, 422, pastePage(type, id, read.problems));
+    return sendHtml(reply, 200, pastePreviewPage(store, type, id, text, read));
+  });
+
+  app.post<{ Params: { key: string } }>('/types/:key/entries/paste/yes', PASTE_ROUTE, async (request, reply) => {
+    const sent = pasteSent(request, reply);
+    if (!sent) return reply;
+    const { type, id, text } = sent;
+    // One paste page adds once, whatever is in the box by then. Back, one cell fixed and Add would otherwise add every
+    // row a second time, and they can only be taken out one by one.
+    const result = addPaste(store, type.key, text, id);
+    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?added=${result.added}`, 303);
+    if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
+    // Back to the list, not to a refusal: mostly it's the button pressed twice, and what was asked for is there.
+    if (result.reason === 'already') return reply.redirect(`/admin/types/${type.key}/entries?already=1`, 303);
+    return sendHtml(reply, 422, pastePage(type, id, result.problems));
   });
 
   app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string } }>(
