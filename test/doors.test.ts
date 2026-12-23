@@ -66,6 +66,10 @@ const DOORS = {
     'POST /tokens',
     'GET /tokens/:id/revoke',
     'POST /tokens/:id/revoke',
+    'GET /people',
+    'POST /people',
+    'GET /people/:id',
+    'POST /people/:id',
   ],
 };
 
@@ -124,7 +128,7 @@ function fill(store: Store) {
   const plane = must(createEntry(store, 'tool', { name: 'Plane' })).entry;
   must(deleteEntry(store, 'tool', plane.id, 1, 'every', 'admin'));
   const { token } = issueToken(store, { name: 'site', access: 'read', types: ['tool'] });
-  const all = () => JSON.stringify([store.listTypes(), store.listTokens(), store.getEntry('tool', saw.id), store.getDeleted('tool', plane.id), store.listSaves('tool', saw.id)]);
+  const all = () => JSON.stringify([store.listPeople(), store.listTypes(), store.listTokens(), store.getEntry('tool', saw.id), store.getDeleted('tool', plane.id), store.listSaves('tool', saw.id)]);
   return { saw, plane, token, all };
 }
 
@@ -138,12 +142,13 @@ test('every route says who it is for, and it is the one on the list', async (t) 
 test("an editor at an owner's page: refused, whatever was sent, and nothing is changed", async (t) => {
   const { store, somebody } = await setUp(t);
   const { saw, plane, token, all } = fill(store);
-  const before = all();
   const editor = await somebody('Bo', 'editor');
+  const before = all();
   const address = (url: string) =>
     `/admin${url
       .replace('deleted/:id', `deleted/${plane.id}`)
       .replace('tokens/:id', `tokens/${token.id}`)
+      .replace('people/:id', `people/${editor.id}`)
       .replace(':id', saw.id)
       .replace(':field', 'tool')
       .replace(':key', url.includes('purge') ? 'booking' : 'tool')}`;
@@ -154,6 +159,8 @@ test("an editor at an owner's page: refused, whatever was sent, and nothing is c
     '/types/:key/fields/:field/purge': { version: '2' },
     '/types/:key/entries/:id/saves/remove': { version: '2' },
     '/types/:key/entries/deleted/:id/remove': { version: '1' },
+    '/people': { name: 'Mine', kind: 'owner', form: 'x' },
+    '/people/:id': { kind: 'owner' },
     '/tokens': { name: 'mine', access: 'read+write', types: 'tool' },
     '/tokens/:id/revoke': { made: token.created },
   };
@@ -202,7 +209,7 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
   const editor = await walk(bo);
   assert.deepEqual([...editor].filter(([, page]) => page.status !== 200 && page.status !== 303).map(([url]) => url), []);
   const words = [...editor.values()].map((page) => page.html).join('\n');
-  assert.doesNotMatch(words, /Make a type|Load types|Tokens|Change this type|Change Tool|to a file|for good<\/a>|Delete earlier saves|Remove its values/);
+  assert.doesNotMatch(words, /Make a type|Load types|Tokens|People|Change this type|Change Tool|to a file|for good<\/a>|Delete earlier saves|Remove its values/);
   assert.match(words, /This type has no fields to fill in\. An owner adds them\./);
   // No link goes there, only an address from before the fields went.
   assert.match((await bo.send('GET', '/admin/types/empty/entries/paste?id=3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d')).html, /This type has no fields yet\. An owner adds them\./);

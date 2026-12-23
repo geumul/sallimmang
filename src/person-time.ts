@@ -1,5 +1,12 @@
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// Only the day, for something that's near: "22 Dec", with the year if it's another one.
+export function personDay(iso: string): string {
+  const d = new Date(iso);
+  const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`;
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
+}
+
 // A stored ISO time as a person reads it: "22 Dec 2026, 07:23 UTC". The machine form stays in the datetime attribute.
 export function personTime(iso: string): string {
   const d = new Date(iso);

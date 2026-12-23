@@ -58,7 +58,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     file again. Passwords, links and logins are in the file as hashes, passwords slow ones with their settings. A copy
     sallimmang makes has no links and no logins in it, or putting one back lets somebody in who was taken out. Whether a
     login still counts is looked up on every click. The admin password isn't a person and is never in the file.
-    A link's secret is in its address, so `app.ts` keeps it out of the log.
+    A link's secret is in its address, so `app.ts` keeps it out of the log. Whoever made a link can open it, so an owner
+    who's made an editor loses the ones nobody used.
 
 ## Rules for the code
 

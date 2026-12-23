@@ -4,21 +4,34 @@
 // A password is something a person made up and may use elsewhere, so its hash is a slow one. A link and a login are 32
 // random bytes, like a token, so a fast one does.
 
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { Person, PersonKind, Store } from './store.ts';
 import { hashOf } from './tokens.ts';
 
 export const PASSWORD_MIN = 12;
 export const NAME_MAX = 60;
 
-export type Added = { ok: true; person: Person } | { ok: false; reason: 'blank' | 'long' | 'taken' };
+// What the pages say for the server password, a script and nobody we know. A person called that would pass for one.
+const RESERVED = new Set(['admin', 'the admin', 'someone', 'server password']);
 
-export function addPerson(store: Store, options: { name: string; kind: PersonKind }): Added {
-  const name = options.name.normalize('NFC').trim().replace(/\s+/g, ' ');
+export type Named = { ok: true; person: Person } | { ok: false; reason: 'blank' | 'long' | 'reserved' | 'taken' };
+
+export function addPerson(store: Store, options: { name: string; kind: PersonKind }): Named {
+  return named(options.name, (name, folded) => store.addPerson({ name, folded, kind: options.kind }));
+}
+
+// 'taken' for somebody who's out too: ask first.
+export function renamePerson(store: Store, id: number, name: string): Named {
+  return named(name, (tidy, folded) => store.renamePerson(id, tidy, folded));
+}
+
+function named(typed: string, write: (name: string, folded: string) => Person | undefined): Named {
+  const name = typed.normalize('NFC').trim().replace(/\s+/g, ' ');
   const folded = foldName(name);
   if (folded === '') return { ok: false, reason: 'blank' };
   if ([...name].length > NAME_MAX) return { ok: false, reason: 'long' };
-  const person = store.addPerson({ name, folded, kind: options.kind });
+  if (RESERVED.has(folded)) return { ok: false, reason: 'reserved' };
+  const person = write(name, folded);
   return person ? { ok: true, person } : { ok: false, reason: 'taken' };
 }
 
@@ -31,11 +44,34 @@ export function foldName(name: string): string {
   return plain.toLowerCase().toUpperCase().toLowerCase().normalize('NFKC').trim().replace(/\s+/g, ' ');
 }
 
-// The secret for a link somebody sets a password with. Undefined for somebody who's out, or when whoever makes it is. `by`
+// The secret for a link somebody sets a password with. Undefined for somebody who's out, or when whoever makes it is, or
+// when it was a link before. `by`
 // is who that is, null for the admin password. It must never be in an address we log.
-export function makeLink(store: Store, person: number, by: number | null): string | undefined {
-  const secret = randomBytes(32).toString('base64url');
-  return store.invite(person, hashOf(secret), by) ? secret : undefined;
+export function makeLink(store: Store, person: number, by: number | null, secret = randomBytes(32).toString('base64url')): string | undefined {
+  if (wasLink(secret) || !store.invite(person, hashOf(secret), by)) return undefined;
+  handedOut.add(hashOf(secret));
+  return secret;
+}
+
+// Every link made since the start. One that was used, replaced or ran out is never made again, whatever became of the
+// person and the name it was for: whoever has it would set somebody's password.
+const handedOut = new Set<string>();
+export function wasLink(secret: string): boolean {
+  return handedOut.has(hashOf(secret));
+}
+
+// The same form sent twice, or its answer loaded again, is the same link: a second one would end the first, and that one may
+// have been sent already. We only keep a hash, so the secret has to come out of the form again. The key is what a page left
+// open on a shared computer doesn't give away. After a restart there's another key, and the form gets a refusal instead.
+const LINK_KEY = randomBytes(32);
+export function secretFor(form: string, whom: string): string {
+  return createHmac('sha256', LINK_KEY).update(JSON.stringify([form, whom])).digest('base64url');
+}
+
+// How things stand for somebody's password. Another one than on the page that was open: a link was used or made meanwhile.
+export function linkMark(store: Store, person: Person): string {
+  const link = store.listInvites().find((invite) => invite.person === person.id);
+  return hashOf(JSON.stringify([person.password?.set, link?.hash])).slice(0, 16);
 }
 
 // Who a link is for. Chat apps open links to draw a preview, so looking doesn't use it up.

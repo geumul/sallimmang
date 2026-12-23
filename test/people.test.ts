@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
-import { addPerson, foldName, hashPassword, linkFor, logIn, logOut, makeLink, passwordFits, setPassword, whoIs } from '../src/people.ts';
+import { addPerson, foldName, hashPassword, linkFor, logIn, logOut, makeLink, passwordFits, renamePerson, setPassword, whoIs } from '../src/people.ts';
 import { openStore, type Person, type Store } from '../src/store.ts';
 import { hashOf, issueToken } from '../src/tokens.ts';
 import { createType } from '../src/types.ts';
@@ -253,4 +253,17 @@ test('a copy has the people and their passwords, and no login or link', async (t
     return rows;
   };
   assert.deepEqual(layout(`${path}.copy`), layout(path));
+});
+
+test('a new name or kind is for somebody who is in, and a name somebody has stays theirs', (t) => {
+  const { store } = opened(t);
+  const ana = add(store, 'Ana');
+  const bo = add(store, 'Bo');
+  assert.deepEqual(renamePerson(store, bo.id, 'ANA'), { ok: false, reason: 'taken' });
+  assert.equal(store.changeKind(ana.id, 'owner')?.kind, 'owner');
+  store.takeOut(ana.id);
+  assert.deepEqual(renamePerson(store, bo.id, 'ANA'), { ok: false, reason: 'taken' });
+  assert.ok(!renamePerson(store, ana.id, 'Chi').ok);
+  assert.equal(store.changeKind(ana.id, 'editor'), undefined);
+  assert.deepEqual(store.listPeople().map(({ name, kind }) => `${name} ${kind}`), ['Ana owner', 'Bo editor']);
 });
