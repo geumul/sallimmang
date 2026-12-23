@@ -8,9 +8,10 @@ import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { createEntry, deleteEntry, pointedSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import { textIn } from './entry-name.ts';
 import { fromThisSite } from './from-this-site.ts';
-import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
+import { canOpen, type Data, type Entry, type FieldDef, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { pictureUrl } from './pictures.ts';
+import { htmlOfRich } from './rich-text.ts';
 import { findToken } from './tokens.ts';
 import { isPicture, type FieldError } from './validate.ts';
 
@@ -308,14 +309,22 @@ function visibleFields(type: TypeRecord): TypeRecord['fields'] {
 
 // Every visible field, empty ones as null. Hidden ones stay in the file and never leave through here.
 // Named one by one: what goes out here can't be taken back, so a new property of Entry isn't sent until it's added.
-function present(store: Store, type: TypeRecord, entry: Entry): Entry {
+//
+// `html` is there only on a type with formatted text (#170): the same keys as in `data`, and only those fields, made into HTML.
+function present(store: Store, type: TypeRecord, entry: Entry): Entry & { html?: Record<string, string | null> } {
+  const fields = visibleFields(type);
+  const rich = fields.filter((field) => field.kind === 'rich_text');
   const data = Object.fromEntries(
-    visibleFields(type).map(({ key, kind }) => {
+    fields.map(({ key, kind }) => {
       const value = Object.hasOwn(entry.data, key) ? entry.data[key] : null;
       return [key, kind === 'picture' && isPicture(value) ? picture(store, value.id, value.description) : value];
     }),
   );
-  return { id: entry.id, type: entry.type, version: entry.version, createdAt: entry.createdAt, updatedAt: entry.updatedAt, data };
+  return { id: entry.id, type: entry.type, version: entry.version, createdAt: entry.createdAt, updatedAt: entry.updatedAt, data, ...(rich.length === 0 ? {} : { html: htmlOf(rich, entry) }) };
+}
+
+function htmlOf(rich: readonly FieldDef[], entry: Entry): Record<string, string | null> {
+  return Object.fromEntries(rich.map(({ key }) => [key, textIn(entry.data, key) === '' ? null : htmlOfRich(textIn(entry.data, key))]));
 }
 
 // A picture as a script reads it (#120). The address is a path: the server can't know what it's called from outside.

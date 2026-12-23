@@ -24,7 +24,7 @@ export async function findByName(store: Store, type: TypeRecord, typed: string, 
   const whole = folded(typed.trim());
   // An entry with words of its own is called by them, and what it points at needn't be read: that's most of the work.
   const own = { ...type, fields: type.fields.filter((field) => field.kind !== 'reference') };
-  const texts = type.fields.filter((field) => !field.hidden && (field.kind === 'text' || field.kind === 'long_text'));
+  const texts = type.fields.filter((field) => !field.hidden && (field.kind === 'text' || field.kind === 'long_text' || field.kind === 'rich_text'));
   const worded = (entry: Entry): boolean => texts.some((field) => textIn(entry.data, field.key).trim() !== '');
   // Which of these are meant, and whether by their whole name.
   const matching = (some: readonly Entry[]): { entry: Entry; exact: boolean }[] => {

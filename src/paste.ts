@@ -11,6 +11,7 @@ import { createEntry, lookupIn } from './entries.ts';
 import { cut, textIn } from './entry-name.ts';
 import { unguard } from './export-csv.ts';
 import type { Data, FieldDef, Store, TypeRecord, Writer } from './store.ts';
+import { richToKeep } from './rich-text.ts';
 import { problemWith, type Lookup } from './validate.ts';
 
 // `row` is the row's number in what was pasted, the row of names being 1, as a spreadsheet numbers them.
@@ -281,6 +282,12 @@ function readerOf(store: Store, field: FieldDef): Reader {
   }
 }
 
+// With its marks, as the API takes it. Lines count, so it's read from the cell as it came.
+function richText(cell: string): Read {
+  const read = richToKeep(cell);
+  return read.ok ? { value: read.text } : { why: `Line ${read.line}: ${read.problem}` };
+}
+
 // The cells of one column that are wrong in the same way.
 type Wrong = { field: FieldDef; why: string; rows: number[]; said: Set<string> };
 
@@ -324,7 +331,7 @@ export function readPaste(store: Store, type: TypeRecord, text: string): Pasted 
   const readers = columns.map(({ at, field }) => ({
     at,
     field,
-    read: field.kind === 'text' || field.kind === 'long_text' ? undefined : readerOf(store, field),
+    read: ['text', 'long_text', 'rich_text'].includes(field.kind) ? undefined : readerOf(store, field),
   }));
   const lookup: Lookup = lookupIn(store);
   const wrong = new Map<string, Wrong>();
@@ -340,7 +347,9 @@ export function readPaste(store: Store, type: TypeRecord, text: string): Pasted 
           ? { value: null }
           : read
             ? read(unguard(field.kind, trimmed))
-            : { value: unguard(field.kind, cell) };
+            : field.kind === 'rich_text'
+              ? richText(unguard(field.kind, cell))
+              : { value: unguard(field.kind, cell) };
       let why: string | undefined;
       if ('why' in got) why = got.why;
       else if (problemWith(field, got.value, lookup) !== undefined) why = whyRefused(field, got.value);

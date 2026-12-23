@@ -2,9 +2,10 @@
 // "would every entry still pass" check through it too. No database: it takes values and returns values.
 
 import { dayTimeFrom, isDayTime, isRealDay } from './day-time.ts';
+import { richToKeep } from './rich-text.ts';
 import type { Data, FieldDef } from './store.ts';
 
-export const FIELD_KINDS = ['text', 'long_text', 'number', 'yes_no', 'date', 'date_time', 'choice', 'reference', 'picture'] as const;
+export const FIELD_KINDS = ['text', 'long_text', 'rich_text', 'number', 'yes_no', 'date', 'date_time', 'choice', 'reference', 'picture'] as const;
 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -35,7 +36,8 @@ export type Validation =
 // Every visible field of the result is checked, not only the sent ones. So to ask whether a saved entry
 // would pass a changed field list: validateEntry(wouldBeFields, {}, entry.data).
 //
-// Nothing is converted. A form turns its text into numbers before calling this.
+// Nothing is converted, a form turns its text into numbers before calling this. The one exception is formatted text: what's
+// kept is the one way to write it (rule 17), so `data` can have it spelled differently from what was sent.
 export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored: Data = {}, lookup?: Lookup): Validation {
   if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) {
     return { ok: false, message: 'Not saved: send the fields as an object, like { "title": "Soup" }.', fields: [] };
@@ -46,6 +48,8 @@ export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored
   const byKey = new Map(fields.map((field) => [field.key, field]));
   const data = new Map(Object.entries(stored));
   const refused: FieldError[] = [];
+  // Formatted text that can't be read, by key. Only what's sent is read: what's stored was read when it came.
+  const unreadable = new Map<string, string>();
 
   for (const [key, value] of Object.entries(sent)) {
     if (value === undefined) continue;
@@ -54,6 +58,10 @@ export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored
       refused.push({ key, message: unknownField(key, visible) });
     } else if (field.hidden) {
       refused.push({ key, message: `"${key}" was removed from this type. Stop sending it, or bring the field back first.` });
+    } else if (field.kind === 'rich_text' && typeof value === 'string') {
+      const read = richToKeep(value);
+      data.set(key, read.ok ? read.text : value);
+      if (!read.ok) unreadable.set(key, `${field.label}, line ${read.line}: ${read.problem}`);
     } else {
       data.set(key, isBlank(value) ? null : value);
     }
@@ -61,7 +69,7 @@ export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored
 
   const invalid: FieldError[] = [];
   for (const field of visible) {
-    const message = problemWith(field, data.get(field.key) ?? null, lookup);
+    const message = unreadable.get(field.key) ?? problemWith(field, data.get(field.key) ?? null, lookup);
     if (message) invalid.push({ key: field.key, message });
   }
 
@@ -86,6 +94,8 @@ export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | un
   switch (field.kind) {
     case 'text':
     case 'long_text':
+    // Whether it can be read is asked where it comes in: validateEntry, and a paste (paste.ts).
+    case 'rich_text':
       return typeof value === 'string' ? undefined : `${field.label} has to be text. A script has to send it in quotes.`;
     case 'number':
       if (typeof value !== 'number' || !Number.isFinite(value)) {

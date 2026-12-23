@@ -7,6 +7,7 @@
 
 import { dayTimeShown } from './day-time.ts';
 import { namesOf, textIn } from './entry-name.ts';
+import { wordsOfRich } from './rich-text.ts';
 import type { Entry, EntryPage, FieldDef, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
 
@@ -105,6 +106,8 @@ function readAs(field: FieldDef, { data }: Entry, names: ReadonlyMap<string, str
   if (field.kind === 'choice') return field.choices?.find((choice) => choice.key === stored)?.label ?? '';
   if (field.kind === 'picture') return (data[field.key] as PictureRef | null | undefined)?.description ?? '';
   if (field.kind === 'reference') return names.get(stored) ?? '';
+  // The words, not the marks: "the very best" is in "the **very** best".
+  if (field.kind === 'rich_text') return wordsOfRich(stored);
   return field.kind === 'date_time' ? dayTimeShown(stored) : stored;
 }
 

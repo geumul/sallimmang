@@ -128,6 +128,9 @@ function isMore(line: string, indent: number): boolean {
   return isPlain(line) && line.length - line.trimStart().length > indent;
 }
 
+// What's up to the next letter that spansOf has to look at.
+const WORDS = /[^\\*[\]\n]*/y;
+
 // The words of one paragraph, item or heading. Stars switch bold and italic on and off, so three of them can end one and
 // start the other: no guessing which belongs to which.
 function spansOf(lines: readonly string[], firstLine: number): Span[] {
@@ -165,16 +168,20 @@ function spansOf(lines: readonly string[], firstLine: number): Span[] {
       if (!link || close === -1) throw new Problem(line, 'a link is written [words](https://example.com). A real ] is written \\].');
       end();
       const address = source.slice(i + 2, close);
+      const short = address.length > 100 ? `${address.slice(0, 100)}…` : address;
       if (!isAddress(address)) {
-        throw new Problem(line, `a link can't go to "${address}". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.`);
+        throw new Problem(line, `a link can't go to "${short}". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.`);
       }
-      if (spans.slice(link.from).every((span) => span.text.trim() === '')) throw new Problem(line, `the link to ${address} has no words to press.`);
+      if (spans.slice(link.from).every((span) => span.text.trim() === '')) throw new Problem(line, `the link to ${short} has no words to press.`);
       for (const span of spans.slice(link.from)) span.link = address;
       link = undefined;
       i = close;
     } else {
       if (letter === '\n') line++;
-      text += letter;
+      WORDS.lastIndex = i + 1;
+      const more = WORDS.exec(source)![0];
+      text += letter + more;
+      i += more.length;
     }
   }
   end();
@@ -307,6 +314,17 @@ function linesOf(spans: readonly Span[]): string[] {
     now = span;
   }
   return source.split('\n').map((line) => line.replace(/^(?=[#>|]|-(?:[ \t]|$)|!\[)/, '\\').replace(/^(\d+)(?=\.(?:[ \t]|$))/, '$1\\'));
+}
+
+// What's kept of a text somebody sent: the one way to write it, null when there's nothing in it.
+export function richToKeep(sent: string): { ok: true; text: string | null } | { ok: false; line: number; problem: string } {
+  const read = readRich(sent);
+  return read.ok ? { ok: true, text: writeRich(read.blocks) || null } : read;
+}
+
+// The HTML of a text that's kept, for the API. It was read when it was sent, so it's not tidied again: a list can ask for 200.
+export function htmlOfRich(stored: string): string {
+  return richHtml(blocksOf(stored.split('\n'))).toString();
 }
 
 // Words from a box that had no marks, such as a long text field: every letter comes out as it was, marks included.
