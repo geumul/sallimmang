@@ -3,6 +3,12 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 6.
+
+It adds a table for pictures and changes nothing that's in your file. There's nowhere to put a picture yet.
+
 ## 0.1.0
 
 File layout: 5.
