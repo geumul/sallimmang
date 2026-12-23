@@ -816,7 +816,8 @@ export class Store {
       for (const row of rows) {
         const was = JSON.parse(row.was) as Record<string, { mark: string }>;
         if (!Object.hasOwn(was, field)) continue;
-        const there = live.get(row.entry) as { data: string } | undefined;
+        // A new one was never published, so its marks are of nothing, also when it's deleted and has a row in `past`.
+        const there = row.new === 1 ? undefined : (live.get(row.entry) as { data: string } | undefined);
         const before = there ? of(there.data) : null;
         const after = before === null ? null : rewrite(before);
         const box = was[field]!;
