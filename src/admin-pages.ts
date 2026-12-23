@@ -279,9 +279,9 @@ ${unread ? '' : html`<p>${last ? `The last good copy is from ${dayAndTime(last)}
 }
 
 // For the pages that take something out for good.
-export function inCopiesToo({ on, failed, stuck }: CopyNotes): Html {
-  if (failed || stuck) return html`<p>The copies made before now still have it. They're only thrown away once new ones work.</p>`;
-  return on ? html`<p>The copies made before now still have it, for up to ${COPIES_KEPT} days more.</p>` : html``;
+export function inCopiesToo({ on, failed, stuck }: CopyNotes, it = 'it'): Html {
+  if (failed || stuck) return html`<p>The copies made before now still have ${it}. They're only thrown away once new ones work.</p>`;
+  return on ? html`<p>The copies made before now still have ${it}, for up to ${COPIES_KEPT} days more.</p>` : html``;
 }
 
 // On the server's clock, like the hour they set for it.
@@ -332,7 +332,7 @@ ${owner ? html`<p><a href="/admin/type-file">Save all types to a file</a>, to lo
 }
 
 // The form for a new type (draft.current absent) or for changing one.
-export function typeFormPage(draft: TypeDraft, targets: readonly Target[], failure?: Notice, notes: { saved?: boolean; purged?: boolean } = {}): Html {
+export function typeFormPage(draft: TypeDraft, targets: readonly Target[], failure?: Notice, notes: { saved?: boolean; purged?: boolean; formatted?: string } = {}): Html {
   const current = draft.current;
   const title = current ? current.label : 'New type';
   const action = current ? `/admin/types/${current.key}` : '/admin/types';
@@ -368,6 +368,7 @@ export function typeFormPage(draft: TypeDraft, targets: readonly Target[], failu
 ${current ? html`<p><a href="/admin/types/${current.key}/entries">Entries of this type</a></p>` : ''}
 ${notes.saved ? status('Saved.') : ''}
 ${notes.purged ? status('Values removed.') : ''}
+${notes.formatted === undefined ? '' : status(`"${notes.formatted}" is formatted text now.`)}
 ${notice(failure, current?.key, links)}
 <form method="post" action="${action}">
 ${current ? html`<input type="hidden" name="version" value="${draft.version}">` : ''}
@@ -434,7 +435,7 @@ ${
 ${filled ? html`<p><a href="/admin/types/${draft.current?.key ?? ''}/fields/${from}/purge">Remove its values</a></p>` : ''}`
     : html`<p><input type="checkbox" id="${name('keep')}" name="${name('keep')}" ${check}${flag(flagged, name('keep'))}> <label for="${name('keep')}">Keep this field. Untick it to remove the field; its values are kept.</label></p>`
 }
-${fieldInputs(row, targets, frozen, name, flagged, slot)}
+${fieldInputs(row, targets, frozen, name, flagged, slot, row.hidden ? undefined : `/admin/types/${draft.current?.key ?? ''}/fields/${from}/format`)}
 </fieldset>`;
 }
 
@@ -461,14 +462,15 @@ ${fieldInputs(row, targets, frozen, (part) => `new_${part}_${n}`, flagged, `new-
 }
 
 // `slot` names the field's choices in the form: its key, or new-<n> for a new one.
-function fieldInputs(row: FieldRow, targets: readonly Target[], frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>, slot: string): Html {
+function fieldInputs(row: FieldRow, targets: readonly Target[], frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>, slot: string, format?: string): Html {
   const isNew = row.from === undefined;
   // A new field with only a key typed looks like an empty Text field while its key box is folded away.
   const onlyKey = isNew && row.key.trim() !== '' && row.label.trim() === '';
   const key = frozen && !isNew ? fixedKey(row.key) : keyBox(name('key'), row.key, 'label', 'field', flagged, onlyKey);
   const kindBox =
     frozen && !isNew
-      ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>`
+      ? html`<p>Kind: ${KIND_NAMES[row.kind] ?? row.kind}. Fixed, because the type already has entries.</p>${row.kind === 'long_text' && format !== undefined ? html`
+<p><a href="${format}">Turn into formatted text</a></p>` : ''}`
       : html`<p><label for="${name('kind')}">Kind</label><br><select class="kind" id="${name('kind')}" name="${name('kind')}"${flag(flagged, name('kind'))}>${FIELD_KINDS.filter(
           // With no type to point at, as when the first one is being made, Reference would lead nowhere.
           (kind) => kind !== 'reference' || row.kind === kind || targets.length > 0,
@@ -581,6 +583,61 @@ ${
     true,
   );
 }
+
+// Asks before long text is turned into formatted text (Yusra's page, #212). With a refusal there is no button: the page was
+// out of date.
+export function formatPage(
+  type: TypeRecord,
+  field: FieldDef,
+  found?: { filled: number; tags: Pick<Notice, 'entries' | 'moreEntries'>; spaces: number },
+  refusal?: string,
+): Html {
+  const name = field.label;
+  const title = `Turn "${name}" into formatted text`;
+  const back = `/admin/types/${type.key}`;
+  if (!found) {
+    return layout(
+      title,
+      html`<h1>${title}</h1>
+<div role="alert" tabindex="-1" autofocus>
+<p>${refusal}</p>
+<p><a href="${back}">Open the type as it is now</a>, then decide again there.</p>
+</div>`,
+      true,
+    );
+  }
+  const { filled, tags, spaces } = found;
+  const tagged = (tags.entries?.length ?? 0) + (tags.moreEntries ?? 0);
+  return layout(
+    title,
+    ({ copies }) => html`<h1>${title}?</h1>
+<p>${filled === 0 ? `No entry has anything in ${name}.` : `${filled === 1 ? '1 entry has' : `${filled} entries have`} something in ${name}.`}</p>
+${
+  tagged === 0
+    ? ''
+    : entriesLinked(
+        tags,
+        type.key,
+        html`${tagged === 1 ? '1 of them has' : `${tagged} of them have`} HTML in it, like <code>&lt;p&gt;</code> or <code>&lt;a&gt;</code>. It will show as words, tags and all (each opens in a new tab):`,
+        true,
+      )
+}
+${spaces === 0 ? '' : html`<p>${spaces === 1 ? '1 has' : `${spaces} have`} spaces at the start of a line, or more than one empty line in a row. Those go. The words stay.</p>`}
+<p>Does a website or a script read or write ${name}? Change it first. It should show <code>html.${field.key}</code>. <code>data.${field.key}</code> gets marks in it, like <code>**</code> round bold words and <code>\\</code> before a real <code>*</code>. A script that writes ${name} has to write marks too, or a <code>*</code> in its words is read as one.</p>
+${filled < MANY ? '' : html`<p>With this many entries it can take up to a minute, and nobody can use sallimmang until it's done. Pick a quiet moment.</p>`}
+${inCopiesToo(copies, 'it as long text')}
+<p>This can't be turned back.</p>
+<form method="post" action="${back}/fields/${field.key}/format">
+<input type="hidden" name="version" value="${type.version}">
+<p><button>Turn ${name} into formatted text</button></p>
+</form>
+<p><a href="${back}">Cancel, keep it as long text</a></p>`,
+    true,
+  );
+}
+
+// From here on, turning them is long enough to be noticed: 60,000 long articles with an earlier save each took 8 seconds.
+const MANY = 5000;
 
 // Picking a file of types. The next page says what it would do; nothing is loaded from here.
 export function loadTypesPage(message?: string): Html {
@@ -992,7 +1049,7 @@ ${n.waiting && typeKey !== undefined ? html`<p><a href="/admin/types/${typeKey}/
 }
 
 // The entries a message is about, by name, with the rest counted. In a new tab where leaving the page would lose it.
-function entriesLinked(n: Notice, typeKey: string | undefined, intro: string, newTab: boolean): Html {
+function entriesLinked(n: Pick<Notice, 'entries' | 'moreEntries'>, typeKey: string | undefined, intro: string | Html, newTab: boolean): Html {
   const named = n.entries ?? [];
   const more = n.moreEntries ?? 0;
   if (named.length === 0) return html``;

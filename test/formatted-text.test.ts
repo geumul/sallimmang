@@ -93,11 +93,11 @@ test('a save that leaves it alone does not touch it', async (t) => {
 
 test('the form shows what is kept, and what cannot be read stays in the box as it was typed', async (t) => {
   const { store, send } = await paper(t);
-  const bad = await send('POST', ENTRIES, { f_title: 'a', f_body: '# Big\r\n<b>' });
+  const bad = await send('POST', ENTRIES, { f_title: 'a', r_body: '1', f_body: '# Big\r\n<b>' });
   assert.equal(bad.status, 422);
   assert.match(bad.page, /Body, line 1: a heading is written ## and a space/);
   assert.match(bad.page, /<textarea id="field-1"[^>]*>\n# Big\r?\n&lt;b&gt;<\/textarea>/);
-  assert.equal((await send('POST', ENTRIES, { f_title: 'a', f_body: '## Big\r\n\r\n\r\n\\*real' })).status, 303);
+  assert.equal((await send('POST', ENTRIES, { f_title: 'a', r_body: '1', f_body: '## Big\r\n\r\n\r\n\\*real' })).status, 303);
   const [entry] = store.listEntries('article', { limit: 1 }).entries;
   assert.equal(entry!.data.body, '## Big\n\n\\*real');
   assert.match((await send('GET', `${ENTRIES}/${entry!.id}`)).page, /<textarea id="field-1"[^>]*>\n## Big\n\n\\\*real<\/textarea>/);
@@ -108,7 +108,7 @@ test('Save pressed twice on text in another spelling is one change, and one pers
   const { id } = store.createEntry('article', { title: 'a', body: 'old' });
   const page = (await send('GET', `${ENTRIES}/${id}`)).page;
   const marks = Object.fromEntries([...page.matchAll(/name="(m_\w+)" value="([^"]+)"/g)].map((m) => [m[1]!, m[2]!]));
-  const form = { version: '1', ...marks, f_title: 'a', f_body: 'new\r\n\r\n\r\n- one\r\n\r\n- two  ' };
+  const form = { version: '1', ...marks, f_title: 'a', r_body: '1', f_body: 'new\r\n\r\n\r\n- one\r\n\r\n- two  ' };
   assert.equal((await send('POST', `${ENTRIES}/${id}`, form)).status, 303);
   assert.equal((await send('POST', `${ENTRIES}/${id}`, form)).status, 303);
   assert.equal(store.getEntry('article', id)!.version, 2);
@@ -180,7 +180,7 @@ test('a type file with one is version 8, and one that says 7 is told so', async 
 test('the admin shows it formatted, one heading level down, with links in a new tab, and says how the marks are written', async (t) => {
   const { store, send } = await paper(t);
   const text = '## The pier\n\nIt is **new** [open](https://a.example)\n\n### Small\n\n- one\n- two';
-  assert.equal((await send('POST', ENTRIES, { f_title: 'Pier', f_body: text })).status, 303);
+  assert.equal((await send('POST', ENTRIES, { f_title: 'Pier', r_body: '1', f_body: text })).status, 303);
   const [entry] = store.listEntries('article', { limit: 1 }).entries;
   const id = entry!.id;
 
@@ -196,8 +196,8 @@ test('the admin shows it formatted, one heading level down, with links in a new 
 
   // A clash is the other way: theirs as marks, like the box it's compared with, so a changed address can be seen and copied.
   const opened = Object.fromEntries([...form.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/g)].map(([, name, value]) => [name!, value!]));
-  await send('POST', `${ENTRIES}/${id}`, { ...opened, f_title: 'Pier', f_body: text.replace('a.example', 'b.example') });
-  const clash = (await send('POST', `${ENTRIES}/${id}`, { ...opened, f_title: 'Pier', f_body: `${text}\n\nMore.` })).page;
+  await send('POST', `${ENTRIES}/${id}`, { ...opened, f_title: 'Pier', r_body: '1', f_body: text.replace('a.example', 'b.example') });
+  const clash = (await send('POST', `${ENTRIES}/${id}`, { ...opened, f_title: 'Pier', r_body: '1', f_body: `${text}\n\nMore.` })).page;
   assert.match(clash, /<textarea id="field-1-theirs" readonly[^>]*>\n## The pier/);
   assert.match(clash, /\[open\]\(https:\/\/b\.example\)/);
 
