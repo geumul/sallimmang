@@ -3,15 +3,20 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 7.
+
+- A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
+  one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
+  bring back are as they were.
+
 ## 0.3.0
 
 File layout: 7.
 
 It makes room for people and changes nothing else that's in your file.
 
-- A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
-  one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
-  bring back are as they were.
 - Everybody can have a login of their own. Under **People**, add somebody and send them the link you get: they choose a
   password with it. An editor adds and changes entries, an owner does everything else too. Earlier saves then say who
   it was. The password you start it with goes on working, the pages call it the server password now. Until you add

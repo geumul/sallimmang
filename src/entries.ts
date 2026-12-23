@@ -151,7 +151,7 @@ export function mergeEntry(
       }
       if (mine === box.opened) continue;
       if (mine === there) {
-        if (mine !== box.opened) ours = true;
+        ours = true;
         continue;
       }
       return { ok: false, reason: 'stale', currentVersion: current.version };
