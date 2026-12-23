@@ -351,17 +351,27 @@ export function wordsOfRich(stored: string): string {
     .replace(/\\(.)|\*+|\[|\]\([^)]*\)/g, '$1');
 }
 
-export function richHtml(blocks: readonly Block[]): Html {
+// The HTML of a text as a person reads it on a page of the admin (#208): a heading one level down, so an article's
+// `##` is an h3 under the page's h2, and a link opens in a new tab, so pressing it doesn't lose what's typed. With
+// `addresses`, where each link goes is written after it.
+export function formattedOf(stored: string, addresses = false): Html {
+  return richHtml(blocksOf(stored.split('\n')), { addresses });
+}
+
+type Admin = { addresses: boolean };
+
+export function richHtml(blocks: readonly Block[], admin?: Admin): Html {
   return html`${blocks.map((block) => {
     switch (block.kind) {
       case 'paragraph':
-        return html`<p>${inline(block.text)}</p>`;
+        return html`<p>${inline(block.text, admin)}</p>`;
       case 'heading':
-        return block.level === 2 ? html`<h2>${inline(block.text)}</h2>` : html`<h3>${inline(block.text)}</h3>`;
+        if (admin) return block.level === 2 ? html`<h3>${inline(block.text, admin)}</h3>` : html`<h4>${inline(block.text, admin)}</h4>`;
+        return block.level === 2 ? html`<h2>${inline(block.text, admin)}</h2>` : html`<h3>${inline(block.text, admin)}</h3>`;
       case 'quote':
-        return html`<blockquote>${block.paragraphs.map((text) => html`<p>${inline(text)}</p>`)}</blockquote>`;
+        return html`<blockquote>${block.paragraphs.map((text) => html`<p>${inline(text, admin)}</p>`)}</blockquote>`;
       case 'list': {
-        const items = block.items.map((item) => html`<li>${inline(item)}</li>`);
+        const items = block.items.map((item) => html`<li>${inline(item, admin)}</li>`);
         return block.numbered ? html`<ol>${items}</ol>` : html`<ul>${items}</ul>`;
       }
     }
@@ -369,7 +379,7 @@ export function richHtml(blocks: readonly Block[]): Html {
 }
 
 // Neighbours that share a link are in one <a>, and in there those that share bold in one <strong>.
-function inline(spans: readonly Span[]): Html {
+function inline(spans: readonly Span[], admin: Admin | undefined): Html {
   return html`${runs(spans, (span) => span.link).map((linked) => {
     const words = runs(linked, (span) => span.bold).map((strong) => {
       const inside = runs(strong, (span) => span.italic).map((em) => {
@@ -378,7 +388,10 @@ function inline(spans: readonly Span[]): Html {
       });
       return strong[0]!.bold ? html`<strong>${inside}</strong>` : html`${inside}`;
     });
-    return linked[0]!.link === undefined ? html`${words}` : html`<a href="${linked[0]!.link}">${words}</a>`;
+    if (linked[0]!.link === undefined) return html`${words}`;
+    if (!admin) return html`<a href="${linked[0]!.link}">${words}</a>`;
+    const link = html`<a href="${linked[0]!.link}" target="_blank" rel="noopener">${words}</a>`;
+    return admin.addresses ? html`${link} (${linked[0]!.link})` : link;
   })}`;
 }
 

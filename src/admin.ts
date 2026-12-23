@@ -46,6 +46,7 @@ import {
   entryGonePage,
   entryListPage,
   filledAs,
+  formattedIn,
   lineEndings,
   ourId,
   pastePage,
@@ -1094,7 +1095,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       };
       return { label: field.label, then: shown(then), now: shown(now) };
     }
-    const read = (data: Data) => filledAs(store, field, data) ?? '(empty)';
+    const read = (data: Data): string | Html => formattedIn(field, data, true) ?? filledAs(store, field, data) ?? '(empty)';
     const change = { label: field.label, then: read(then), now: read(now) };
     if (field.kind !== 'reference' || change.then !== change.now) return change;
     const target = store.getType(field.target!)!;
