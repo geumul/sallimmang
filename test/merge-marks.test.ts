@@ -282,3 +282,21 @@ test('a second press of my Save, with my change already in, is saved and says so
   assert.equal(nothing.statusCode, 303);
   assert.doesNotMatch(nothing.headers.location as string, /saved=1/, 'I changed nothing: no saved=1');
 });
+
+test('the lines are inside the box after Saved. (or Nothing was saved), words are in quotes, numbers are not, long text keeps its breaks', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', steps: 'one', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza Dhal', steps: 'first, a line long enough that it is over eighty letters in all\nsecond, which goes under it on its own line', cook_time: 9 }, 'admin');
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', steps: 'one', cook_time: '5' }));
+  assert.equal(res.statusCode, 303);
+  assert.equal(res.headers.location, `${URL}${id}?moved=title%2Csteps%2Ccook_time&to=2&theirs=2`);
+
+  const page = await send('GET', res.headers.location as string);
+  assert.match(page.body, /<div role="status" tabindex="-1" autofocus><p>Nothing was saved from this page\.<\/p>/);
+  assert.match(page.body, /Title is “Monza Dhal” now, changed by the admin while you had this open\./);
+  assert.match(page.body, /Cook time is 9 now, changed by the admin while you had this open\./);
+  assert.match(page.body, /<details><summary>Show the new Steps<\/summary><p>first, a line long enough that it is over eighty letters in all<br>second, which goes under it on its own line<\/p><\/details>/);
+  assert.match(page.body, /Steps was changed by the admin while you had this open\./);
+});
