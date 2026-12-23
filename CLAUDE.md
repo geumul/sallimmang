@@ -70,6 +70,14 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 16. A day with a time is stored as `2026-12-24T19:00` (#169): one way to write each minute, so their order as text is their
     order in time. It's the clock where the thing happens. No zone is kept, guessed or converted to. If one is ever needed
     it goes next to it.
+17. Nothing unpublished goes into `entry` (#160). A type with `publishing` on can have changes waiting in `waiting`: only
+    the boxes that were changed, each with a mark of what was published when somebody last saved it with that on the screen.
+    Publishing puts them on the entry as it is by then, and a box that's published as something else meanwhile is refused,
+    never overwritten. The mark is of the stored value, not of a form's text, so it outlives a change to the forms. What's
+    waiting has no `ref` rows and isn't looked at by type changes or deletes: the validator has its say at publishing. A
+    deleted entry keeps it and brings it back. Thrown away it's kept 30 days, and brought back it waits, never published. A
+    new entry that isn't published is a row there and nothing else, and freezes its type's keys like any entry. Removing a
+    field's values takes them out of `waiting` too. Publishing can't be turned off while something waits.
 
 ## Rules for the code
 

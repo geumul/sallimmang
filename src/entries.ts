@@ -48,7 +48,7 @@ export function lookupIn(store: Store): Lookup {
 }
 
 // A picture somebody sends has to be one that's kept for this field. A held one is dropped after a day.
-function withPictures(store: Store, type: TypeRecord, checked: Validation): Validation {
+export function withPictures(store: Store, type: TypeRecord, checked: Validation): Validation {
   if (!checked.ok) return checked;
   const gone = type.fields.flatMap((field): FieldError[] => {
     if (field.kind !== 'picture' || field.hidden || !Object.hasOwn(checked.data, field.key)) return [];

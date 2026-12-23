@@ -1,0 +1,270 @@
+// Saving a change without publishing it, and publishing it (#160). `entry` is what apps get and nothing unpublished goes
+// in there: what's waiting holds only the boxes that were changed, and publishing puts those on the entry as it is by
+// then. A box that was published as something else meanwhile is refused, never overwritten.
+//
+// No route calls this yet (#199). The screens are #200 and #201.
+
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { lookupIn, withPictures, type SentBox } from './entries.ts';
+import { entryName } from './entry-name.ts';
+import { markOf } from './marks.ts';
+import type { Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
+import { validateEntry, type FieldError, type Lookup } from './validate.ts';
+
+export type Refused =
+  | { ok: false; reason: 'no-type' }
+  | { ok: false; reason: 'no-entry' }
+  // Publishing is off for this type.
+  | { ok: false; reason: 'off' }
+  // There's nothing to publish, throw away or bring back: somebody did already.
+  | { ok: false; reason: 'nothing-waiting' }
+  // Saved since the page was opened. Show it again.
+  | { ok: false; reason: 'stale' }
+  // These boxes were changed two ways, and nothing was written.
+  | { ok: false; reason: 'clash'; keys: string[] }
+  | { ok: false; reason: 'invalid'; message: string; fields: FieldError[] };
+
+// `waiting` is what waits for the entry now, not there if nothing does.
+export type Kept = { ok: true; id: string; waiting?: Waiting } | Refused;
+
+// A box of the form, as for a plain Save (#127). `opened` is the mark of what it showed, which is what's waiting if
+// anything is. `live` is the mark of what the page said apps get, for a box where that's something else.
+export type WaitingBox = SentBox & { live?: string };
+
+// What a box is published as, or was when it was changed. The value and not the text of a form, so that a later version
+// that shows a value another way doesn't find everything changed. An empty box is the same whether it's there or not.
+function valueMark(value: unknown): string {
+  const sorted = (_: string, part: unknown): unknown =>
+    typeof part === 'object' && part !== null && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort()) : part;
+  return markOf(JSON.stringify(value ?? null, sorted));
+}
+
+// `hasOwn`, because `constructor` is a legal key.
+const at = (data: Data, key: string): unknown => (Object.hasOwn(data, key) ? data[key] : null);
+const same = (a: unknown, b: unknown): boolean => valueMark(a) === valueMark(b);
+
+// The type, if publishing is on for it.
+function publishingType(store: Store, typeKey: string): { ok: true; type: TypeRecord } | Refused {
+  const type = store.getType(typeKey);
+  if (!type) return { ok: false, reason: 'no-type' };
+  return type.publishing ? { ok: true, type } : { ok: false, reason: 'off' };
+}
+
+// A new entry that's waiting can be pointed at by another one that's waiting. Publishing them is in order.
+function lookupWaiting(store: Store): Lookup {
+  const published = lookupIn(store);
+  return (type, id) => {
+    const found = published(type, id);
+    return { ...found, found: found.found || store.getWaiting(type, id)?.isNew === true };
+  };
+}
+
+// Saving without publishing refuses only what can't be kept at all. An empty required box is fine until it's published.
+function checked(store: Store, type: TypeRecord, sent: Data): { ok: true; data: Data } | Refused {
+  const lenient = type.fields.map((field) => ({ ...field, required: false }));
+  const result = withPictures(store, type, validateEntry(lenient, sent, {}, lookupWaiting(store)));
+  return result.ok ? result : { ...result, reason: 'invalid' };
+}
+
+// A new entry that isn't published. `id` is the one an add form carries: the same again under it is the button pressed
+// twice, and anything else gets an id of its own.
+export function addWaiting(store: Store, typeKey: string, sent: Data, id?: string, by: Writer | null = null): Kept {
+  return store.transaction((): Kept => {
+    const found = publishingType(store, typeKey);
+    if (!found.ok) return found;
+    const valid = checked(store, found.type, sent);
+    if (!valid.ok) return valid;
+    const data = Object.fromEntries(Object.entries(valid.data).filter(([, value]) => value !== null));
+    const there = id === undefined ? undefined : store.getWaiting(typeKey, id);
+    if (there?.isNew && same(there.data, data)) return { ok: true, id: there.id, waiting: there };
+    const wanted = id !== undefined && store.isFreeId(id) ? id : randomUUID();
+    const was = Object.fromEntries(Object.keys(data).map((key) => [key, valueMark(null)]));
+    const waiting = store.putWaiting({ type: typeKey, id: wanted, isNew: true, data, was }, by);
+    return { ok: true, id: wanted, waiting };
+  });
+}
+
+// Save, don't publish. The boxes are merged by their marks, as `mergeEntry` does, onto what the form shows: what's
+// published with what's waiting on top. `shownOf` is what the form would show for an entry.
+export function saveWaiting(
+  store: Store,
+  typeKey: string,
+  id: string,
+  boxes: readonly WaitingBox[],
+  shownOf: (entry: Entry) => Map<string, string>,
+  by: Writer | null = null,
+): Kept {
+  return store.transaction((): Kept => {
+    const found = publishingType(store, typeKey);
+    if (!found.ok) return found;
+    const entry = store.getEntry(typeKey, id);
+    const waiting = store.getWaiting(typeKey, id);
+    if (!entry && !waiting?.isNew) return { ok: false, reason: 'no-entry' };
+    if (boxes.length === 0) return { ok: false, reason: 'stale' };
+
+    const live = entry?.data ?? {};
+    const page = entry ?? { id, type: typeKey, version: 0, data: {}, createdAt: waiting!.at, updatedAt: waiting!.at };
+    const shown = shownOf({ ...page, data: { ...live, ...waiting?.data } });
+    const published = shownOf({ ...page, data: live });
+    const mine: [string, unknown][] = [];
+    // The boxes that were saved with what's published now on the screen.
+    const saw = new Set<string>();
+    const clashes: string[] = [];
+    for (const box of boxes) {
+      if (box.opened === undefined) return { ok: false, reason: 'stale' };
+      const there = markOf(shown.get(box.key) ?? '');
+      const typed = markOf(box.text);
+      if (box.opened === there) {
+        if (typed !== box.opened) mine.push([box.key, box.value]);
+      } else if (typed !== box.opened && typed !== there) clashes.push(box.key);
+      if ((box.live ?? box.opened) === markOf(published.get(box.key) ?? '')) saw.add(box.key);
+    }
+    if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
+    const valid = checked(store, found.type, Object.fromEntries(mine));
+    if (!valid.ok) return valid;
+
+    const data: Data = { ...waiting?.data };
+    const was: Record<string, string> = { ...waiting?.was };
+    for (const [key] of mine) data[key] = valid.data[key];
+    for (const key of Object.keys(data)) {
+      // Put back to what's published: nothing is waiting in this box any more.
+      if (same(data[key], at(live, key))) {
+        delete data[key];
+        delete was[key];
+      } else if (saw.has(key) || !Object.hasOwn(was, key)) was[key] = valueMark(at(live, key));
+    }
+
+    if (entry && Object.keys(data).length === 0) {
+      if (waiting) store.removeWaiting(id);
+      return { ok: true, id };
+    }
+    // As for a save (#183): nothing different, so nothing is written, and the name and time on it stay.
+    const values = waiting !== undefined && isDeepStrictEqual(data, waiting.data);
+    if (values && isDeepStrictEqual(was, waiting.was)) return { ok: true, id, waiting };
+    const kept = store.putWaiting({ type: typeKey, id, isNew: !entry, data, was }, values ? 'same' : by);
+    return { ok: true, id, waiting: kept };
+  });
+}
+
+// `seen` is what the page showed: the version of what's waiting, and of the entry if it's been published before. Stricter
+// than a Save on purpose: if either has moved, somebody would send out what they haven't looked at.
+export function publish(
+  store: Store,
+  typeKey: string,
+  id: string,
+  seen: { waiting: number; entry?: number },
+  by: Writer | null = null,
+): Kept {
+  return store.transaction((): Kept => {
+    const found = publishingType(store, typeKey);
+    if (!found.ok) return found;
+    const { type } = found;
+    const waiting = store.getWaiting(typeKey, id);
+    if (!waiting) return { ok: false, reason: 'nothing-waiting' };
+    const entry = store.getEntry(typeKey, id);
+    if (!entry && !waiting.isNew) return { ok: false, reason: 'no-entry' };
+    if (waiting.version !== seen.waiting || entry?.version !== seen.entry) return { ok: false, reason: 'stale' };
+
+    const live = entry?.data ?? {};
+    const sent: Data = {};
+    // What waits for a removed field. Nobody sees it, so there's nobody to ask: it goes along (rule 4), or what's
+    // published stays.
+    const carried: Data = {};
+    const clashes: string[] = [];
+    for (const [key, value] of Object.entries(waiting.data)) {
+      if (same(value, at(live, key))) continue;
+      const field = type.fields.find((one) => one.key === key)!;
+      if (valueMark(at(live, key)) !== waiting.was[key]) {
+        if (!field.hidden) clashes.push(key);
+      } else if (!field.hidden) sent[key] = value;
+      else if (field.kind !== 'reference' || value === null || store.getEntry(field.target!, value as string)) carried[key] = value;
+    }
+    if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
+
+    const unpublished = type.fields.flatMap((field): FieldError[] => {
+      const target = field.kind === 'reference' ? at(sent, field.key) : null;
+      if (typeof target !== 'string' || target === id || store.getEntry(field.target!, target)) return [];
+      const other = store.getWaiting(field.target!, target);
+      if (!other?.isNew) return [];
+      const shape = { id: target, type: other.type, version: 0, data: other.data, createdAt: other.at, updatedAt: other.at };
+      return [{ key: field.key, message: `Publish "${entryName(store, store.getType(other.type)!, shape, 'every')}" first.` }];
+    });
+    if (unpublished.length > 0) {
+      return { ok: false, reason: 'invalid', message: unpublished.map((one) => one.message).join(' '), fields: unpublished };
+    }
+
+    const lookup = lookupIn(store);
+    const result = withPictures(
+      store,
+      type,
+      // It may point at itself, and a new one isn't there yet.
+      validateEntry(type.fields, sent, live, (target, to) =>
+        target === typeKey && to === id ? { ...lookup(target, to), found: true } : lookup(target, to),
+      ),
+    );
+    if (!result.ok) return { ...result, reason: 'invalid' };
+
+    // First, so that the id is free for a new one.
+    store.removeWaiting(id);
+    const data = { ...result.data, ...carried };
+    if (!entry) return { ok: true, id: store.createEntry(typeKey, data, id, by).id };
+    const written = store.updateEntry(typeKey, id, entry.version, data, by);
+    // Read in this transaction, so it can't have moved.
+    if (!written.ok) throw new Error(`entry ${id} moved while it was being published`);
+    return { ok: true, id };
+  });
+}
+
+// `version` is of what's waiting, as the page showed it. It's kept 30 days. A new entry goes with it.
+export function throwAway(store: Store, typeKey: string, id: string, version: number, by: Writer | null = null): Kept {
+  return store.transaction((): Kept => {
+    const found = publishingType(store, typeKey);
+    if (!found.ok) return found;
+    const waiting = store.getWaiting(typeKey, id);
+    if (!waiting) return { ok: false, reason: 'nothing-waiting' };
+    if (!waiting.isNew && !store.getEntry(typeKey, id)) return { ok: false, reason: 'no-entry' };
+    if (waiting.version !== version) return { ok: false, reason: 'stale' };
+    store.throwWaiting(typeKey, id, by);
+    return { ok: true, id };
+  });
+}
+
+// What was thrown away waits again. It's never published by this. If something else is waiting by now, the two are put
+// together, unless a box was changed two ways.
+export function bringBack(store: Store, typeKey: string, version: number, by: Writer | null = null): Kept {
+  return store.transaction((): Kept => {
+    const found = publishingType(store, typeKey);
+    if (!found.ok) return found;
+    const thrown = store.getThrown(typeKey, version);
+    if (!thrown) return { ok: false, reason: 'nothing-waiting' };
+    const { id, isNew } = thrown;
+    const entry = store.getEntry(typeKey, id);
+    if (!entry && !isNew) return { ok: false, reason: 'no-entry' };
+    const current = store.getWaiting(typeKey, id);
+
+    const data: Data = { ...current?.data };
+    const was: Record<string, string> = { ...current?.was };
+    const clashes: string[] = [];
+    for (const [key, value] of Object.entries(thrown.data)) {
+      if (Object.hasOwn(data, key)) {
+        if (!same(data[key], value)) clashes.push(key);
+      } else if (!entry || !same(value, at(entry.data, key))) {
+        data[key] = value;
+        was[key] = thrown.was[key]!;
+      }
+    }
+    if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
+
+    // Somebody published all of it since: there's nothing left to wait.
+    if (entry && Object.keys(data).length === 0) {
+      store.forgetThrown(version);
+      return { ok: true, id };
+    }
+    if (current) store.forgetThrown(version);
+    else store.unthrow(version);
+    // A new version either way, so a page from before it was thrown away is stale.
+    const kept = store.putWaiting({ type: typeKey, id, isNew, data, was }, current ? by : 'same');
+    return { ok: true, id, waiting: kept };
+  });
+}

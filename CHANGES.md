@@ -3,6 +3,14 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 8. It's changed to when the new version first opens your file, with a copy made first as always. 0.4.0 won't
+open it afterwards.
+
+- A type file can turn publishing on for a type. There's nothing to press yet: it's the groundwork for saving a change
+  without apps getting it.
+
 ## 0.4.0
 
 File layout: 7, the same as 0.3.0.

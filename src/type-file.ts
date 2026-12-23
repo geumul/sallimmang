@@ -20,14 +20,18 @@ import {
 // Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
 // is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
 // plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
-export const FILE_VERSION = 7;
+export const FILE_VERSION = 8;
 
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
 const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4, reference: 5, picture: 6, date_time: 7 };
 
+// And what can hold a type with publishing on. Absent is off, as in every older file.
+const VERSION_OF_PUBLISHING = 8;
+
 function versionFor(types: readonly TypeRecord[]): number {
   let version = 1;
   for (const type of types) {
+    if (type.publishing) version = Math.max(version, VERSION_OF_PUBLISHING);
     for (const field of type.fields) version = Math.max(version, VERSION_OF_KIND[field.kind] ?? FILE_VERSION);
   }
   return version;
@@ -45,7 +49,7 @@ export type FileField = {
   // Only a choice field has choices. Removed ones are in the file too, so their keys stay taken.
   choices?: FileChoice[];
 };
-export type FileType = { key: string; label: string; fields: FileField[] };
+export type FileType = { key: string; label: string; fields: FileField[]; publishing?: boolean };
 
 export type TypeFile = { ok: true; types: FileType[] } | { ok: false; message: string };
 
@@ -75,9 +79,10 @@ export function writeTypeFile(types: readonly TypeRecord[]): string {
   // Removed fields are in it. Without them their keys look free on the next machine.
   const file = {
     sallimmang: versionFor(types),
-    types: types.map(({ key, label, fields }) => ({
+    types: types.map(({ key, label, fields, publishing }) => ({
       key,
       label,
+      ...(publishing ? { publishing: true } : {}),
       fields: fields.map((field) => ({
         key: field.key,
         label: field.label,
@@ -131,6 +136,13 @@ export function readTypeFile(text: string): TypeFile {
     refuseTwice(types.map((type) => type.key), 'The file');
     // A kind the file's own version doesn't have yet is refused here, not left for the type rules to call "not a kind".
     for (const type of types) {
+      if (type.publishing && file.sallimmang < VERSION_OF_PUBLISHING) {
+        throw new NotReadable(
+          `Type "${type.key}" has publishing on, which a file saved as version ${file.sallimmang} can't hold. ` +
+            `If you wrote it by hand, change "sallimmang" at the top to ${VERSION_OF_PUBLISHING} and load it again. ` +
+            'Otherwise, save the file again from a sallimmang that has publishing.',
+        );
+      }
       for (const field of type.fields) {
         const needs = VERSION_OF_KIND[field.kind];
         // A kind that isn't known at all is not this check's business: the type rules say it isn't one of the kinds.
@@ -162,7 +174,7 @@ function unreadable(why: string): { ok: false; message: string } {
 function readType(value: unknown, i: number): FileType {
   const where = `Type ${i + 1}`;
   if (!isObject(value)) throw new NotReadable(`${where} has to be an object, in { }.`);
-  onlyNames(value, ['key', 'label', 'fields'], where);
+  onlyNames(value, ['key', 'label', 'fields', 'publishing'], where);
   const key = textIn(value, 'key', where);
   const label = textIn(value, 'label', where);
   if (!Array.isArray(value.fields)) throw new NotReadable(`${where} ("${key}") needs "fields", a list.`);
@@ -182,7 +194,7 @@ function readType(value: unknown, i: number): FileType {
     };
   });
   refuseTwice(fields.map((field) => field.key), `"${key}"`);
-  return { key, label, fields };
+  return { key, label, fields, ...(yesNoIn(value, 'publishing', where) ? { publishing: true } : {}) };
 }
 
 function readChoices(value: unknown, spot: string): FileChoice[] {
@@ -276,7 +288,11 @@ function load(store: Store, types: readonly FileType[]): LoadResult {
     const result = write(store, type, before);
     if (!result.ok) refused.push({ key: type.key, label: before?.label ?? type.label, message: result.message, entries: result.entries });
     else if (before) loaded.push({ key: type.key, label: type.label, what: 'changed', changes: changesTo(store, before, result.type) });
-    else loaded.push({ key: type.key, label: type.label, what: 'new', changes: visible(result.type.fields).map(newField) });
+    else {
+      const changes = visible(result.type.fields).map(newField);
+      if (result.type.publishing) changes.push(publishingChange(result.type));
+      loaded.push({ key: type.key, label: type.label, what: 'new', changes });
+    }
   }
   // Now that they're all in. Two types may point at each other, so neither could be checked while it was alone. Only
   // the ones that were written: the rest are as they were.
@@ -324,10 +340,11 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
       ...(target === undefined ? {} : { target }),
       ...(choices === undefined ? {} : { choices: choices.map(({ key, label, removed }) => ({ key, label, hidden: removed })) }),
     }));
+  const publishing = type.publishing === true;
   // References are checked once every type in the file is in, because two of them may point at each other.
   return before
-    ? changeType(store, type.key, { version: before.version, label: type.label, fields, removed }, true)
-    : createType(store, { key: type.key, label: type.label, fields, removed }, true);
+    ? changeType(store, type.key, { version: before.version, label: type.label, fields, removed, publishing }, true)
+    : createType(store, { key: type.key, label: type.label, fields, removed, publishing }, true);
 }
 
 function visible(fields: readonly FieldDef[]): FieldDef[] {
@@ -353,10 +370,19 @@ function isSame(here: TypeRecord, there: FileType): boolean {
   );
   return (
     here.label === there.label &&
+    (here.publishing === true) === (there.publishing === true) &&
     mine.length === theirs.length &&
     mine.every((field, i) => field === theirs[i]) &&
     there.fields.every((field) => !field.removed || hidden.has(field.key)) &&
     removedChoicesHidden
+  );
+}
+
+function publishingChange({ label, publishing }: TypeRecord): TypeLoadChange {
+  return plain(
+    publishing
+      ? `Publishing is turned on for "${label}": a change can be saved without apps getting it.`
+      : `Publishing is turned off for "${label}": what's saved is what apps get.`,
   );
 }
 
@@ -392,6 +418,7 @@ function choiceChanges(old: FieldDef, field: FieldDef): TypeLoadChange[] {
 function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoadChange[] {
   const changes: TypeLoadChange[] = [];
   if (before.label !== after.label) changes.push(plain(`"${before.label}" is called "${after.label}" now.`));
+  if (before.publishing !== after.publishing) changes.push(publishingChange(after));
 
   const gone: FieldDef[] = [];
   for (const field of after.fields) {
