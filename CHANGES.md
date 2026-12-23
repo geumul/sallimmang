@@ -3,7 +3,7 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.3.0
 
 File layout: 7.
 
@@ -14,7 +14,12 @@ It makes room for people and changes nothing else that's in your file.
   bring back are as they were.
 - Everybody can have a login of their own. Under **People**, add somebody and send them the link you get: they choose a
   password with it. An editor adds and changes entries, an owner does everything else too. Earlier saves then say who
-  it was. The admin password goes on working, and until you add somebody the login page looks the same as before.
+  it was. The password you start it with goes on working, the pages call it the server password now. Until you add
+  somebody the login page looks the same as before.
+- When somebody leaves, take them out on their page. It lists the tokens they made, and everybody whose password they may know
+  because of a link they made. If they knew the server password, change that too.
+- **Put a copy back, and somebody you took out since is in again.** Look under People after. People's passwords are in the
+  file, scrambled.
 
 ## 0.2.1
 

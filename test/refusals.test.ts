@@ -274,6 +274,9 @@ async function collect(t: TestContext): Promise<string> {
     store.takeOut(dee.person.id);
     say('The name of somebody who was taken out', await add('Dee'));
     say('Changing somebody who was taken out', await admin('POST', `/admin/people/${dee.person.id}`, { form: { name: 'Dee Kim' } }));
+    say('Nothing ticked under what somebody left', await admin('POST', `/admin/people/${dee.person.id}/out`, { form: {} }));
+    say('Letting somebody back in from a page that is too old', await admin('POST', `/admin/people/${dee.person.id}`, { form: { back: 'yes', kind: 'editor', form: 'x', seen: 'x' } }));
+    say('Letting somebody back in who is in', await admin('POST', `/admin/people/${bo.person.id}`, { form: { back: 'yes', kind: 'editor', form: 'x', seen: 'x' } }));
   }
 
   section('Admin: tokens');

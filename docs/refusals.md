@@ -105,11 +105,23 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The name of somebody who was taken out**
 
-> Dee was taken out, and the name stays theirs. Add something to tell them apart.
+> Dee was taken out. Let them back in from their page. If it's somebody else, add something to tell them apart.
 
 **Changing somebody who was taken out**
 
 > Dee was taken out, so nothing was changed.
+
+**Nothing ticked under what somebody left**
+
+> Nothing was ticked, so nothing was changed. Tick what should go, then press the button again.
+
+**Letting somebody back in from a page that is too old**
+
+> Dee wasn't let back in. Since this page was opened, they were in and taken out again. If they should be in, press the button again.
+
+**Letting somebody back in who is in**
+
+> Bo is in already, so nothing was changed.
 
 ## Admin: tokens
 

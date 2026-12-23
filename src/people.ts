@@ -48,7 +48,18 @@ export function foldName(name: string): string {
 // when it was a link before. `by`
 // is who that is, null for the admin password. It must never be in an address we log.
 export function makeLink(store: Store, person: number, by: number | null, secret = randomBytes(32).toString('base64url')): string | undefined {
-  if (wasLink(secret) || !store.invite(person, hashOf(secret), by)) return undefined;
+  return handOut(secret, () => store.invite(person, hashOf(secret), by));
+}
+
+// Somebody who was taken out is in again, once they've used the link this makes. Their old password stays dead. Undefined
+// when they aren't out.
+export function letBackIn(store: Store, person: number, options: { kind: PersonKind; by: number | null; secret: string }): string | undefined {
+  const { kind, by, secret } = options;
+  return handOut(secret, () => store.letBackIn(person, kind, hashOf(secret), by));
+}
+
+function handOut(secret: string, write: () => boolean): string | undefined {
+  if (wasLink(secret) || !write()) return undefined;
   handedOut.add(hashOf(secret));
   return secret;
 }
@@ -68,10 +79,27 @@ export function secretFor(form: string, whom: string): string {
   return createHmac('sha256', LINK_KEY).update(JSON.stringify([form, whom])).digest('base64url');
 }
 
-// How things stand for somebody's password. Another one than on the page that was open: a link was used or made meanwhile.
+// How things stand for somebody's password. Another one than on the page that was open: a link was used or made meanwhile,
+// or they were taken out or let back in.
 export function linkMark(store: Store, person: Person): string {
   const link = store.listInvites().find((invite) => invite.person === person.id);
-  return hashOf(JSON.stringify([person.password?.set, link?.hash])).slice(0, 16);
+  return hashOf(JSON.stringify([person.password?.set, link?.hash, person.out])).slice(0, 16);
+}
+
+// Who somebody may be in as, with who made the link that person's password came from. Whoever makes a link can open it
+// themselves, and then make links as that person. So it goes on from link to link in the order they were used, and stops
+// for a person once their password comes from somebody it doesn't reach. A link you make yourself changes nothing. Only the
+// last link of each isn't enough: Ana sets a password as Zed for Bo, Zed gets a new link from Kim, and nothing leads from
+// Ana to Bo any more. When a link was made doesn't matter, because it ends when its maker's password does: whoever could be
+// in as the maker then still can when it's used.
+export function mayBeInAs(store: Store, id: number): Map<number, number> {
+  const reached = new Map<number, number>();
+  for (const { person, by } of store.usedLinks()) {
+    if (person === id || person === by) continue;
+    if (by !== null && (by === id || reached.has(by))) reached.set(person, by);
+    else reached.delete(person);
+  }
+  return reached;
 }
 
 // Who a link is for. Chat apps open links to draw a preview, so looking doesn't use it up.

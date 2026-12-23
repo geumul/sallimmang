@@ -361,13 +361,16 @@ sudo systemctl reload caddy
 The lines after `END` bring Caddy back if it stops by itself too, which its package doesn't do.
 
 Now open `https://recipes.example.com/admin`, with your domain in it, from your own computer. Log in with the password
-from step 3. Your editors get the same two things from you, the address and that password. The first time can take a
+from step 3. The first time can take a
 minute while Caddy gets the certificate. If the page doesn't come, the reason is in the last lines of one of these:
 
 ```
 sudo journalctl -u caddy -n 30
 sudo journalctl -u sallimmang -n 30
 ```
+
+Your editors don't need that password. Add each of them [under **People**](#a-login-for-everybody), from that address, and
+send them the link you get.
 
 ### Change the password or a setting
 
@@ -382,8 +385,8 @@ The password is what comes after `SALLIMMANG_PASSWORD=`. Letters, numbers and da
 sudo systemctl restart sallimmang
 ```
 
-If you're changing the password because somebody left, look under **Tokens** in the admin too. A token they copied
-still works until you delete it.
+If you're changing the password because somebody left who knew it, take them out [under **People**](#a-login-for-everybody)
+too, and look at what was made with the server password under **Tokens**. A token they copied still works until you delete it.
 
 ### The copies on a server
 
@@ -429,6 +432,24 @@ new layout, that copy is your way back.
 
 nginx or anything else does too. It has to do https, send everything on to `http://127.0.0.1:3000` with the `Host` it
 got, and let 62 MB through for pictures (nginx stops at 1 MB unless you set `client_max_body_size`).
+
+## A login for everybody
+
+The password you start sallimmang with, the server password, opens everything. Keep it for whoever runs the server, and
+under **People** add everybody else. You get a link to send them: it works once, for 7 days, and they choose their own password
+with it. Earlier saves then say who it was.
+
+- **An editor** adds, changes and deletes entries. What they delete can be brought back for 30 days, and they can't delete
+  anything for good.
+- **An owner** also does types, tokens, people and deleting for good.
+
+There's no mail in sallimmang. Somebody who forgot their password asks an owner for a new link. Once they've used it, links
+they made themselves that nobody has used stop working.
+
+**When somebody leaves,** open their page under **People** and choose **Take out**. They're out on their next click. The page
+lists the tokens they made, and everybody whose password they may know because of a link they made. Nothing happens to those
+unless you tick them. If one of them should stay, tick them too and let them back in from their page: they choose a new password,
+and nobody gets in with the old one meanwhile. If they knew the server password, change that too.
 
 ## Bring in a spreadsheet
 
@@ -519,6 +540,13 @@ from a type stays until you choose **Remove its values** on that type's page.
 
 After any of these, give them what `npm run copy` makes and not `sallimmang.sqlite` itself: a little of what you deleted can stay
 behind in there, and the copy leaves it out.
+
+**People's passwords are in it too,** scrambled so nobody can read them, but somebody with the file can keep guessing at a
+short one. So a copy is for people you'd trust with that.
+
+**After you put a copy back, look under People.** It has everybody as they were that day, so somebody you took out since is
+in again, with their old password. Copies sallimmang made have no links and no logins in them, and everybody logs in
+again. A file you copied yourself, with sallimmang stopped, still has both.
 
 **To update sallimmang** (on a server set up as above, do [this](#update-it-on-a-server) instead):
 
