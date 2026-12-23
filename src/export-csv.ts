@@ -15,6 +15,10 @@ const TEXT_KINDS = new Set(['text', 'long_text', 'choice', 'reference']);
 // Digits and the marks that a spreadsheet reads as a number, a date or a time.
 const MARKS = /^[\s\d.,:/$%()+\-eE]+$/;
 
+// A phone number written with dashes, 010-1234-5678: a spreadsheet keeps it as it is (checked in LibreOffice), so it goes
+// without a quote. Without the dashes it's a number to a spreadsheet, and gets one.
+const DASHED_PHONE = /^0\d{1,2}-\d{3,4}-\d{4}$/;
+
 // A number that comes out of a spreadsheet as it went in: a plain one, short enough to be exact.
 function plainNumber(text: string): boolean {
   return text.length <= 15 && String(Number(text)) === text;
@@ -26,6 +30,7 @@ function needsQuote(text: string): boolean {
   const s = text.replace(/^'+/, '');
   if (/^[=@]/.test(s)) return true;
   if (/^[+-]/.test(s)) return !plainNumber(s);
+  if (DASHED_PHONE.test(s)) return false;
   return /^\s*[\d.,$(]/.test(s) && MARKS.test(s) && !plainNumber(s);
 }
 

@@ -180,8 +180,8 @@ A cell with several lines may arrive as one long line. LibreOffice copies it tha
 To take a type out, or to fill one in from a file you already have, use **Download all as CSV** at the top of its
 entries. The file has the same row of field names on top, so it can be opened in a spreadsheet and pasted back here.
 Text a spreadsheet would change (a formula, or digits and marks such as `01012345678` or `3/4`) has one `'` in front in
-the file, and paste takes it off again. Words such as `Jan 5` and `true` a spreadsheet still changes. Excel hasn't been
-tried with the file either.
+the file, and paste takes it off again. A phone number with dashes, such as `010-1234-5678`, is left as it is. Words such
+as `Jan 5` and `true` a spreadsheet still changes. Excel hasn't been tried with the file either.
 
 ## Get a deleted entry back
 

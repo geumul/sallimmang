@@ -168,7 +168,11 @@ test('a formula, or digits and marks a spreadsheet would change, gets one quote 
   assert.equal(guard('+82 10-1234-5678'), "'+82 10-1234-5678");
   assert.equal(guard('+821012345678'), "'+821012345678");
   assert.equal(guard('01012345678'), "'01012345678");
-  assert.equal(guard('010-1234-5678'), "'010-1234-5678");
+  // A dashed phone number is left alone, the way a spreadsheet keeps it; paste reads it as it is either way.
+  assert.equal(guard('010-1234-5678'), '010-1234-5678');
+  assert.equal(guard('02-123-4567'), '02-123-4567');
+  assert.equal(unguard('text', '010-1234-5678'), '010-1234-5678');
+  assert.equal(guard('01-02-2026'), "'01-02-2026");
   assert.equal(guard('3/4'), "'3/4");
   assert.equal(guard('1.50'), "'1.50");
   assert.equal(guard('1,234'), "'1,234");
