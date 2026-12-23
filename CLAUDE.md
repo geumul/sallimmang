@@ -59,10 +59,12 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     sallimmang makes has no links and no logins in it, or putting one back lets somebody in who was taken out. Whether a
     login still counts is looked up on every click. The admin password isn't a person and is never in the file.
     A link's secret is in its address, so `app.ts` keeps it out of the log. Whoever made a link can open it, so an owner
-    who's made an editor loses the ones nobody used, and one that was made is never made again (`handedOut`). Somebody who's
-    let back in starts over: a kind, a link, and the old password dead. Every link that was used stays in `used_link`, for
-    whom and by whom, and no row is changed or removed. Who Ana may be in as is worked out from all of them (`mayBeInAs`):
-    the last link of each person isn't enough, and what isn't kept can't be worked out later.
+    who's made an editor loses the ones nobody used. So does somebody with a new password: whoever had the old one may have
+    made them. One that was made is never made again (`handedOut`). Somebody who's let back in starts over: a kind, a
+    link, and the old password dead. Every link that was used stays in `used_link`, for whom and by whom, and no row is
+    changed or removed. Who Ana may be in as is worked out from all of them (`mayBeInAs`): the last link of each person
+    isn't enough, and what isn't kept can't be worked out later. That leans on unused links ending with their maker's
+    password. If they ever outlive it, `used_link` has to say when a link was made.
 
 ## Rules for the code
 

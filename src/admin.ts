@@ -1305,20 +1305,27 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // What somebody made, and who they may be in as. One of those who's out may have made a token: that one's named, and it's on
   // their page.
   function leftBy(request: FastifyRequest, person: Person): Left {
-    const [all, me, reached] = [store.listTokens(), byWhom(request), mayBeInAs(store, person.id)];
+    const [all, me, reached, unused] = [store.listTokens(), byWhom(request), mayBeInAs(store, person.id), unusedLinks()];
     const tokensOf = ({ id }: Person) => all.filter(({ by }) => by !== null && typeof by === 'object' && 'person' in by && by.person === id);
     const others = store.listPeople().filter((other) => reached.has(other.id));
     const people = others
       .filter((other) => other.password !== null)
-      .map((other) => ({ ...other, via: reached.get(other.id) === person.id ? undefined : store.getPerson(reached.get(other.id)!)!.name }))
+      .map((other) => ({ ...other, via: reached.get(other.id) === person.id ? undefined : store.getPerson(reached.get(other.id)!)!.name, madeFor: unused.get(other.id) ?? [] }))
       .sort((a, b) => Number(a.via !== undefined) - Number(b.via !== undefined) || (a.password!.set < b.password!.set ? 1 : -1));
     return {
       tokens: tokensOf(person),
       people: people.filter((other) => other.id !== me),
       gone: others.filter((other) => other.password === null && tokensOf(other).length > 0),
+      made: people.map((other) => ({ name: other.name, tokens: tokensOf(other) })).filter(({ tokens }) => tokens.length > 0),
       you: people.find((other) => other.id === me),
       unknown: all.some((token) => token.by === null),
     };
+  }
+
+  // For everybody who made a link for somebody else that nobody has used: the names it's for.
+  function unusedLinks(): Map<number | null, string[]> {
+    const links = store.listInvites().filter((invite) => invite.by !== invite.person);
+    return new Map([...Map.groupBy(links, (invite) => invite.by)].map(([by, theirs]) => [by, theirs.map((invite) => store.getPerson(invite.person)!.name)]));
   }
 
   function personAt(id: string): Person | undefined {
@@ -1337,12 +1344,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   }
 
   function personShown(request: FastifyRequest, person: Person): PersonShown {
-    const invites = store.listInvites();
     return {
       person,
       you: byWhom(request) === person.id,
-      link: invites.find((invite) => invite.person === person.id),
-      madeFor: invites.filter((invite) => invite.by === person.id && invite.person !== person.id).map((invite) => store.getPerson(invite.person)!.name),
+      link: store.listInvites().find((invite) => invite.person === person.id),
+      madeFor: unusedLinks().get(person.id) ?? [],
       left: leftBy(request, person),
       form: newForm(),
       seen: linkMark(store, person),

@@ -443,11 +443,13 @@ with it. Earlier saves then say who it was.
   anything for good.
 - **An owner** also does types, tokens, people and deleting for good.
 
-There's no mail in sallimmang. Somebody who forgot their password asks an owner for a new link.
+There's no mail in sallimmang. Somebody who forgot their password asks an owner for a new link. Once they've used it, links
+they made themselves that nobody has used stop working.
 
 **When somebody leaves,** open their page under **People** and choose **Take out**. They're out on their next click. The page
 lists the tokens they made, and everybody whose password they may know because of a link they made. Nothing happens to those
-unless you tick them. If they knew the server password, change that too.
+unless you tick them. If one of them should stay, tick them too and let them back in from their page: they choose a new password,
+and nobody gets in with the old one meanwhile. If they knew the server password, change that too.
 
 ## Bring in a spreadsheet
 

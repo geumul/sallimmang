@@ -85,9 +85,8 @@ export type Person = {
   password: { set: string } | null;
 };
 
-// A link somebody set a password with, for whom and by whom, null for the server password. `id` counts up, and `after` is
-// the last one that had been used when this one was made.
-export type UsedLink = { id: number; person: number; by: number | null; after: number };
+// A link somebody set a password with, for whom and by whom, null for the server password.
+export type UsedLink = { person: number; by: number | null };
 
 // A link that still works, for whom and by whom, null for the server password.
 export type Invite = { person: number; hash: string; by: number | null; made: string };
@@ -293,14 +292,12 @@ CREATE TABLE invite (
   person INTEGER PRIMARY KEY REFERENCES person(id),
   hash TEXT NOT NULL UNIQUE,
   made_by INTEGER REFERENCES person(id),
-  made TEXT NOT NULL,
-  made_after INTEGER NOT NULL
+  made TEXT NOT NULL
 );
 CREATE TABLE used_link (
   id INTEGER PRIMARY KEY,
   person INTEGER NOT NULL REFERENCES person(id),
   made_by INTEGER REFERENCES person(id),
-  made_after INTEGER NOT NULL,
   used TEXT NOT NULL
 );
 CREATE TABLE session (
@@ -1092,8 +1089,8 @@ export class Store {
       if (by !== null && !this.#personRow('id = ? AND out IS NULL', by)) return false;
       this.#db
         .prepare(
-          'INSERT INTO invite (person, hash, made_by, made, made_after) VALUES (?, ?, ?, ?, (SELECT coalesce(max(id), 0) FROM used_link)) ' +
-            'ON CONFLICT (person) DO UPDATE SET hash = excluded.hash, made_by = excluded.made_by, made = excluded.made, made_after = excluded.made_after',
+          'INSERT INTO invite (person, hash, made_by, made) VALUES (?, ?, ?, ?) ' +
+            'ON CONFLICT (person) DO UPDATE SET hash = excluded.hash, made_by = excluded.made_by, made = excluded.made',
         )
         .run(person, hash, by, now());
       return true;
@@ -1106,18 +1103,17 @@ export class Store {
     return row && toPerson(row);
   }
 
-  // Uses a link up. The password there was and the logins made with it end here.
+  // Uses a link up. The password there was ends here, and so does what it was good for: the logins, and the links they made
+  // that nobody has used. Somebody else may have had that password, and made one to come back with.
   acceptInvite(hash: string, password: string): Person | undefined {
     return this.transaction(() => {
       const person = this.invited(hash);
       if (!person) return undefined;
       this.#db
-        .prepare(
-          'INSERT INTO used_link (person, made_by, made_after, used) SELECT person, made_by, made_after, ? FROM invite WHERE hash = ?',
-        )
+        .prepare('INSERT INTO used_link (person, made_by, used) SELECT person, made_by, ? FROM invite WHERE hash = ?')
         .run(now(), hash);
       this.#db.prepare('UPDATE person SET password = ?, password_set = ? WHERE id = ?').run(password, now(), person.id);
-      this.#db.prepare('DELETE FROM invite WHERE hash = ?').run(hash);
+      this.#db.prepare('DELETE FROM invite WHERE hash = ? OR made_by = ?').run(hash, person.id);
       this.#db.prepare('DELETE FROM session WHERE person = ?').run(person.id);
       return this.getPerson(person.id);
     });
@@ -1125,7 +1121,7 @@ export class Store {
 
   // Every link that was ever used, the first one first.
   usedLinks(): UsedLink[] {
-    return this.#db.prepare('SELECT id, person, made_by AS by, made_after AS after FROM used_link ORDER BY id').all() as UsedLink[];
+    return this.#db.prepare('SELECT person, made_by AS by FROM used_link ORDER BY id').all() as UsedLink[];
   }
 
   // `password` is the hash that was checked. Checking takes a moment, and by now they may be out or have another one.

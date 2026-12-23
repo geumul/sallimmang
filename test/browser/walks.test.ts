@@ -81,10 +81,12 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   // Somebody with one of everything to leave, and the same for somebody who's out.
   const leaver = async (name: string) => {
     const { id } = must(addPerson(seeded, { name, kind: 'owner' })).person;
-    const invited = (whose: string) => makeLink(seeded, must(addPerson(seeded, { name: `${name.slice(0, 50)}${whose}`, kind: 'editor' })).person.id, id)!;
-    must(await setPassword(seeded, invited(' in'), 'a long password'));
+    const invited = (whose: string, by = id) => makeLink(seeded, must(addPerson(seeded, { name: `${name.slice(0, 50)}${whose}`, kind: 'owner' })).person.id, by)!;
+    const letIn = must(await setPassword(seeded, invited(' in'), 'a long password')).person;
     invited(' waiting');
-    issueToken(seeded, { name: LONG, access: 'read', types: 'every', by: { person: id, name } });
+    // And whoever they let in has some too.
+    invited(' further', letIn.id);
+    for (const by of [{ person: id, name }, { person: letIn.id, name: letIn.name }]) issueToken(seeded, { name: LONG, access: 'read', types: 'every', by });
     return id;
   };
   const leaving = await leaver(`y${LONG.slice(0, 59)}`);

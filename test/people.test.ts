@@ -125,16 +125,18 @@ test('who somebody may be in as: whoever they let in, and on from there, until a
   // Zed's password is their own again. Yan's isn't.
   await link(zed, kim);
   assert.deepEqual(names(ana), ['Owen by Ana', 'Yan by Zed']);
-  // Made as Owen before Owen got a new one, and used after.
+  // Made as Owen before Owen got a new one, and kept for later: it ends with Owen's old password. Nobody else's does.
   const early = makeLink(store, zed.id, owen.id)!;
+  const other = makeLink(store, kim.id, yan.id)!;
   await link(owen, null);
-  assert.ok((await setPassword(store, early, GOOD)).ok);
-  assert.deepEqual(names(ana), ['Yan by Zed', 'Zed by Owen']);
+  assert.deepEqual(await setPassword(store, early, GOOD), { ok: false, reason: 'gone' });
+  assert.ok(linkFor(store, other));
+  assert.deepEqual(names(ana), ['Yan by Zed']);
   // Being out changes nothing, and being let back in is a link like any other.
   store.takeOut(yan.id);
-  assert.deepEqual(names(ana), ['Yan by Zed', 'Zed by Owen']);
+  assert.deepEqual(names(ana), ['Yan by Zed']);
   assert.ok((await setPassword(store, letBackIn(store, yan.id, { kind: 'owner', by: kim.id, secret: 'from kim' })!, GOOD)).ok);
-  assert.deepEqual(names(ana), ['Zed by Owen']);
+  assert.deepEqual(names(ana), []);
 });
 
 test('who somebody may be in as is everybody they can get into, whatever the order', (t) => {
@@ -142,16 +144,30 @@ test('who somebody may be in as is everybody they can get into, whatever the ord
   const ids = Array.from({ length: 6 }, (_, i) => add(store, `Person ${i}`).id);
   // The worst each of them can do: open every link they can see, and be whoever that lets them be.
   const inAs = new Map(ids.map((id) => [id, new Set([id])]));
-  const waiting = new Map<number, { hash: string; seenBy: number[] }>();
+  const waiting = new Map<number, { hash: string; by: number | null; seenBy: number[] }>();
+  // Without a password nobody makes a link: they're out, or haven't used the first one yet.
+  const [out, without] = [new Set<number>(), new Set(ids)];
+  const endLinksOf = (maker: number) => {
+    for (const [whom, link] of waiting) if (link.by === maker) waiting.delete(whom);
+  };
   let seed = 7;
   const pick = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
-  let [used, long] = [0, 0];
-  for (let step = 0; step < 3000; step++) {
+  let [used, long, taken] = [0, 0, 0];
+  for (let step = 0; step < 6000; step++) {
     const whom = ids[pick(6)]!;
     const link = waiting.get(whom);
-    if (link && pick(2) === 0) {
-      assert.ok(store.acceptInvite(link.hash, 'a hash'));
+    if (pick(12) === 0) {
+      store.takeOut(whom);
+      endLinksOf(whom);
       waiting.delete(whom);
+      out.add(whom);
+      without.add(whom);
+      taken++;
+    } else if (link && pick(2) === 0) {
+      assert.ok(store.acceptInvite(link.hash, 'a hash'));
+      endLinksOf(whom);
+      waiting.delete(whom);
+      without.delete(whom);
       used++;
       for (const id of ids) if (id !== whom) inAs.get(id)![link.seenBy.includes(id) ? 'add' : 'delete'](whom);
       for (const id of used % 10 === 0 ? ids : []) {
@@ -162,12 +178,20 @@ test('who somebody may be in as is everybody they can get into, whatever the ord
     } else {
       // Mostly each other, now and then the server password.
       const by = pick(8) === 0 ? null : ids[pick(6)]!;
+      if (by !== null && without.has(by)) continue;
       const hash = `link ${step}`;
-      assert.ok(store.invite(whom, hash, by));
-      waiting.set(whom, { hash, seenBy: ids.filter((id) => by !== null && inAs.get(id)!.has(by)) });
+      assert.ok(out.has(whom) ? store.letBackIn(whom, 'owner', hash, by) : store.invite(whom, hash, by));
+      out.delete(whom);
+      waiting.set(whom, { hash, by, seenBy: ids.filter((id) => by !== null && inAs.get(id)!.has(by)) });
+    }
+    // The links that work are the ones we think. Nobody has one in their pocket from somebody they can't be any more: it
+    // would let them in again, long after everybody on their page was dealt with.
+    assert.deepEqual(store.listInvites().map(({ hash }) => hash).sort(), [...waiting.values()].map(({ hash }) => hash).sort());
+    for (const { by, seenBy } of waiting.values()) {
+      for (const id of seenBy) assert.ok(!without.has(by!) && inAs.get(id)!.has(by!), `step ${step}`);
     }
   }
-  assert.ok(used > 500 && long > 20, `${used} ${long}`);
+  assert.ok(used > 1000 && long > 20 && taken > 300, `${used} ${long} ${taken}`);
 });
 
 test('folding a name twice is folding it once, and capitals never matter, for every character there is', () => {

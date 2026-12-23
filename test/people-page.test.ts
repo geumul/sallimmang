@@ -384,6 +384,55 @@ test('everybody they may be in as is on the one page, whoever let them in themse
   assert.equal(store.listPeople().every((one) => one.out !== null), true);
 });
 
+test('a link kept in a pocket: it ends with the password of whoever it was made as, and the page says how to be sure', async (t) => {
+  const { store, person, server, browser } = await setUp(t);
+  const ana = await person('Ana', 'owner');
+  const owen = await person('Owen', 'owner', ana.id);
+  const at = `/admin/people/${ana.id}/out`;
+  // Ana as Owen: somebody new, with a link kept for later, and a token.
+  const pocket = secretIn((await owen.post('/admin/people', { form: 'sam', name: 'Sam', kind: 'owner' })).link);
+  issueToken(store, { name: 'website', access: 'read+write', types: 'every', by: { person: owen.id, name: 'Owen' } });
+
+  const ask = says((await server.get(at)).html);
+  assert.match(ask, /If somebody should stay, take them out too, then let them back in\. With only a new link, Ana can be in as them until it's used\./);
+  assert.match(ask, /Take out Owen too, password set \d+ \w+\. Their unused links stop working: Sam/);
+  assert.match(ask, /Owen made tokens too, and it may have been Ana: website\. Check them under Tokens\./);
+  // Owen only gets a new link. Until it's used Ana is in as Owen, so she makes another one too.
+  const done = await server.post(at, { out: 'yes' });
+  assert.match(says((await server.get(done.to)).html), /Ana is taken out\. Owen made tokens too, and it may have been Ana: website\./);
+  const page = await server.get(`/admin/people/${owen.id}`);
+  assert.match(says(page.html), /Once they've chosen it, links they made that nobody has used stop working: Sam\./);
+  const fresh = await server.post(`/admin/people/${owen.id}`, { form: hidden(page.html, 'form'), seen: hidden(page.html, 'seen') });
+  const second = secretIn((await owen.post('/admin/people', { form: 'tim', name: 'Tim', kind: 'owner' })).link);
+  assert.ok(linkFor(store, pocket) && linkFor(store, second));
+  assert.match(says((await owen.get(`/admin/people/${owen.id}`)).html), /Once you've chosen it, links you made that nobody has used stop working: Sam, Tim\./);
+
+  assert.ok((await setPassword(store, secretIn(fresh.link), 'only Owen knows it')).ok);
+  for (const secret of [pocket, second]) {
+    const late = await browser('').post(`/admin/link/${secret}`, { password: GOOD, again: GOOD });
+    assert.notEqual(late.status, 303);
+    assert.match(says(late.html), /This link doesn't work any more/);
+  }
+  assert.equal(await logIn(store, 'Sam', GOOD), undefined);
+  assert.match(says((await server.get(`/admin/people/${ana.id}`)).html), /Taken out \d+ \w+\. Let Ana back in/);
+});
+
+test('out and back in with whoever let them in: no moment for the old password in between', async (t) => {
+  const { store, person, server } = await setUp(t);
+  const ana = await person('Ana', 'owner');
+  const owen = await person('Owen', 'owner', ana.id);
+  const pocket = secretIn((await owen.post('/admin/people', { form: 'sam again', name: 'Sam', kind: 'owner' })).link);
+  await server.post(`/admin/people/${ana.id}/out`, { out: 'yes', person: String(owen.id) });
+  assert.equal(linkFor(store, pocket), undefined);
+  const page = await server.get(`/admin/people/${owen.id}`);
+  const back = await server.post(`/admin/people/${owen.id}`, { back: 'yes', kind: 'owner', form: hidden(page.html, 'form'), seen: hidden(page.html, 'seen') });
+  assert.ok(back.link);
+  assert.equal((await owen.get('/admin')).status, 303);
+  assert.equal(await logIn(store, 'Owen', GOOD), undefined);
+  assert.ok((await setPassword(store, secretIn(back.link), 'only Owen knows it')).ok);
+  assert.match(says((await server.get(`/admin/people/${ana.id}`)).html), /Taken out \d+ \w+\. Let Ana back in/);
+});
+
 test('nobody takes themselves out, and somebody let in by who they take out hears it', async (t) => {
   const { store, person } = await setUp(t);
   const ana = await person('Ana', 'owner');
