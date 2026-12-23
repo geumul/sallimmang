@@ -10,6 +10,7 @@ File layout: 7.
 - A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
+- A long text box grows with what you write, so an article isn't read through a six-line window.
 - After a save, the entry's page says what the other person changed and was kept, one line per field, with who did it when
   that's known: `Price is 12 now, changed by the token website while you had this open.` It's there even when nothing of
   yours was saved, so an undo after Back doesn't go quiet.

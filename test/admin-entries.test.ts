@@ -156,7 +156,7 @@ test('a refused new entry names the field, keeps what was typed, and does not sa
   assert.match(res.body, /Cook time has to be a number, like 12 or 2\.5\./);
   assert.match(res.body, /href="#field-0"/);
   assert.match(res.body, /value="about ten"/);
-  assert.match(res.body, /<textarea id="field-1" name="f_steps" rows="6" cols="60">\nStir<\/textarea>/);
+  assert.match(res.body, /<textarea id="field-1" name="f_steps" rows="12" cols="60">\nStir<\/textarea>/);
   assert.equal(store.listEntries('recipe').entries.length, 0);
 });
 
@@ -192,7 +192,7 @@ test('saving a form unchanged leaves every stored value as it was, line breaks a
   });
   // The form as a browser sends it back: textareas in CRLF, and the text box as it showed the value.
   const shown = await send('GET', `/admin/types/recipe/entries/${made.id}`);
-  assert.match(shown.body, /<textarea id="field-0" name="f_title" rows="6" cols="60" required>\nline one\nline two<\/textarea>/);
+  assert.match(shown.body, /<textarea id="field-0" name="f_title" rows="12" cols="60" required>\nline one\nline two<\/textarea>/);
   const res = await send('POST', `/admin/types/recipe/entries/${made.id}`, {
     version: '1',
     f_title: 'line one\r\nline two',
