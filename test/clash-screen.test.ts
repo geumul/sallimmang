@@ -70,6 +70,11 @@ function shownOf(body: string): Record<string, string> {
   return Object.fromEntries([...body.matchAll(/name="t_(\w+)" value="([^"]+)"/g)].map((m) => [`t_${m[1]}`, m[2]!]));
 }
 
+// What the page says about its boxes: the marks they have by now, and which ones hold theirs.
+function boxMarksOf(body: string): Record<string, string> {
+  return Object.fromEntries([...body.matchAll(/name="([km]_\w+)" value="([^"]+)"/g)].map((m) => [m[1]!, m[2]!]));
+}
+
 // A browser's Save: every box as it stands, the marks it was opened on, and any answers on the screen.
 function save(form: { version: string; marks: Record<string, string> }, boxes: Record<string, string>, extra: Record<string, string> = {}) {
   return {
@@ -254,7 +259,7 @@ test('what only they changed stays marked as theirs: the line survives a re-show
   const boxes = { title: 'Dhal', steps: '', cook_time: '5' };
   const first = await send('POST', `${URL}${id}`, save(form, boxes));
   const shown = shownOf(first.body);
-  const kept = Object.fromEntries([...first.body.matchAll(/name="k_(\w+)" value="([^"]+)"/g)].map((m) => [`k_${m[1]}`, m[2]!]));
+  const kept = boxMarksOf(first.body);
   assert.ok(kept['k_cook_time'], 'the price box says what it showed');
 
   // The box now shows what's saved, so that is what the browser sends back.
@@ -290,7 +295,7 @@ async function theirsInMyBox(t: TestContext) {
   const form = await formOf(send, id);
   store.updateEntry('recipe', id, 1, { title: 'Daal', cook_time: 10 }, 'admin');
   const screen = (await send('POST', `${URL}${id}`, save(form, { title: 'Dhal', steps: '', cook_time: '5' }))).body;
-  const hidden = (body: string) => ({ ...shownOf(body), ...Object.fromEntries([...body.matchAll(/name="k_(\w+)" value="([^"]+)"/g)].map((m) => [`k_${m[1]}`, m[2]!])) });
+  const hidden = (body: string) => ({ ...shownOf(body), ...boxMarksOf(body) });
   return { store, send, id, form, screen, hidden };
 }
 
@@ -316,5 +321,20 @@ for (const [when, theirs] of [['on', 20], ['back to what it was', 5]] as const) 
     assert.equal(res.statusCode, 303);
     assert.equal(store.getEntry('recipe', id)!.data['cook_time'], theirs);
     assert.equal(store.getEntry('recipe', id)!.data['title'], 'Dhal');
+  });
+}
+
+for (const [what, typed] of [['type over', '7'], ['put back', '5']] as const) {
+  test(`I ${what} what was shown as theirs: that's my change, and it's saved without asking`, async (t) => {
+    const { store, send, id, form, screen, hidden } = await theirsInMyBox(t);
+    const boxes = { title: 'Dhal', steps: '', cook_time: typed };
+    // Title isn't picked yet, so the page comes back once more.
+    const again = await send('POST', `${URL}${id}`, save(form, boxes, hidden(screen)));
+    assert.equal(again.statusCode, 422);
+
+    const res = await send('POST', `${URL}${id}`, save(form, boxes, { ...hidden(again.body), pick_title: 'yours' }));
+
+    assert.equal(res.statusCode, 303);
+    assert.equal(store.getEntry('recipe', id)!.data['cook_time'], Number(typed));
   });
 }

@@ -925,8 +925,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const now = store.getEntry(type.key, request.params.id);
       if (!now) return sendHtml(reply, 404, gone(type.key, request.params.id));
       const saved = valuesOf(type, now);
-      // Theirs is shown in the box, but its mark stays what the form was opened on: the save then sees it as theirs, and says so.
-      for (const key of result.kept) values.set(key, saved.get(key) ?? '');
+      // Theirs is in the box now, so that's what the box is marked with: what's typed over it from here is a change of ours.
+      for (const key of result.kept) {
+        values.set(key, saved.get(key) ?? '');
+        marks.set(key, markOf(saved.get(key) ?? ''));
+      }
       const login = loginOf(request);
       const you = login !== undefined && login !== 'server password' ? login.id : undefined;
       const by = result.currentVersion === version + 1 ? store.savedBy(type.key, now.id) : null;

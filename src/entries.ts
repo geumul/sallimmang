@@ -119,8 +119,8 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
 // form sent none), and the value the validator reads.
 // `pick` is what the clash screen was answered with, and `shown` the mark of what's saved then (`shown` absent when the screen wasn't
 // shown). A pick counts only while what's saved is still `shown`: if it has moved on, the question is asked again.
-// `kept` is the mark of what the clash screen showed as theirs, when it kept theirs for this box (`k_<key>`): a box still
-// holding that is theirs, and the save says so.
+// `kept` is there when the clash screen put theirs in this box (`k_<key>`). `opened` is the mark of that by then. It only decides
+// what the saved page says, never what's saved.
 export type SentBox = { key: string; text: string; value: unknown; opened?: string; pick?: 'yours' | 'theirs'; shown?: string; kept?: string };
 
 // A plain Save from a form that was opened on an older version (#127). Each box is compared by mark with what it was
@@ -172,17 +172,14 @@ export function mergeEntry(
         }
         continue;
       }
-      // The box still holds what the clash screen showed as theirs: it isn't a change of ours, whatever they've done since.
-      const holdsTheirs = mine === box.kept;
-      if (holdsTheirs && mine !== box.opened) {
-        keys.push(box.key);
-        theirsOnly.push(box.key);
-        continue;
-      }
       if (box.opened === there) {
         if (mine !== box.opened) {
           pairs.push([box.key, box.value]);
           ours = true;
+        } else if (box.kept !== undefined) {
+          // The clash screen put theirs in this box, and it was left at that: the saved page says so.
+          keys.push(box.key);
+          theirsOnly.push(box.key);
         }
         continue;
       }
