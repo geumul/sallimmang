@@ -55,22 +55,26 @@ export type Picker = {
 
 // The clash screen. `fields` are the fields both changed, with the pick so far and the mark of what was saved when the screen
 // showed it (`shown`, sent back as t_<key>). `by` is set only on the screen that's just been shown: who saved over the box,
-// for the alert. `kept` are the fields only the other person changed, which the boxes now show as they are saved.
+// for the alert. `kept` are the fields only the other person changed, which the boxes showed as they were saved, each
+// with the mark of what was shown (sent back as k_<key>).
 export type ClashShown = {
   fields: ReadonlyMap<string, { pick?: 'yours' | 'theirs'; shown: string }>;
   by?: Saver;
-  kept?: readonly string[];
+  kept?: ReadonlyMap<string, string>;
 };
 
 // The clash screen as a form sent it back, so a pick survives whatever hands the form back (clause 7). Undefined when no
 // field was asked about.
 export function clashedIn(type: TypeRecord, sent: URLSearchParams): ClashShown | undefined {
   const fields = new Map<string, { pick?: 'yours' | 'theirs'; shown: string }>();
+  const kept = new Map<string, string>();
   for (const field of visibleFieldsOf(type)) {
+    const theirs = sent.get(`k_${field.key}`);
+    if (theirs !== null) kept.set(field.key, theirs);
     const answer = clashAnswer(sent, field.key);
     if (answer.shown !== undefined) fields.set(field.key, { pick: answer.pick, shown: answer.shown });
   }
-  return fields.size === 0 ? undefined : { fields };
+  return fields.size === 0 ? undefined : { fields, kept };
 }
 
 // What a form said about finding.
@@ -739,7 +743,7 @@ ${
         const error = errorOf.get(field.key);
         const at = field === landing ? line : undefined;
         const clashed = form.clash?.fields.get(field.key);
-        const kept = form.clash?.by !== undefined && form.clash.kept?.includes(field.key);
+        const kept = form.clash?.by !== undefined && form.clash.kept?.has(field.key);
         // Changed by them only: the box shows what's saved, and says who changed it.
         const who = form.clash?.by;
         const note = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
@@ -747,8 +751,10 @@ ${
           field.kind === 'picture'
             ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
             : fieldBox(field, i, value, error, at, form.pickers.get(field.key), note);
-        // The mark of what's saved now, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
-        const keptMark = form.clash?.kept?.includes(field.key) && entry ? html`<input type="hidden" name="k_${field.key}" value="${markOf(valuesOf(form.type, entry).get(field.key) ?? '')}">` : '';
+        // The mark of what was shown as theirs, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
+        // It goes along with every page that hands the form back, a refusal too.
+        const theirMark = form.clash?.kept?.get(field.key);
+        const keptMark = theirMark === undefined ? '' : html`<input type="hidden" name="k_${field.key}" value="${theirMark}">`;
         return html`${box}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, entry)}${keptMark}`;
       })
 }

@@ -933,7 +933,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // What was answered stays on the screen with its answer, until every clash is answered (#127 clause 7).
       const fields = new Map(clashedIn(type, sent)?.fields);
       for (const key of result.clashes) fields.set(key, { shown: markOf(saved.get(key) ?? '') });
-      return sendForm(reply, 422, { type, entry: now, values, version, marks, clash: { fields, by: writtenBy(by, you), kept: result.kept } });
+      return sendForm(reply, 422, { type, entry: now, values, version, marks, clash: { fields, by: writtenBy(by, you), kept: new Map(result.kept.map((key) => [key, markOf(saved.get(key) ?? '')])) } });
     }
     // The entry as it is now, so a stale form can show what someone else saved.
     const entry = store.getEntry(type.key, request.params.id);

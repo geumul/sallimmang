@@ -172,6 +172,13 @@ export function mergeEntry(
         }
         continue;
       }
+      // The box still holds what the clash screen showed as theirs: it isn't a change of ours, whatever they've done since.
+      const holdsTheirs = mine === box.kept;
+      if (holdsTheirs && mine !== box.opened) {
+        keys.push(box.key);
+        theirsOnly.push(box.key);
+        continue;
+      }
       if (box.opened === there) {
         if (mine !== box.opened) {
           pairs.push([box.key, box.value]);
@@ -180,12 +187,6 @@ export function mergeEntry(
         continue;
       }
       if (mine === box.opened) {
-        keys.push(box.key);
-        theirsOnly.push(box.key);
-        continue;
-      }
-      // Shown as theirs by the clash screen, and still that: theirs, and said so. Otherwise it's the same change made twice.
-      if (box.kept === there && mine === there) {
         keys.push(box.key);
         theirsOnly.push(box.key);
         continue;

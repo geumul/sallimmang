@@ -282,3 +282,39 @@ test('three clashes are named in a list, and the screen asks for one pick each',
   assert.match(res.body, /<a href="#field-0">Title<\/a>, <a href="#field-1">Steps<\/a> and <a href="#field-2">Cook time<\/a> were changed/);
   assert.match(res.body, /Pick one for each\./);
 });
+
+// The clash screen puts what only they changed into the box. That box is still theirs on every page after.
+async function theirsInMyBox(t: TestContext) {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await formOf(send, id);
+  store.updateEntry('recipe', id, 1, { title: 'Daal', cook_time: 10 }, 'admin');
+  const screen = (await send('POST', `${URL}${id}`, save(form, { title: 'Dhal', steps: '', cook_time: '5' }))).body;
+  const hidden = (body: string) => ({ ...shownOf(body), ...Object.fromEntries([...body.matchAll(/name="k_(\w+)" value="([^"]+)"/g)].map((m) => [`k_${m[1]}`, m[2]!])) });
+  return { store, send, id, form, screen, hidden };
+}
+
+test("another refusal in between doesn't forget which box is theirs: the saved page still says it", async (t) => {
+  const { send, id, form, screen, hidden } = await theirsInMyBox(t);
+  const refused = await send('POST', `${URL}${id}`, save(form, { title: '', steps: '', cook_time: '10' }, { ...hidden(screen), pick_title: 'yours' }));
+  assert.equal(refused.statusCode, 422);
+
+  const res = await send('POST', `${URL}${id}`, save(form, { title: 'Dhal', steps: '', cook_time: '10' }, { ...hidden(refused.body), pick_title: 'yours' }));
+
+  assert.equal(res.statusCode, 303);
+  const saved = await send('GET', String(res.headers['location']));
+  assert.match(saved.body, /Cook time is 10 now/);
+});
+
+for (const [when, theirs] of [['on', 20], ['back to what it was', 5]] as const) {
+  test(`they move it ${when} after it was shown: kept, and nobody is told I changed it`, async (t) => {
+    const { store, send, id, form, screen, hidden } = await theirsInMyBox(t);
+    store.updateEntry('recipe', id, 2, { title: 'Daal', cook_time: theirs }, 'admin');
+
+    const res = await send('POST', `${URL}${id}`, save(form, { title: 'Dhal', steps: '', cook_time: '10' }, { ...hidden(screen), pick_title: 'yours' }));
+
+    assert.equal(res.statusCode, 303);
+    assert.equal(store.getEntry('recipe', id)!.data['cook_time'], theirs);
+    assert.equal(store.getEntry('recipe', id)!.data['title'], 'Dhal');
+  });
+}
