@@ -675,6 +675,7 @@ ${
 <fieldset>
 <legend>Types</legend>
 <p>The program gets the entries of the types you tick, and no others. A type you make later isn't one of them. Ticking a type doesn't tick the ones it points at.</p>
+<p>Putting the token in a web page? Only a Read token works there, and it's public: anyone who opens the page can copy it and read everything in the ticked types, not only what the page shows.</p>
 ${types.map((type) => typeBox(type, labels, sent?.types.includes(type.key) === true))}
 </fieldset>
 <p><button class="main">Make token</button></p>
