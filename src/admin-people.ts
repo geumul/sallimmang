@@ -245,8 +245,8 @@ ${
   people.length === 0
     ? ''
     : html`<fieldset>
-<legend>People whose password came from a link ${name} made, or from somebody ${name} let in</legend>
-<p>${name} may have used that link themselves.</p>
+<legend>People whose password ${name} may know</legend>
+<p>${name} may have opened their link and chosen the password.</p>
 ${people.map((other) => html`<p><input type="checkbox" id="person_${other.id}" name="person" value="${other.id}"> <label for="person_${other.id}">Take out ${other.name} too, ${other.via === undefined ? '' : `link made by ${other.via}, `}password set ${personDay(other.password!.set)}</label></p>`)}
 </fieldset>`
 }

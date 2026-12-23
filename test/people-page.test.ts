@@ -299,7 +299,7 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   assert.match(words, /Ana is logged out on their next click and can't log in\. Their name stays on what they saved\. Their unused links stop working: Eve\./);
   assert.match(words, /Delete website, made \d+ \w+\. Whatever uses it stops working\./);
   // The newest first.
-  assert.match(words, /People whose password came from a link Ana made, or from somebody Ana let in Ana may have used that link themselves\./);
+  assert.match(words, /People whose password Ana may know Ana may have opened their link and chosen the password\./);
   assert.match(words, /Take out Cleo too, password set \d+ \w+ Take out Bo too, password set \d+ \w+ Take out Dee too, link made by Bo, password set/);
   assert.match(words, /If Ana knows the server password, change that too, and check the tokens and links made with it\./);
   assert.doesNotMatch(words, /before people had names|ours|Your own password/);
