@@ -123,6 +123,23 @@ test("a change that's none once it's turned isn't waiting any more", async (t) =
   assert.equal(store.getWaiting('story', id), undefined);
 });
 
+test('a new entry that was never published is turned, a deleted one too', async (t) => {
+  const { store, turn } = await paper(t);
+  const [there, gone] = ['There', 'Gone'].map((title) => {
+    const kept = addWaiting(store, 'story', { title, body: STARS });
+    assert.ok(kept.ok && kept.waiting);
+    return { id: kept.id, version: kept.waiting.version };
+  });
+  assert.ok(store.deleteNewEntry('story', gone!.id, gone!.version).ok);
+
+  assert.ok(turn().ok);
+  assert.equal(store.getNewEntry('story', there!.id)!.data.body, TURNED);
+  assert.equal(store.getDeleted('story', gone!.id)!.entry.data.body, TURNED);
+  assert.ok(store.bringBackNewEntry('story', gone!.id, gone!.version));
+  assert.ok(publish(store, 'story', gone!.id, { waiting: store.getWaiting('story', gone!.id)!.version }).ok);
+  assert.equal(store.getEntry('story', gone!.id)!.data.body, TURNED);
+});
+
 test("what can't be turned is refused, and nothing is written", async (t) => {
   const { store, turn } = await paper(t);
   const { id } = store.createEntry('story', { title: '*', body: '*' });
