@@ -175,3 +175,25 @@ test('a type file with one is version 8, and one that says 7 is told so', async 
   assert.ok(!old.ok);
   assert.match(old.message, /Field "body" of "article" is formatted text, which a file saved as version 7 can't hold\./);
 });
+
+test('the admin shows it formatted, one heading level down, with links in a new tab, and says how the marks are written', async (t) => {
+  const { store, send } = await paper(t);
+  const text = '## The pier\n\nIt is **new** [open](https://a.example)\n\n### Small\n\n- one\n- two';
+  assert.equal((await send('POST', ENTRIES, { f_title: 'Pier', f_body: text })).status, 303);
+  const [entry] = store.listEntries('article', { limit: 1 }).entries;
+  const id = entry!.id;
+
+  // The form keeps the marks in its box, and says how they're written under it, tied to the box.
+  const form = (await send('GET', `${ENTRIES}/${id}`)).page;
+  assert.match(form, /<textarea id="field-1"[^>]*aria-describedby="field-1-marks"[^>]*>\n## The pier/);
+  assert.match(form, /<span id="field-1-marks">Marks: \*\*bold\*\*/);
+
+  // Pages that show it: the delete page, with the words and the headings formatted, and no marks left in them.
+  const deleting = (await send('GET', `${ENTRIES}/${id}/delete`)).page;
+  assert.match(deleting, /<h3>The pier<\/h3>/);
+  assert.match(deleting, /<h4>Small<\/h4>/);
+  assert.match(deleting, /<strong>new<\/strong>/);
+  assert.match(deleting, /<a href="https:\/\/a\.example" target="_blank" rel="noopener">open<\/a>/);
+  assert.match(deleting, /<ul><li>one<\/li><li>two<\/li><\/ul>/);
+  assert.doesNotMatch(deleting, /\*\*new\*\*/);
+});

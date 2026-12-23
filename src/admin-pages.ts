@@ -129,6 +129,7 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 /* It has the keyboard only so that it's read out. There's nothing to press, and a ring makes it look like a second box. */
 #found:focus-visible { outline: none; }
 /* A white sheet for what a person fills in or reads through. */
+.formatted { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }
 .sheet label { display: inline-block; margin-bottom: 0.25rem; font-weight: 600; }
