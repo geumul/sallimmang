@@ -351,6 +351,10 @@ export function wordsOfRich(stored: string): string {
     .replace(/\\(.)|\*+|\[|\]\([^)]*\)/g, '$1');
 }
 
+// What can stand between two letters of a word in a text that's kept, as a pattern: the end of a link, bold and italic going on or
+// off, the start of a link, a \ in front of a real mark. In that order, because writeRich writes them so.
+export const MARKS_BETWEEN = String.raw`(?:\]\([^)]*\))?\*{0,3}\[?\\?`;
+
 // The HTML of a text as a person reads it on a page of the admin (#208): a heading one level down, so an article's
 // `##` is an h3 under the page's h2, and a link opens in a new tab, so pressing it doesn't lose what's typed. With
 // `addresses`, where each link goes is written after it.
