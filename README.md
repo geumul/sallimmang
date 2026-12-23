@@ -14,11 +14,17 @@ From nothing to your own recipe in your own script.
 Windows, PowerShell), type `node --version` and press Enter. If the number is below 24, or you're told there's
 no such command, install it from [nodejs.org](https://nodejs.org), then open a new terminal.
 
-**2. Get sallimmang.**
+**2. Get sallimmang.** Open the [latest release](https://github.com/geumul/sallimmang/releases/latest), and under
+**Assets** download **Source code (zip)**. Unzip it. Then open a terminal in the folder that has `package.json` in it:
+
+- Windows: open that folder in File Explorer, click the address bar, type `powershell` and press Enter. Unzipping can
+  leave a folder inside another of the same name: you want the inner one.
+- Mac: in Terminal, type `cd` and a space, drag the folder onto the window, and press Enter.
+- Linux: `cd` into it.
+
+There, type:
 
 ```
-git clone https://github.com/geumul/sallimmang.git
-cd sallimmang
 npm install
 ```
 
@@ -248,6 +254,10 @@ the copy can be broken.
 **Before you update sallimmang,** stop it and copy the file. A newer version may change how the file is laid out when it
 first starts, and after that the older one won't open it. [CHANGES.md](CHANGES.md) says when that
 happens, and what else is different. The number of yours is at the bottom of every admin page, and the first line it prints.
+
+A newer zip unzips into a new folder, so do step 2 again there. It has none of your data in it: before you start it,
+copy `sallimmang.sqlite` from the old folder into the new one. If you already started it and it's empty, nothing's lost: your data is still in the old
+folder. Stop it, and put that file over the empty one as below.
 
 To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
 left next to a copy scrambles it, and nothing warns you.
