@@ -302,3 +302,35 @@ for (const apart of [150, 500]) {
     assert.match((await server.page.textContent('body'))!, /Logged in as Bo[^]*Your password is set\./);
   });
 }
+
+// Which button Enter presses is the browser's choice, and the Find buttons of a big reference come before Save (#171).
+test('with a Find button on the form, Enter saves from any other box and finds from its own', async (t) => {
+  const path = newPath();
+  const seeded = openStore(path);
+  must(createType(seeded, { label: 'Person', fields: [field('Name', 'text', { required: true })] }));
+  must(createType(seeded, { label: 'Recipe', fields: [field('Cook', 'reference', { target: 'person' }), field('Title', 'text')] }));
+  seeded.transaction(() => {
+    for (let i = 0; i < 200; i++) must(createEntry(seeded, 'person', { name: `Person ${i}` }));
+    must(createEntry(seeded, 'person', { name: LONG }));
+  });
+  const soup = must(createEntry(seeded, 'recipe', { title: 'Soup' })).entry;
+  seeded.close();
+  const { page } = await open(t, path);
+  await page.goto('/admin/login');
+  await logIn(page);
+  await page.goto(`/admin/types/recipe/entries/${soup.id}`);
+
+  await page.fill('[name=f_title]', 'Stew');
+  await Promise.all([page.waitForURL('**?saved=1'), page.press('[name=f_title]', 'Enter')]);
+
+  await page.fill('[name=q_cook]', LONG.slice(0, 20));
+  await Promise.all([page.waitForEvent('load'), page.press('[name=q_cook]', 'Enter')]);
+  assert.equal(await page.evaluate('document.activeElement.name'), 'q_cook');
+  assert.match((await page.textContent('#notyet'))!, /^Not saved yet\./);
+  assert.deepEqual(await accessibilityProblems(page), []);
+  assert.ok(((await page.evaluate('document.documentElement.scrollWidth')) as number) <= 375);
+
+  await page.check(`label:has-text("${LONG}") input`);
+  await Promise.all([page.waitForURL('**?saved=1'), press(page, 'Save entry')]);
+  assert.equal(await page.isChecked(`label:has-text("${LONG}") input`), true);
+});

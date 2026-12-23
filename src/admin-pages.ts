@@ -130,6 +130,10 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }
 .sheet label { display: inline-block; margin-bottom: 0.25rem; font-weight: 600; }
+.sheet .picks label { font-weight: 400; }
+.sheet .picks label:has(> input[type=radio]) { display: flex; align-items: baseline; gap: 0.25rem; }
+.sheet .picks label[for] { font-weight: 600; }
+.sheet .picks span.find { margin: 0; }
 .sheet label span { color: var(--muted); font-weight: 400; }
 .sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
 .sheet span[id$=-error] { display: inline-block; margin-top: 0.25rem; color: var(--danger); }
