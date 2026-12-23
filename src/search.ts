@@ -110,7 +110,13 @@ export async function searchEntries(
       since.push(...matching(store, fields, wanted, [one]));
     }
   }
-  const all = [...since, ...found.filter(({ entry }) => store.getEntry(type.key, entry.id)?.version === entry.version)];
+  // New ones that aren't published go in by their numbers, as far down as this page has read (#201).
+  const read = found.length > limit ? found.at(-1)!.seq : 0;
+  const news = type.publishing
+    ? matching(store, fields, wanted, store.newEntries(type.key).filter(({ seq }) => seq >= read && (options.before === undefined || seq < options.before)))
+    : [];
+  const all = [...since, ...found.filter(({ entry }) => store.getEntry(type.key, entry.id)?.version === entry.version), ...news];
+  if (news.length > 0) all.sort((a, b) => b.seq - a.seq);
   const shown = all.slice(0, limit);
   const last = all.length > limit ? shown.at(-1) : found.length > limit ? found.at(-1) : undefined;
   return { entries: shown.map(({ entry }) => entry), next: last?.seq ?? null };
@@ -129,7 +135,7 @@ export function readSome(store: Store, typeKey: string, fields: readonly FieldDe
 }
 
 function matching(store: Store, fields: readonly FieldDef[], wanted: readonly Wanted[], some: readonly Found[]): Found[] {
-  const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, some.map(({ entry }) => entry)) : new Map<string, string>();
+  const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, fields, some.map(({ entry }) => entry)) : new Map<string, string>();
   const [formatted, plain] = [fields.filter((field) => field.kind === 'rich_text'), fields.filter((field) => field.kind !== 'rich_text')];
   return some.filter(({ entry }) => {
     // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.
@@ -152,10 +158,17 @@ function readAs(field: FieldDef, { data }: Entry, names: ReadonlyMap<string, str
   return field.kind === 'date_time' ? dayTimeShown(stored) : stored;
 }
 
-// The name of everything these entries point at, by id.
-function pointedNames(store: Store, entries: readonly Entry[]): Map<string, string> {
+// The name of everything these entries point at, by id. A new one that isn't published has no rows that say what it
+// points at, so that's read from its boxes.
+function pointedNames(store: Store, fields: readonly FieldDef[], entries: readonly Entry[]): Map<string, string> {
   const names = new Map<string, string>();
-  const byType = Map.groupBy(store.targetsOf(entries.map((entry) => entry.id)).values(), (target) => target.type);
+  const targets = [...store.targetsOf(entries.map((entry) => entry.id)).values()];
+  const unpublished = entries.filter((entry) => entry.version === 0);
+  if (unpublished.length > 0) {
+    const ids = unpublished.flatMap((entry) => fields.filter((field) => field.kind === 'reference').map((field) => textIn(entry.data, field.key)));
+    targets.push(...store.entriesWithIds(ids).values());
+  }
+  const byType = Map.groupBy(targets, (target) => target.type);
   for (const [key, targets] of byType) {
     namesOf(store, store.getType(key)!, targets, 'every').forEach(([name], i) => names.set(targets[i]!.id, name ?? ''));
   }

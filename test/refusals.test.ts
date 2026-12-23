@@ -4,6 +4,7 @@
 //
 // A new refusal only shows up in the file once it has a case here.
 
+import { addWaiting } from '../src/publishing.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -580,6 +581,27 @@ async function collect(t: TestContext): Promise<string> {
     const type = store.getType('recipe')!;
     store.updateType('recipe', { label: type.label, fields: type.fields, publishing: false });
     say('Saving from a page opened before publishing was turned off', await admin('POST', url, { form: sent() }));
+  }
+
+  section('Admin: an entry that was never published');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Dish', fields: [title], publishing: true }).ok);
+    const dish: FieldChange = { label: 'Dish', kind: 'reference', required: false, target: 'dish' };
+    assert.ok(createType(store, { label: 'Menu', fields: [title, dish], publishing: true }).ok);
+    const waits = addWaiting(store, 'dish', { title: 'Dal' });
+    assert.ok(waits.ok);
+    const id = '11111111-1111-4111-8111-111111111111';
+    say('Publishing one that points at it', await admin('POST', '/admin/types/menu/entries', { form: { id, w: '0', f_title: 'Lunch', f_dish: waits.id, publish: '1' } }));
+    say('Pasting a row that points at it', await admin('POST', '/admin/types/menu/entries/paste', { form: { id, text: 'Title\tDish\nLunch\tDal' } }));
+    const type = store.getType('dish')!;
+    say('Unticking publishing while it waits', await admin('POST', '/admin/types/dish', { form: { version: String(type.version), label: 'Dish', from_0: 'title', label_0: 'Title', kind_0: 'text' } }));
+    assert.ok(store.deleteNewEntry('dish', waits.id, waits.waiting!.version).ok);
+    say('Saving a form of it after it was deleted', await admin('POST', `/admin/types/dish/entries/${waits.id}`, { form: { version: '0', w: '0', f_title: 'Dal' } }));
+    store.updateType('dish', { label: type.label, fields: type.fields, publishing: false });
+    const deleted = String(store.getDeleted('dish', waits.id)!.entry.version);
+    say('Bringing it back after publishing was turned off, from a page that did not say', await admin('POST', `/admin/types/dish/entries/deleted/${waits.id}`, { form: { version: deleted } }));
+    say('Adding from a page opened before publishing was turned off', await admin('POST', '/admin/types/dish/entries', { form: { id, w: '0', f_title: 'Dal' } }));
   }
 
   section('Deleted entries');

@@ -10,7 +10,7 @@ import { personTime } from './person-time.ts';
 export const waitingList = (typeKey: string): string => `/admin/types/${typeKey}/entries?waiting=1`;
 
 // A row of the list: the entry by what apps call it, when it was last changed and by whom, and in which fields.
-export type WaitingRow = { id: string; name: string; at: string; by: Writer | null; fields: readonly string[] };
+export type WaitingRow = { id: string; name: string; at: string; by: Writer | null; fields: readonly string[]; neverOut: boolean };
 
 export function waitingListPage(type: TypeRecord, rows: readonly WaitingRow[], total: number, next: number | null): Html {
   const list = `/admin/types/${type.key}/entries`;
@@ -23,7 +23,7 @@ ${
     : html`<p class="quiet">${total} in all, last changed first. Apps don't get these changes until somebody publishes them.</p>
 <ul class="rows" role="list">${rows.map(
         (row) => html`<li><a href="${list}/${row.id}"><b>${row.name}</b><span class="hush">, </span><span class="when">changed <time datetime="${row.at}">${personTime(row.at)}</time>${row.by === null ? '' : ` ${who(row.by)}`}</span></a>${
-          row.fields.length === 0 ? '' : html`<p>Changed: ${row.fields.join(', ')}</p>`
+          row.neverOut ? html`<p>Never published.</p>` : row.fields.length === 0 ? '' : html`<p>Changed: ${row.fields.join(', ')}</p>`
         }</li>`,
       )}</ul>
 ${next === null ? '' : html`<p><a href="${waitingList(type.key)}&before=${next}">Older changes</a></p>`}`

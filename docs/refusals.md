@@ -728,6 +728,42 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved. Publishing was turned off for Recipe while you had this open, so saving now goes straight to apps. Press Save entry if that's what you want.
 
+## Admin: an entry that was never published
+
+**Publishing one that points at it**
+
+> Not published: 1 field needs fixing.
+>
+> - Publish "Dal" first.
+
+**Pasting a row that points at it**
+
+> Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
+>
+> - Row 2, "Dish": it says "Dal". Publish "Dal" first.
+
+**Unticking publishing while it waits**
+
+> 1 entry of "Dish" has a change that isn't published. Publish it or throw it away first. An entry that was never published is deleted instead.
+>
+> These entries are in the way (each opens in a new tab):
+>
+> \[the entries, by name, as links\]
+>
+> Show them (opens in a new tab)
+
+**Saving a form of it after it was deleted**
+
+> This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Save, don't publish: it's saved as a new entry, not published. To have the old one back instead, open Deleted entries at the end of the list.
+
+**Bringing it back after publishing was turned off, from a page that did not say**
+
+> Not brought back. This was never published, and publishing is off for Dish now, so bringing it back sends it to apps. Press Bring back again if that's what you want.
+
+**Adding from a page opened before publishing was turned off**
+
+> Not saved. Publishing was turned off for Dish while you had this open, so saving now goes straight to apps. Press Add entry if that's what you want.
+
 ## Deleted entries
 
 **Bringing back an entry whose choice is gone, and what it points at is deleted too**

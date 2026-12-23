@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import sharp from 'sharp';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
+import { addWaiting } from '../../src/publishing.ts';
 import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Store } from '../../src/store.ts';
@@ -86,6 +87,11 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   change(`Thrown ${LONG}`);
   seeded.throwWaiting('recipe', entry.id, 'admin');
   change(`Waiting ${LONG}`);
+  // And two that were never published: one waiting, one deleted.
+  const unpublished = (title: string) => must(addWaiting(seeded, 'recipe', { title })).id;
+  const waits = unpublished(`New ${LONG}`);
+  const dropped = unpublished(`Dropped ${LONG}`);
+  must(seeded.deleteNewEntry('recipe', dropped, seeded.getWaiting('recipe', dropped)!.version));
   // As long as a name can be, and its link is looked at twice: by a stranger, and by who made it.
   const person = must(addPerson(seeded, { name: LONG.slice(0, 60), kind: 'owner' })).person;
   const link = `/admin/link/${makeLink(seeded, person.id, null)}`;
@@ -145,7 +151,10 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `${list}/${entry.id}/saves/remove`,
     `${list}?waiting=1`,
     `${list}/${entry.id}/throw-away`,
+    `${list}/${waits}`,
+    `${list}/${waits}/delete`,
     `${list}/deleted`,
+    `${list}/deleted/${dropped}`,
     `${list}/deleted/${gone.id}`,
     `${list}/deleted/${gone.id}/remove`,
     '/admin/tokens',
@@ -162,7 +171,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   await page.goto(`${list}/paste`);
   await page.fill('textarea', `Title\tServes\n${LONG}\t2`);
   await press(page, 'Check these rows');
-  await page.getByRole('button', { name: /^Add 1 entry/ }).waitFor();
+  await page.getByRole('button', { name: /^Publish 1 entry/ }).waitFor();
   await look('the paste preview');
 
   // The page with the link, and its box is where the keyboard is.

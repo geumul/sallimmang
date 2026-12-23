@@ -115,7 +115,8 @@ export type UsedLink = { person: number; by: number | null };
 export type Invite = { person: number; hash: string; by: number | null; made: string };
 
 // An entry that was deleted and can still be brought back: what it was at that moment. `by` is null when nobody said.
-export type Deleted = { entry: Entry; at: string; by: Writer | null };
+// `neverOut`: it was never published, so bringing it back doesn't make it an entry apps get (#201).
+export type Deleted = { entry: Entry; at: string; by: Writer | null; neverOut: boolean };
 
 // How long a deleted entry is kept. After that it's gone, from the pages and then from the file.
 export const DAYS_KEPT = 30;
@@ -447,6 +448,7 @@ type PastRow = Omit<EntryRow, 'id'> & {
   gone_by_person: number | null;
 };
 type WaitingRow = {
+  n: number;
   entry: string;
   type: string;
   new: number;
@@ -539,6 +541,11 @@ function toEntry(row: EntryRow): Entry {
 
 function entryOf(row: PastRow): Entry {
   return toEntry({ ...row, id: row.entry, seq: 0 });
+}
+
+// A new entry that isn't published, shaped like one that is. It has no version: that's how a form tells them apart.
+function newEntryOf(row: WaitingRow): Entry {
+  return { id: row.entry, type: row.type, version: 0, data: JSON.parse(row.data) as Data, createdAt: row.saved, updatedAt: row.saved };
 }
 
 export class Store {
@@ -872,23 +879,98 @@ export class Store {
     return rows.map((row) => row.entry);
   }
 
-  // How many entries that are out have something waiting.
+  // New entries that aren't published (#201), shaped like entries, the last saved first. `seq` is from the same counter as
+  // an entry's, so the two go in one list. For the admin only: the API reads `entry`.
+  newEntries(type: string): { entry: Entry; seq: number }[] {
+    const rows = this.#db
+      .prepare('SELECT * FROM waiting WHERE type = ? AND thrown IS NULL AND new = 1 ORDER BY version DESC')
+      .all(type) as WaitingRow[];
+    return rows.map((row) => ({ entry: newEntryOf(row), seq: row.version }));
+  }
+
+  getNewEntry(type: string, id: string): Entry | undefined {
+    const row = this.#db.prepare('SELECT * FROM waiting WHERE entry = ? AND thrown IS NULL AND new = 1 AND +type = ?').get(id, type) as
+      | WaitingRow
+      | undefined;
+    return row && newEntryOf(row);
+  }
+
+  countNewEntries(type: string): number {
+    const row = this.#db.prepare('SELECT count(*) AS n FROM waiting WHERE type = ? AND thrown IS NULL AND new = 1').get(type) as { n: number };
+    return row.n;
+  }
+
+  // Deletes one. It's kept like any deleted entry, and its boxes with it: the row in `past` is what the pages of deleted
+  // entries show, and the one in `waiting` is marked thrown, so nothing reads it until it's brought back.
+  deleteNewEntry(type: string, id: string, expectedVersion: number, by: Writer | null = null): DeleteResult {
+    return this.transaction((): DeleteResult => {
+      const row = this.#db.prepare('SELECT * FROM waiting WHERE entry = ? AND thrown IS NULL AND new = 1 AND +type = ?').get(id, type) as
+        | WaitingRow
+        | undefined;
+      if (!row) return { ok: false, reason: 'not-found' };
+      if (row.version !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: row.version };
+      const gone = now();
+      this.#db
+        .prepare(
+          'INSERT INTO past (entry, type, version, data, created, created_seq, updated, gone, deleted, gone_by, gone_by_made, gone_by_person, seq) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
+        )
+        .run(id, type, row.version, row.data, row.saved, row.version, row.saved, gone, ...columnsOf(by), row.version);
+      this.#db
+        .prepare('UPDATE waiting SET thrown = ?, thrown_by = ?, thrown_by_made = ?, thrown_by_person = ? WHERE n = ?')
+        .run(gone, ...columnsOf(by), row.n);
+      return { ok: true };
+    });
+  }
+
+  // A deleted one that was never published waits again, under a new version. `expectedVersion` is the deleted entry's.
+  bringBackNewEntry(type: string, id: string, expectedVersion: number): boolean {
+    return this.transaction(() => {
+      const row = this.#deletedRow(type, id);
+      if (!row || row.version !== expectedVersion) return false;
+      const changed = this.#db
+        .prepare(
+          'UPDATE waiting SET thrown = NULL, thrown_by = NULL, thrown_by_made = NULL, thrown_by_person = NULL, version = ?, saved = ? ' +
+            'WHERE entry = ? AND new = 1 AND thrown IS NOT NULL',
+        )
+        .run(this.#nextSeq(), now(), id).changes;
+      if (changed === 0) return false;
+      this.#db.prepare('DELETE FROM past WHERE n = ?').run(row.n);
+      return true;
+    });
+  }
+
+  // Entries and new ones that aren't published, together, newest saved first, a page like listEntries gives.
+  listWithNew(type: string, options: { limit: number; before?: number }): EntryPage {
+    const { limit, before } = options;
+    const out: { entry: Entry; seq: number }[] = [];
+    for (const one of this.entriesBySaved(type, before)) {
+      out.push(one);
+      if (out.length > limit) break;
+    }
+    const news = this.newEntries(type).filter((one) => before === undefined || one.seq < before);
+    const all = [...out, ...news].sort((a, b) => b.seq - a.seq);
+    const shown = all.slice(0, limit);
+    return { entries: shown.map((one) => one.entry), next: all.length > limit ? shown.at(-1)!.seq : null };
+  }
+
+  // How many entries have something waiting: changes to one that's out, or all of a new one.
   countWaiting(type: string): number {
     const row = this.#db
       .prepare(
-        'SELECT count(*) AS n FROM waiting WHERE type = ? AND thrown IS NULL AND new = 0 ' +
-          'AND EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)',
+        'SELECT count(*) AS n FROM waiting WHERE type = ? AND thrown IS NULL ' +
+          'AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry))',
       )
       .get(type) as { n: number };
     return row.n;
   }
 
-  // What's waiting for entries that are out, the last saved first. `before` is the `next` of the page before.
+  // What's waiting, the last saved first. `before` is the `next` of the page before.
   listWaiting(type: string, options: { limit: number; before?: number }): { waiting: Waiting[]; next: number | null } {
     const rows = this.#db
       .prepare(
-        'SELECT * FROM waiting WHERE type = ? AND thrown IS NULL AND new = 0 AND version < ? ' +
-          'AND EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry) ORDER BY version DESC LIMIT ?',
+        'SELECT * FROM waiting WHERE type = ? AND thrown IS NULL AND version < ? ' +
+          'AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY version DESC LIMIT ?',
       )
       .all(type, options.before ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as WaitingRow[];
     const shown = rows.slice(0, options.limit);
@@ -1120,6 +1202,8 @@ export class Store {
       if (!row) return { ok: false, reason: 'not-found' };
       if (row.version !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: row.version };
       data = this.#ownPictures(this.getType(type)!, id, data);
+      // One that was never published, brought back with publishing off: it's an entry now, so nothing of it waits.
+      this.#db.prepare('DELETE FROM waiting WHERE entry = ? AND new = 1').run(id);
       this.#db
         .prepare(
           'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made, saved_by_person) ' +
@@ -1217,7 +1301,11 @@ export class Store {
     const deleted = this.#db
       .prepare('SELECT * FROM past WHERE deleted = 1 AND gone >= ? AND entry IN (SELECT value FROM json_each(?))')
       .all(cutoff(), JSON.stringify(ids)) as PastRow[];
-    const found = [...rows.map(toEntry), ...deleted.map(entryOf)];
+    // New ones that aren't published have names too, for another that's waiting and points at one. No entry that's out can.
+    const news = this.#db
+      .prepare('SELECT * FROM waiting WHERE thrown IS NULL AND new = 1 AND entry IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids)) as WaitingRow[];
+    const found = [...rows.map(toEntry), ...deleted.map(entryOf), ...news.map(newEntryOf)];
     return new Map(found.map((entry) => [entry.id, entry]));
   }
 
@@ -1604,7 +1692,8 @@ export class Store {
   }
 
   #toDeleted(row: PastRow): Deleted {
-    return { entry: entryOf(row), at: row.gone, by: this.#writer(row.gone_by, row.gone_by_made, row.gone_by_person) };
+    const neverOut = this.#db.prepare('SELECT 1 FROM waiting WHERE entry = ? AND new = 1').get(row.entry) !== undefined;
+    return { entry: entryOf(row), at: row.gone, by: this.#writer(row.gone_by, row.gone_by_made, row.gone_by_person), neverOut };
   }
 
   #toToken(row: TokenRow): Token {

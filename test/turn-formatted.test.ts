@@ -271,3 +271,25 @@ test('pasted rows that were shown before it are shown again, not added as marks'
   assert.equal(store.countEntries('story'), 1);
   assert.equal((await send('POST', add, { id, text, formatted: 'body' })).status, 303);
 });
+
+test('a new entry that was never published is turned, a deleted one too, and its open form is read as plain words', async (t) => {
+  const { store, send, turn } = await paper(t);
+  const made = (title: string) => {
+    const kept = addWaiting(store, 'story', { title, body: STARS });
+    assert.ok(kept.ok && kept.waiting);
+    return { id: kept.id, version: kept.waiting.version };
+  };
+  const [there, gone] = [made('There'), made('Gone')];
+  assert.ok(store.deleteNewEntry('story', gone.id, gone.version).ok);
+  const url = `/admin/types/story/entries/${there.id}`;
+  const form = boxesOn((await send('GET', url)).page);
+  assert.match((await send('GET', PAGE)).page, /1 entry has something in Body\./);
+
+  assert.ok(turn().ok);
+  assert.equal((await send('POST', url, { ...form, f_body: '2*3*4', publish: '1' })).status, 303);
+  assert.equal(store.getEntry('story', there.id)!.data.body, '2\\*3\\*4');
+  assert.equal(store.getDeleted('story', gone.id)!.entry.data.body, TURNED);
+  assert.ok(store.bringBackNewEntry('story', gone.id, gone.version));
+  assert.ok(publish(store, 'story', gone.id, { waiting: store.getWaiting('story', gone.id)!.version }).ok);
+  assert.equal(store.getEntry('story', gone.id)!.data.body, TURNED);
+});
