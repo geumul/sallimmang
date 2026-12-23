@@ -164,17 +164,18 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
 }
 
 // Who a line says changed a field: `the admin`, a person's name, `the token website`, or `someone` when it isn't known.
-export function writtenBy(by: Writer | null): string {
+// `you` is the person reading the page: their own save in another window is said as `you, in another window`.
+export function writtenBy(by: Writer | null, you?: number): string {
   if (by === null) return 'someone';
   if (by === 'admin') return 'the admin';
-  return 'person' in by ? by.name : `the token ${by.token}`;
+  if ('person' in by) return by.person === you ? 'you, in another window' : by.name;
+  return `the token ${by.token}`;
 }
 
 // What the other person changed, and was kept, said on the entry's page after a save (#127 clauses 9, 13 and 14). One
 // line each. Long text is a short line, with the new text closed under it. A field that's gone since is not named.
-export function movedLines(store: Store, type: TypeRecord, entry: Entry, keys: readonly string[], by: string | undefined): Html {
+export function movedLines(store: Store, type: TypeRecord, entry: Entry, keys: readonly string[], who: string): Html {
   const fields = visibleFieldsOf(type).filter((field) => keys.includes(field.key));
-  const who = by ?? 'someone';
   return html`${fields.map((field) => {
     const text = field.kind === 'picture' ? undefined : filledAs(store, field, entry.data)?.trim();
     if (field.kind === 'picture') return html`<p>${field.label} was changed by ${who} while you had this open.</p>`;

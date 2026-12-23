@@ -69,9 +69,9 @@ export function pictureGone(label: string): string {
 
 // `unchanged`: a plain Save that had nothing of its own left to save. Nothing is written, and `entry` is what's there.
 // Not set when what the person changed is already in (a second press): that one is saved, and is said so.
-// `moved`: the fields the other person changed, and were kept (#127 clause 9). `by` is who, when exactly one save came
-// between the form and now, and null (someone) otherwise.
-export type Moved = { keys: string[]; by: Writer | null };
+// `moved`: the fields the other person changed and were kept (#127 clause 9). `theirs` is the version their save made, when
+// that was the one save since the form was opened; otherwise it's not set and the save is said to be someone's.
+export type Moved = { keys: string[]; theirs?: number };
 export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: boolean; moved?: Moved } | Refusal;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
@@ -166,8 +166,7 @@ export function mergeEntry(
       return { ok: false, reason: 'stale', currentVersion: current.version };
     }
     // Only what's theirs was left: nothing of ours to save, so nothing is written (no new version, no name on it).
-    // Who changed what they changed is only known when that was the one save since the form was opened.
-    const moved: Moved | undefined = keys.length === 0 ? undefined : { keys, by: current.version === version + 1 ? store.savedBy(typeKey, id) : null };
+    const moved: Moved | undefined = keys.length === 0 ? undefined : { keys, theirs: current.version === version + 1 ? current.version : undefined };
     if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: !ours, moved };
     const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
