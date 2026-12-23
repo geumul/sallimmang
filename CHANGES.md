@@ -3,10 +3,12 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.5.0
 
-File layout: 7.
+File layout: 7, the same as 0.4.0.
 
+- When you and someone else changed the same box to different things, the entry form now asks which one to keep: yours, what's in
+  the box, or theirs, as it's saved. Nothing is saved until you pick. Before, it was refused and you opened the entry again.
 - Saving an entry without changing anything, by a script or in the admin, no longer counts as a save. Its date, version and
   place in the list stay. A script that sends everything again used to put all of it on top.
 - When the admin refuses to save an entry, the keyboard now starts on the message that says why, so a screen reader reads it.
