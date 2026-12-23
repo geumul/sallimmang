@@ -67,6 +67,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 - Stopping is quick, whatever the size of the file: `docker stop` kills after 10 seconds. What `secure_delete` misses is
   left out of the copies, not wiped at the stop.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
+- `test/browser` walks the admin in the installed Google Chrome (`npm run test:browser`), only for what a browser
+  alone can break (#138). One that goes red for nothing twice comes out until somebody knows why. No retries. A new
+  admin page goes on the list in the first walk.
 - A refusal says what's wrong, where, and what to do next, in words a person who doesn't code can use. Its text is
   asserted in a test, because it's the only part of the rules most people will ever see.
 - Every refusal is also listed in `docs/refusals.md`. A new one gets a case in `test/refusals.test.ts`; after any change,

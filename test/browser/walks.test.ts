@@ -1,0 +1,238 @@
+// What only a browser can break (#138). If one of these goes red for nothing twice, it comes out until somebody knows
+// why. No retries.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import sharp from 'sharp';
+import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
+import { shrink } from '../../src/shrink.ts';
+import { openStore, type Entry, type Store } from '../../src/store.ts';
+import { issueToken } from '../../src/tokens.ts';
+import { changeType, createType, type FieldChange } from '../../src/types.ts';
+import { withStore } from '../server.ts';
+import { back, logIn, open, press, until } from './chrome.ts';
+
+const newPath = () => join(mkdtempSync(join(tmpdir(), 'sallimmang-browser-')), 'data.sqlite');
+const jpeg = () => sharp({ create: { width: 1200, height: 800, channels: 3, background: { r: 200, g: 40, b: 40 } } }).jpeg().toBuffer();
+
+// A word with nowhere to break is what pushes a phone's page sideways.
+const LONG = 'Ssanghwatangbosintangsamgyetanggalbijjimtteokbokkibibimbapkongnamulgukbap';
+
+const field = (label: string, kind: string, more: Partial<FieldChange> = {}): FieldChange => ({ label, kind, required: false, ...more });
+
+const must = <T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> => {
+  assert.ok(result.ok, JSON.stringify(result));
+  return result as Extract<T, { ok: true }>;
+};
+
+// Something on every admin page, long words included.
+async function fill(store: Store) {
+  must(createType(store, { label: 'Person', fields: [field('Name', 'text', { required: true })] }));
+  const fields = [
+    field('Title', 'text', { required: true }),
+    field(`Notes ${LONG}`, 'long_text', { key: 'notes' }),
+    field('Serves', 'number'),
+    field('Vegan', 'yes_no'),
+    field('Cooked', 'date'),
+    field('Course', 'choice', { choices: [{ label: LONG, key: 'long' }, { label: 'Side' }] }),
+    field('Cook', 'reference', { target: 'person' }),
+    field('Photo', 'picture'),
+    field(`Source ${LONG}`, 'text', { key: 'source' }),
+  ];
+  must(createType(store, { label: `Recipe ${LONG}`, key: 'recipe', fields }));
+  const cook = must(createEntry(store, 'person', { name: LONG })).entry;
+  const photo = store.holdPicture('recipe', 'photo', must(await shrink(await jpeg())));
+  const data = {
+    title: LONG,
+    notes: `${LONG}\nhttps://example.com/${LONG}`,
+    serves: 4,
+    vegan: true,
+    cooked: '2026-12-23',
+    course: store.getType('recipe')!.fields.find((f) => f.key === 'course')!.choices![0]!.key,
+    cook: cook.id,
+    photo: { id: photo, description: LONG },
+    source: LONG,
+  };
+  let entry: Entry = must(createEntry(store, 'recipe', data)).entry;
+  entry = must(updateEntry(store, 'recipe', entry.id, entry.version, { ...data, serves: 5 })).entry;
+  const gone = must(createEntry(store, 'recipe', { title: `Gone ${LONG}` })).entry;
+  assert.ok(deleteEntry(store, 'recipe', gone.id, gone.version, 'every', 'admin').ok);
+  // One removed field with values in it, for the page that asks before they go.
+  const type = store.getType('recipe')!;
+  const kept = fields.slice(0, -1).map((f, i) => ({ ...f, from: type.fields[i]!.key, key: undefined, choices: undefined }));
+  must(changeType(store, 'recipe', { version: type.version, label: type.label, fields: kept }));
+  const { token } = issueToken(store, { name: LONG, access: 'read', types: ['recipe'] });
+  return { cook, entry, gone, token };
+}
+
+test('no admin page scrolls sideways on a phone', async (t) => {
+  const path = newPath();
+  const seeded = openStore(path);
+  const { entry, gone, token } = await fill(seeded);
+  const save = seeded.listSaves('recipe', entry.id)[0]!;
+  seeded.close();
+  const { page, output } = await open(t, path);
+
+  const wide: string[] = [];
+  async function look(name: string) {
+    const width = (await page.evaluate('document.documentElement.scrollWidth')) as number;
+    if (width > 375) wide.push(`${name} is ${width}px wide`);
+  }
+  async function visit(url: string) {
+    const res = await page.goto(url);
+    assert.equal(res!.status(), 200, url);
+    assert.equal(new URL(page.url()).pathname, url.split('?')[0], `sent elsewhere from ${url}`);
+    await look(url);
+  }
+
+  await visit('/admin/login');
+  await logIn(page);
+  const list = '/admin/types/recipe/entries';
+  const pages = [
+    '/admin',
+    '/admin/new-type',
+    '/admin/types/recipe',
+    '/admin/types/recipe/fields/source/purge',
+    '/admin/load-types',
+    list,
+    `${list}/new`,
+    `${list}/paste`,
+    `${list}/${entry.id}`,
+    `${list}/${entry.id}/delete`,
+    `${list}/${entry.id}/saves`,
+    `${list}/${entry.id}/saves/${save.version}`,
+    `${list}/${entry.id}/saves/remove`,
+    `${list}/deleted`,
+    `${list}/deleted/${gone.id}`,
+    `${list}/deleted/${gone.id}/remove`,
+    '/admin/tokens',
+    `/admin/tokens/${token.id}/revoke`,
+  ];
+  for (const url of pages) await visit(url);
+
+  // And what's only reached by sending a form: the widest one is what a paste will add.
+  await page.goto(`${list}/paste`);
+  await page.fill('textarea', `Title\tServes\n${LONG}\t2`);
+  await press(page, 'Check these rows');
+  await page.getByRole('button', { name: /^Add 1 entry/ }).waitFor();
+  await look('the paste preview');
+
+  // A new page in the admin goes on the list above. The ones left out send a file, not a page.
+  const source = readFileSync(new URL('../../src/admin.ts', import.meta.url), 'utf8');
+  const routes = [...source.matchAll(/app\.get(?:<[^(]*>)?\(\s*'([^']+)'/g)].map((found) => found[1]!);
+  const files = ['/type-file', '/types/:key/export.csv', '/pictures/:id'];
+  for (const route of routes.filter((r) => !files.includes(r))) {
+    const shape = new RegExp(`^/admin${route.replace(/\/$/, '').replace(/:\w+/g, '[^/]+')}$`);
+    assert.ok(['/admin/login', ...pages].some((url) => shape.test(url)), `${route} isn't looked at`);
+  }
+  assert.ok(routes.length > 15, `only ${routes.length} routes found in admin.ts`);
+  assert.deepEqual(wide, [], output());
+});
+
+function recipes(): string {
+  const path = newPath();
+  withStore(path, (store) => must(createType(store, { label: 'Recipe', fields: [field('Title', 'text', { required: true }), field('Photo', 'picture')] })));
+  return path;
+}
+
+const titles = (path: string) => withStore(path, (store) => store.listEntries('recipe', { limit: 10 }).entries.map((e) => e.data.title));
+const NEW = '/admin/types/recipe/entries/new';
+
+for (const backForwardCache of [true, false]) {
+  const how = `back/forward cache ${backForwardCache ? 'on' : 'off'}`;
+
+  test(`Back after a save, and pressing again, adds and overwrites nothing (${how})`, async (t) => {
+    const path = recipes();
+    const { page } = await open(t, path, { backForwardCache });
+    await logIn(page);
+
+    await page.goto(NEW);
+    await page.fill('[name=f_title]', 'Dal');
+    await press(page, 'Add entry');
+    assert.equal(await back(page), backForwardCache);
+    await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
+    await press(page, 'Add entry');
+    assert.deepEqual(titles(path), ['Dal']);
+
+    await page.getByRole('link', { name: 'Open it' }).click();
+    await page.fill('[name=f_title]', 'Daal');
+    await press(page, 'Save entry');
+    assert.equal(await back(page), backForwardCache);
+    await until(async () => (await page.inputValue('[name=f_title]')) === 'Daal');
+    await press(page, 'Save entry');
+    assert.deepEqual(titles(path), ['Daal']);
+  });
+}
+
+// The photo is the one thing a person can't type again. Chrome drops the page from the back/forward cache when the
+// cookies change, so there's only one way Back goes here.
+test('logged out with a photo picked, Back still has it', async (t) => {
+  const path = recipes();
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'dal.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page, context } = await open(t, path);
+  await logIn(page);
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.setInputFiles('[name=file_photo]', photo);
+
+  await context.clearCookies();
+  await press(page, 'Add entry');
+  assert.match((await page.textContent('main'))!, /You were logged out/);
+  await logIn(await context.newPage());
+  await back(page);
+  await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
+  assert.equal(await page.evaluate("document.querySelector('[name=file_photo]').files[0]?.name"), 'dal.jpg');
+
+  await press(page, 'Add entry');
+  const added = withStore(path, (store) => store.listEntries('recipe', { limit: 10 }).entries[0]);
+  assert.ok(added?.data.photo, 'saved without its photo');
+});
+
+// Presses the button twice, a moment apart, while the answer to the first is still on its way. Says how many of the two
+// reached the server: with one, the test would pass having tried nothing.
+async function twice(server: Awaited<ReturnType<typeof open>>, button: string): Promise<void> {
+  const { page, context, output } = server;
+  const posts = () => output().split('"method":"POST"').length - 1;
+  const before = posts();
+  const network = await context.newCDPSession(page);
+  await network.send('Network.enable');
+  const slow = (latency: number) => network.send('Network.emulateNetworkConditions', { offline: false, latency, downloadThroughput: -1, uploadThroughput: -1 });
+  const box = (await page.getByRole('button', { name: button, exact: true }).boundingBox())!;
+  await slow(700);
+  const loaded = page.waitForEvent('load');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await sleep(150);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await loaded;
+  await slow(0);
+  assert.equal(posts() - before, 2);
+}
+
+test('Add pressed twice on a slow line adds one entry', async (t) => {
+  const path = recipes();
+  const server = await open(t, path);
+  await logIn(server.page);
+  await server.page.goto(NEW);
+  await server.page.fill('[name=f_title]', 'Dal');
+  await twice(server, 'Add entry');
+  assert.deepEqual(titles(path), ['Dal']);
+});
+
+// Today it says "your change was not saved", and it was. The marks of #127 should put that right: take `todo` off then.
+test('Save pressed twice on a slow line says it saved', { todo: '#127' }, async (t) => {
+  const path = recipes();
+  withStore(path, (store) => must(createEntry(store, 'recipe', { title: 'Dal' })));
+  const server = await open(t, path);
+  await logIn(server.page);
+  await server.page.goto('/admin/types/recipe/entries');
+  await server.page.getByRole('link', { name: 'Dal' }).click();
+  await server.page.fill('[name=f_title]', 'Daal');
+  await twice(server, 'Save entry');
+  assert.deepEqual(titles(path), ['Daal']);
+  assert.doesNotMatch((await server.page.textContent('main'))!, /not saved/);
+});
