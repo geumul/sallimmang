@@ -196,12 +196,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       if (isMultipart(request) || !small) return sendHtml(reply, 401, loggedOutPicturePage());
     }
     if (isWayIn(request) || request.method === 'POST') return;
-    const login = loginOf(request);
-    if (!login) return reply.redirect(LOGIN_PATH, 303);
-    if (!mayOpen(request, login)) return sendHtml(reply, 403, ownersOnlyPage());
+    if (!loginOf(request)) return reply.redirect(LOGIN_PATH, 303);
   });
 
-  // A POST is checked here and not above, because its body has been read by now and can be handed back.
+  // Whether this login may open it, for all of them. And whether there is one, for a POST: its body has been read by now and
+  // can be handed back.
   app.addHook('preHandler', async (request, reply) => {
     if (isWayIn(request)) return;
     let login = loginOf(request);
@@ -365,7 +364,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sessions.has(session) ? 'server password' : whoIs(store, session);
   }
 
-  // The one place that says who's an owner. A kind this version doesn't know isn't one.
+  // The one place that says who's an owner.
   const isOwner = (login: Person | 'server password' | undefined) => login === 'server password' || login?.kind === 'owner';
 
   // An address with nothing at it is for whoever's logged in: it's the page that says so.
