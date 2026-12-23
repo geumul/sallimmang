@@ -671,13 +671,13 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
 >
-> - Row 2, "Spare": it says "Blue". "Box" has no text field, so nothing in it can be found by name. Add a text field to "Box" and fill it in, then paste again.
+> - Row 2, "Spare": it says "Blue". "Box" has no text field, so nothing in it can be found by name. These rows can be pasted once "Box" has one, filled in.
 
 **A download of a type with a reference to a type with no text field**
 
 > Not downloaded
 >
-> "Shelf" can't be written to a file yet: "Holds" points at Box entries, and Box has no text field to name them by. Add one to Box and fill it in, then download again.
+> "Shelf" can't be written to a file yet: "Holds" points at Box entries, and Box has no text field to name them by. Shelf can be downloaded once Box has one, filled in.
 >
 > Box entries
 >

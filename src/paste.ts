@@ -202,7 +202,7 @@ function reference(store: Store, field: FieldDef): Reader {
     const why =
       `"${target.label}" has no text field, so nothing in it can be found by name. ` +
       (field.required
-        ? `Add a text field to "${target.label}" and fill it in, then paste again.`
+        ? `These rows can be pasted once "${target.label}" has one, filled in.`
         : 'Leave these cells empty and pick them afterwards.');
     return () => ({ why });
   }
