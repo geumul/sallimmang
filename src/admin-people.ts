@@ -22,7 +22,7 @@ const until = ({ made }: Invite): string => personDay(new Date(Date.parse(made) 
 function standing(person: Person, link: Invite | undefined): string {
   if (person.out !== null) return `${KIND[person.kind]}. Taken out ${personDay(person.out)}`;
   if (person.password !== null) return KIND[person.kind];
-  return `${KIND[person.kind]}. No password yet, ${link ? `link good until ${until(link)}` : 'link ran out'}`;
+  return `${KIND[person.kind]}. No password yet, ${link ? `link good until ${until(link)}` : 'no working link'}`;
 }
 
 function kinds(picked: PersonKind = 'editor'): Html {
@@ -205,28 +205,30 @@ ${kinds(notes.kind)}
 // Asks before somebody's taken out.
 export function takeOutPage({ person, madeFor, left }: PersonShown): Html {
   const { id, name } = person;
+  // By Tab you go from the boxes straight to the button, so it says the lines in between.
+  const about = [madeFor.length > 0 ? 'unused-links' : '', left.unknown ? 'old-tokens' : '', 'server-password'].filter(Boolean).join(' ');
   return layout(
     `Take out ${name}?`,
     html`<h1>Take out ${name}?</h1>
 <p>${name} is logged out on their next click and can't log in. Their name stays on what they saved.</p>
-${madeFor.length > 0 ? html`<p>Their unused links stop working: ${madeFor.join(', ')}.</p>` : ''}
+${madeFor.length > 0 ? html`<p id="unused-links">Their unused links stop working: ${madeFor.join(', ')}.</p>` : ''}
 <form method="post" action="/admin/people/${id}/out">
 <input type="hidden" name="out" value="yes">
 ${leftBoxes(name, left)}
 ${madeToo(left)}
 ${unknownTokens(left)}
 ${serverPassword(name)}
-<p><button>Take out ${name}</button></p>
+<p><button aria-describedby="${about}">Take out ${name}</button></p>
 </form>
 <p><a href="/admin/people/${id}">Cancel, keep them in</a></p>`,
     true,
   );
 }
 
-const serverPassword = (name: string) => html`<p>If ${name} knows the server password, change that too, and check the tokens and links made with it.</p>`;
+const serverPassword = (name: string) => html`<p id="server-password">If ${name} knows the server password, change that too, and check the tokens and links made with it.</p>`;
 
 const unknownTokens = ({ unknown }: Left) =>
-  unknown ? html`<p>Some tokens were made before people had names. Check them under <a href="/admin/tokens">Tokens</a>.</p>` : '';
+  unknown ? html`<p id="old-tokens">Some tokens were made before people had names. Check them under <a href="/admin/tokens">Tokens</a>.</p>` : '';
 
 // None is ticked: the website may run on one of the tokens. A token's box says when it was made too, because a new one can
 // get a deleted one's id, and a page left open must not delete that one instead.

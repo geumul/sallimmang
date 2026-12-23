@@ -235,7 +235,7 @@ test('made an editor: their unused links end, their own stays, and they are out 
   assert.ok(linkFor(store, secretIn(herself.link)));
   assert.ok(linkFor(store, secretIn(chi.link)));
   assert.equal((await ana.get('/admin/people')).status, 403);
-  assert.match(says((await server.get('/admin/people')).html), /Bo, Owner\. No password yet, link ran out/);
+  assert.match(says((await server.get('/admin/people')).html), /Bo, Owner\. No password yet, no working link/);
   // Pressed twice, or two owners at once.
   assert.equal((await server.post(at, { kind: 'editor' })).status, 303);
   await server.post(at, { kind: 'owner' });
