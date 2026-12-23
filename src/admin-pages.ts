@@ -737,7 +737,7 @@ ${
     : html`<p>A token's types can't be changed. For other types, make a new token, give it to the program, then delete the old one.</p>
 <ul class="rows" role="list">${tokens.map(
         (token) => html`<li>
-<b>${token.name}</b> <span class="when">${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time></span>
+<b>${token.name}</b> <span class="when">${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</span>
 <p>Types: ${named(token.types)}</p>
 <form method="get" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
 </li>`,
@@ -745,6 +745,12 @@ ${
 }`,
     true,
   );
+}
+
+// Nothing for a token from before people had names.
+function madeBy({ by }: Token): string {
+  if (by === null) return '';
+  return typeof by === 'object' && 'person' in by ? ` by ${by.name}` : ' with the server password';
 }
 
 // Asks before a token goes. `made` says which token was asked about: a new one can get a deleted one's id, and a page
@@ -755,7 +761,7 @@ export function tokenDeletePage(token: Token, types: TypeRecord[]): Html {
     'Delete this token?',
     html`<h1>Delete this token?</h1>
 <p>"${token.name}" will be gone for good. A program that uses it stops working. This can't be undone.</p>
-<dl class="sheet"><dt>Access</dt><dd>${token.access === 'read' ? 'Read only' : 'Read and write'}</dd><dt>Types</dt><dd>${typesOpened(token.types, labels)}</dd><dt>Made</dt><dd><time datetime="${token.created}">${personTime(token.created)}</time></dd></dl>
+<dl class="sheet"><dt>Access</dt><dd>${token.access === 'read' ? 'Read only' : 'Read and write'}</dd><dt>Types</dt><dd>${typesOpened(token.types, labels)}</dd><dt>Made</dt><dd><time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</dd></dl>
 <form method="post" action="/admin/tokens/${token.id}/revoke">
 <input type="hidden" name="made" value="${token.created}">
 <p><button>Delete token</button></p>

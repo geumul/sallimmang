@@ -70,6 +70,8 @@ const DOORS = {
     'POST /people',
     'GET /people/:id',
     'POST /people/:id',
+    'GET /people/:id/out',
+    'POST /people/:id/out',
   ],
 };
 
@@ -161,6 +163,7 @@ test("an editor at an owner's page: refused, whatever was sent, and nothing is c
     '/types/:key/entries/deleted/:id/remove': { version: '1' },
     '/people': { name: 'Mine', kind: 'owner', form: 'x' },
     '/people/:id': { kind: 'owner' },
+    '/people/:id/out': { out: 'yes' },
     '/tokens': { name: 'mine', access: 'read+write', types: 'tool' },
     '/tokens/:id/revoke': { made: token.created },
   };
@@ -211,6 +214,15 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
   const words = [...editor.values()].map((page) => page.html).join('\n');
   assert.doesNotMatch(words, /Make a type|Load types|Tokens|People|Change this type|Change Tool|to a file|for good<\/a>|Delete earlier saves|Remove its values/);
   assert.match(words, /This type has no fields to fill in\. An owner adds them\./);
+  // The buttons too. They aren't pressed: where a form goes says enough.
+  const at = (route: string) => new RegExp(`^/admin${route.split(' ')[1]!.replace(/^\/$/, '').replace(/:\w+/g, '[^/?]+')}(\\?.*)?$`);
+  const posts = (routes: string[]) => routes.filter((route) => route.startsWith('POST ')).map(at);
+  const buttons = new Set([...editor.values()].flatMap((page) => [...page.html.matchAll(/<form\b(?=[^>]* method="post")[^>]*\baction="([^"]*)"/g)].map((found) => found[1]!)));
+  assert.ok(buttons.size > 5, [...buttons].join());
+  for (const to of buttons) {
+    assert.ok(posts(DOORS.editor).some((door) => door.test(to)), to);
+    assert.ok(!posts(DOORS.owner).some((door) => door.test(to)), to);
+  }
   // No link goes there, only an address from before the fields went.
   assert.match((await bo.send('GET', '/admin/types/empty/entries/paste?id=3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d')).html, /This type has no fields yet\. An owner adds them\./);
 
@@ -221,10 +233,7 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
 
   const owner = await walk(await somebody('Ana', 'owner'));
   for (const url of editor.keys()) assert.ok(owner.has(url), url);
-  const reached = (route: string) => {
-    const at = new RegExp(`^/admin${route.slice('GET '.length).replace(/:\w+/g, '[^/?]+')}(\\?.*)?$`);
-    return [...owner].some(([url, page]) => at.test(url) && page.status === 200);
-  };
+  const reached = (route: string) => [...owner].some(([url, page]) => at(route).test(url) && page.status === 200);
   assert.deepEqual(DOORS.owner.filter((route) => route.startsWith('GET ') && !reached(route)), []);
 });
 

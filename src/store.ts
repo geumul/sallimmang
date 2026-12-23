@@ -75,16 +75,18 @@ export type Writer = 'admin' | { person: number; name: string } | { token: strin
 export type PersonKind = 'owner' | 'editor';
 
 // Somebody with a login of their own (#132). `out` is since when they can't log in any more. `password` is null until
-// they've set one. `from` is who made the link it was set with, null for the server password: somebody taken out may have
-// opened that link themselves.
+// they've set one.
 export type Person = {
   id: number;
   name: string;
   kind: PersonKind;
   made: string;
   out: string | null;
-  password: { set: string; from: number | null } | null;
+  password: { set: string } | null;
 };
+
+// A link somebody set a password with, for whom and by whom, null for the server password.
+export type UsedLink = { person: number; by: number | null };
 
 // A link that still works, for whom and by whom, null for the server password.
 export type Invite = { person: number; hash: string; by: number | null; made: string };
@@ -272,7 +274,8 @@ CREATE INDEX picture_held ON picture (picked) WHERE entry IS NULL;
 
 // People, their logins, and the links they set a password with (#132). `folded` is the name as it's compared, see people.ts:
 // unique for good, people taken out included. A login or link is only here as a hash. `used` is a login's last click, to
-// the day. A copy leaves out what's in `invite` and `session`, see store-copy-clean.ts. The person columns stand next to
+// the day. A copy leaves out what's in `invite` and `session`, see store-copy-clean.ts. `used_link` only grows, and says who
+// can have been in as whom, see mayBeInAs. The person columns stand next to
 // `saved_by`, which goes on saying 'admin'; empty is the server password, or from before.
 const SCHEMA_7 = `
 CREATE TABLE person (
@@ -283,14 +286,19 @@ CREATE TABLE person (
   made TEXT NOT NULL,
   out TEXT,
   password TEXT,
-  password_set TEXT,
-  password_from INTEGER REFERENCES person(id)
+  password_set TEXT
 );
 CREATE TABLE invite (
   person INTEGER PRIMARY KEY REFERENCES person(id),
   hash TEXT NOT NULL UNIQUE,
   made_by INTEGER REFERENCES person(id),
   made TEXT NOT NULL
+);
+CREATE TABLE used_link (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES person(id),
+  made_by INTEGER REFERENCES person(id),
+  used TEXT NOT NULL
 );
 CREATE TABLE session (
   hash TEXT PRIMARY KEY,
@@ -365,7 +373,6 @@ type PersonRow = {
   out: string | null;
   password: string | null;
   password_set: string | null;
-  password_from: number | null;
 };
 
 function toType(row: TypeRow): TypeRecord {
@@ -386,7 +393,7 @@ function toPerson(row: PersonRow): Person {
     kind: row.kind === 'owner' ? 'owner' : 'editor',
     made: row.made,
     out: row.out,
-    password: row.password === null ? null : { set: row.password_set!, from: row.password_from },
+    password: row.password === null ? null : { set: row.password_set! },
   };
 }
 
@@ -1056,10 +1063,20 @@ export class Store {
   takeOut(id: number): void {
     this.transaction(() => {
       this.#db
-        .prepare('UPDATE person SET out = ?, password = NULL, password_set = NULL, password_from = NULL WHERE id = ? AND out IS NULL')
+        .prepare('UPDATE person SET out = ?, password = NULL, password_set = NULL WHERE id = ? AND out IS NULL')
         .run(now(), id);
       this.#db.prepare('DELETE FROM invite WHERE person = ? OR made_by = ?').run(id, id);
       this.#db.prepare('DELETE FROM session WHERE person = ?').run(id);
+    });
+  }
+
+  // The way back for somebody who's out, with the first link in the same go. False when they aren't out, or `by` is.
+  letBackIn(id: number, kind: PersonKind, hash: string, by: number | null): boolean {
+    return this.transaction(() => {
+      if (!this.#personRow('id = ? AND out IS NOT NULL', id)) return false;
+      if (by !== null && !this.#personRow('id = ? AND out IS NULL', by)) return false;
+      this.#db.prepare('UPDATE person SET out = NULL, kind = ? WHERE id = ?').run(kind, id);
+      return this.invite(id, hash, by);
     });
   }
 
@@ -1086,23 +1103,25 @@ export class Store {
     return row && toPerson(row);
   }
 
-  // Uses a link up. The password there was and the logins made with it end here. A link they made for themselves says
-  // nothing about who may have opened it, so whoever made the one before stays: or Ana, who set Bo's password, would get
-  // rid of that by making Bo a new link as Bo.
+  // Uses a link up. The password there was ends here, and so does what it was good for: the logins, and the links they made
+  // that nobody has used. Somebody else may have had that password, and made one to come back with.
   acceptInvite(hash: string, password: string): Person | undefined {
     return this.transaction(() => {
       const person = this.invited(hash);
       if (!person) return undefined;
       this.#db
-        .prepare(
-          'UPDATE person SET password = ?, password_set = ?, password_from = ' +
-            '(SELECT CASE WHEN made_by IS person THEN password_from ELSE made_by END FROM invite WHERE hash = ?) WHERE id = ?',
-        )
-        .run(password, now(), hash, person.id);
-      this.#db.prepare('DELETE FROM invite WHERE hash = ?').run(hash);
+        .prepare('INSERT INTO used_link (person, made_by, used) SELECT person, made_by, ? FROM invite WHERE hash = ?')
+        .run(now(), hash);
+      this.#db.prepare('UPDATE person SET password = ?, password_set = ? WHERE id = ?').run(password, now(), person.id);
+      this.#db.prepare('DELETE FROM invite WHERE hash = ? OR made_by = ?').run(hash, person.id);
       this.#db.prepare('DELETE FROM session WHERE person = ?').run(person.id);
       return this.getPerson(person.id);
     });
+  }
+
+  // Every link that was ever used, the first one first.
+  usedLinks(): UsedLink[] {
+    return this.#db.prepare('SELECT person, made_by AS by FROM used_link ORDER BY id').all() as UsedLink[];
   }
 
   // `password` is the hash that was checked. Checking takes a moment, and by now they may be out or have another one.
