@@ -11,6 +11,7 @@ import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import type { PointingGroup } from './entries.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
+import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 import type { FieldError } from './validate.ts';
@@ -128,17 +129,21 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
   // Removed ones last, after what the form shows.
   const all = [...visibleFieldsOf(type), ...type.fields.filter((field) => field.hidden)];
   const fields = all.flatMap((field): [string, string][] => {
-    const stored = textIn(entry.data, field.key).trim();
-    if (stored === '') return [];
+    const text = filledAs(store, field, entry.data);
     const label = field.hidden ? `${field.label} (removed field)` : field.label;
-    if (field.kind !== 'reference') {
-      const text = shownAs(field, stored);
-      return [[label, cut(text, 80)]];
-    }
-    const target = store.getEntry(field.target!, stored);
-    return target ? [[label, entryName(store, store.getType(field.target!)!, target, 'every')]] : [];
+    // An entry's name is cut where it's made.
+    return text === undefined ? [] : [[label, field.kind === 'reference' ? text : cut(text.trim(), 80)]];
   });
   return [...fields, ['Saved', personTime(entry.updatedAt)]];
+}
+
+// What a person reads for one filled field: a choice by its label, a reference by name. Nothing for an empty one.
+function filledAs(store: Store, field: FieldDef, data: Data): string | undefined {
+  const stored = textIn(data, field.key).trim();
+  if (stored === '') return undefined;
+  if (field.kind !== 'reference') return shownAs(field, textIn(data, field.key));
+  const target = store.getEntry(field.target!, stored);
+  return target && entryName(store, store.getType(field.target!)!, target, 'every');
 }
 
 // The most fields a row of the list shows under its name.
@@ -276,14 +281,25 @@ export function entryListPage(
   names: readonly string[],
   details: readonly (readonly [string, string][])[],
   total: number,
-  notes: { deleted?: boolean },
+  notes: { deleted?: boolean; added?: number; already?: boolean },
 ): Html {
   const list = `/admin/types/${type.key}/entries`;
   return layout(
     `${type.label} entries`,
     html`<h1>${type.label} entries</h1>
 ${notes.deleted ? status('Deleted.') : ''}
-<p class="actions"><a href="${list}/new" class="button main">Add an entry</a> <a href="/admin/types/${type.key}">Change this type</a></p>
+${notes.added ? status(`Added ${entries(notes.added)}.`) : ''}
+${
+  notes.already
+    ? status(
+        "Rows from that paste page were added before, so nothing was added now. Look through the entries, and change one here if it needs fixing. To add other rows, choose Paste from a spreadsheet.",
+      )
+    : ''
+}
+<p class="actions"><a href="${list}/new" class="button main">Add an entry</a> ${
+      // With no field there is no column a sheet could have.
+      visibleFieldsOf(type).length === 0 ? '' : html`<a href="${list}/paste">Paste from a spreadsheet</a> `
+    }<a href="/admin/types/${type.key}">Change this type</a></p>
 ${
   total === 0
     ? html`<p>No entries yet.</p>`
@@ -301,6 +317,78 @@ ${
 ${page.next === null ? '' : html`<p><a href="${list}?before=${page.next}">Older entries</a></p>`}`
 }
 <p><a href="/admin">Back to types</a></p>`,
+    true,
+  );
+}
+
+function entries(n: number): string {
+  return n === 1 ? '1 entry' : `${n} entries`;
+}
+
+// Rows from a spreadsheet, in three steps: paste, see what will be added, add. See paste.ts.
+//
+// `id` is made when the paste page is opened, and goes along to the button that adds, so that button pressed twice
+// is known for what it is, also when the browser made the page in between a second time.
+//
+// A refused paste comes back with the box empty: pasting into a box that still holds the last try adds to it, and the
+// second row of names would be read as an entry.
+export function pastePage(type: TypeRecord, id: string, problems: readonly string[] = []): Html {
+  const list = `/admin/types/${type.key}/entries`;
+  const names = visibleFieldsOf(type).map((field) => (field.required ? `${field.label} (required)` : field.label));
+  const refused = problems.length > 0;
+  const things = problems.length === 1 ? '1 thing' : `${problems.length} things`;
+  return layout(
+    `Paste rows into ${type.label}`,
+    html`<h1>Paste rows into ${type.label}</h1>
+${
+  refused
+    ? html`<div role="alert" tabindex="-1" autofocus>
+<p>Nothing was added. ${things} to put right, then copy and paste again. Row 1 is the row of names.</p>
+<ul>${problems.map((problem) => html`<li>${problem}</li>`)}</ul>
+</div>`
+    : ''
+}
+<p>In your spreadsheet, select the cells, with a row of field names at the top, and copy. Paste them here. Nothing is added until you've seen them.</p>
+<p>${names.length === 0 ? 'This type has no fields yet: add one to the type first.' : `The names to use: ${names.join(', ')}.`}</p>
+<form method="post" action="${list}/paste" class="sheet">
+<input type="hidden" name="id" value="${id}">
+<p><label for="cells">Cells</label><br><textarea id="cells" name="text" rows="10" cols="60" wrap="off" spellcheck="false"${refused ? '' : html` autofocus`}></textarea></p>
+<p><button class="main">Check these rows</button></p>
+</form>
+<p><a href="${list}">Back to entries</a></p>`,
+    true,
+  );
+}
+
+// What will be added, before anything is: every value as it will be stored. The text goes back as it was pasted and
+// is read again when it's added.
+export function pastePreviewPage(store: Store, type: TypeRecord, id: string, text: string, read: Extract<Pasted, { ok: true }>): Html {
+  const list = `/admin/types/${type.key}/entries`;
+  const n = read.rows.length;
+  const question = `Add ${entries(n)} to ${type.label}?`;
+  const without = visibleFieldsOf(type).filter((field) => !read.fields.some((f) => f.key === field.key));
+  // A long text column without one line break in it may have lost them on the way.
+  const flattened = read.fields.some(
+    (field) => field.kind === 'long_text' && read.rows.every((row) => !/[\r\n]/.test(textIn(row.data, field.key))),
+  );
+  return layout(
+    question,
+    html`<h1>${question}</h1>
+${status('Nothing has been added yet.')}
+${flattened ? html`<p>Some spreadsheets, LibreOffice for one, copy a cell's lines as one line. Look through the long ones below.</p>` : ''}
+${without.length === 0 ? '' : html`<p>No column for ${without.map((field) => field.label).join(', ')}, so ${without.length === 1 ? 'it stays' : 'they stay'} empty.</p>`}
+<form method="post" action="${list}/paste/yes">
+<input type="hidden" name="id" value="${id}">
+<input type="hidden" name="text" value="${text}">
+<p class="actions"><button class="main">Add ${entries(n)}</button> <a href="${list}">Cancel, add nothing</a></p>
+</form>
+${read.rows.map(
+  ({ row, data }) => html`<h2>Row ${row}</h2>
+<dl class="sheet">${read.fields.map((field) => {
+    const shown = filledAs(store, field, data);
+    return shown === undefined ? '' : html`<dt>${field.label}</dt><dd>${shown}</dd>`;
+  })}</dl>`,
+)}`,
     true,
   );
 }

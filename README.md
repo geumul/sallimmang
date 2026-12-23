@@ -158,6 +158,14 @@ Set these the same way as the password, before you start it.
 everything on to `http://127.0.0.1:3000`. There's nothing to set here for that. It needs a name of its own, like
 `https://recipes.example.com`: under a path, like `https://example.com/recipes`, it doesn't work.
 
+## Bring in a spreadsheet
+
+Make the type first, with a field for each column you want. Then open its entries, choose **Paste from a
+spreadsheet**, and paste the cells with the row of field names on top. You see what will be added before anything is
+saved, and it's all of the rows or none. It only adds: it doesn't update what's there.
+
+A cell with several lines may arrive as one long line. LibreOffice copies it that way; Excel hasn't been tried.
+
 ## The same type on another sallimmang
 
 For a staging and a prod, or to hand a type to somebody. On a type's page choose **Save this type to a file**, or on the

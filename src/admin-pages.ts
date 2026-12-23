@@ -113,7 +113,7 @@ button, .button { display: inline-flex; align-items: center; box-sizing: border-
 button.main, .button.main { background: var(--accent); color: var(--on-accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 dt { color: var(--muted); }
-dd { margin: 0 0 0.75rem; }
+dd { margin: 0 0 0.75rem; white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
 .quiet { color: var(--muted); }
 /* A white sheet for what a person fills in or reads through. */
@@ -754,6 +754,15 @@ export function tooBigPage(signedIn: boolean): Html {
     'Not saved',
     html`<h1>Not saved</h1>
 ${notice({ message: "That's too much text for one save, so nothing was saved. It can be 1 MB at most, all the boxes together. Go back in your browser, make it shorter, and save again." })}`,
+    signedIn,
+  );
+}
+
+export function pasteTooBigPage(signedIn: boolean): Html {
+  return layout(
+    'Not added',
+    html`<h1>Not added</h1>
+${notice({ message: "Nothing was added. That's too much for one paste, so copy fewer rows at a time." })}`,
     signedIn,
   );
 }

@@ -27,6 +27,9 @@ export type PasteAdded =
   | { ok: false; reason: 'already' }
   | { ok: false; reason: 'invalid'; problems: string[] };
 
+// The most rows one paste takes. Adding them holds everyone else up, and the page that shows them first gets long.
+export const MAX_ROWS = 1000;
+
 // The most row numbers one message lists, and the most of what their cells say.
 const ROWS_NAMED = 10;
 const VALUES_NAMED = 3;
@@ -271,6 +274,15 @@ export function readPaste(store: Store, type: TypeRecord, text: string): Pasted 
     return {
       ok: false,
       problems: ['Nothing was pasted. Select the cells in your spreadsheet, the row of names too, copy, and paste them into the box.'],
+    };
+  }
+  if (filled.length > MAX_ROWS) {
+    return {
+      ok: false,
+      problems: [
+        `That's ${filled.length} rows, and ${MAX_ROWS} can be pasted at a time. ` +
+          'Paste them in parts, each with the row of field names on top.',
+      ],
     };
   }
   const { columns, problems } = columnsOf(type, names, filled.map(({ cells }) => cells));
