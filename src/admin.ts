@@ -50,12 +50,21 @@ import {
   type EntryFailure,
   type EntryForm,
   type Lost,
+  type Picker,
 } from './admin-entries.ts';
-import { createEntry, deleteEntry, updateEntry } from './entries.ts';
+import {
+  deletedEntryPage,
+  deletedGonePage,
+  deletedList,
+  deletedListPage,
+  removeEntryPage,
+  type DeletedShown,
+} from './admin-deleted.ts';
+import { createEntry, deleteEntry, restoreEntry, updateEntry } from './entries.ts';
 import { entryName, listNames } from './entry-name.ts';
 import type { Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
-import type { Store, TypeRecord } from './store.ts';
+import type { Deleted, Store, TypeRecord } from './store.ts';
 import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
@@ -293,7 +302,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!type || !field) return sendHtml(reply, 404, notFoundPage());
     const count = field.hidden ? store.countValues(type.key, field.key) : 0;
     if (count === 0) return reply.redirect(`/admin/types/${type.key}`, 303);
-    return sendHtml(reply, 200, purgePage(type, field, count));
+    return sendHtml(reply, 200, purgePage(type, field, count, undefined, store.countDeletedValues(type.key, field.key)));
   });
 
   app.post<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/purge', async (request, reply) => {
@@ -374,9 +383,42 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Entries. Each write goes through entries.ts, the same code the API uses.
 
   // Every entry form is made here, so each one gets the reference lists as they are now.
-  function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers'>) {
+  function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why'>) {
     const newId = form.entry ? undefined : (form.newId ?? randomUUID());
-    return sendHtml(reply, status, entryFormPage({ ...form, newId, pickers: pickersOf(store, form.type) }));
+    const pickers = pickersOf(store, form.type);
+    const why = form.bringing ? whyNot(form, pickers) : undefined;
+    return sendHtml(reply, status, entryFormPage({ ...form, newId, pickers, why }));
+  }
+
+  // For a form that brings a deleted entry back: what it had that can't stay, in words about the entry, not about
+  // something the person picked or a script sent. An entry that points at itself is offered itself.
+  function whyNot({ type, entry, values }: Omit<EntryForm, 'pickers' | 'why'>, pickers: Map<string, Picker>): Map<string, string> {
+    const why = new Map<string, string>();
+    for (const field of type.fields.filter((f) => !f.hidden)) {
+      const value = values.get(field.key)?.trim() ?? '';
+      if (value === '') continue;
+      const rest = field.required ? 'Pick another.' : 'Pick another, or leave it at No answer yet.';
+      if (field.kind === 'choice') {
+        const choice = field.choices?.find((c) => c.key === value);
+        if (!choice || choice.hidden) why.set(field.key, `"${choice?.label ?? value}" isn't a choice for "${field.label}" any more. ${rest}`);
+      }
+      const picker = pickers.get(field.key);
+      if (!picker || picker.options.some((option) => option.id === value)) continue;
+      if (value === entry!.id && picker.target.key === type.key) {
+        pickers.set(field.key, { ...picker, options: [{ id: value, name: 'This entry' }, ...picker.options] });
+        continue;
+      }
+      const target = store.getDeleted(picker.target.key, value);
+      why.set(
+        field.key,
+        target
+          ? `"${field.label}" was "${entryName(store, picker.target, target.entry, 'every')}", which is deleted too. ` +
+              `Bring that back first, from the deleted ${picker.target.label} entries, then this one. ` +
+              `Or ${rest.charAt(0).toLowerCase()}${rest.slice(1)}`
+          : `What "${field.label}" pointed at isn't in "${picker.target.label}" any more. ${rest}`,
+      );
+    }
+    return why;
   }
 
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
@@ -392,7 +434,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const options = { limit: LIST_SHOWN, before: safe };
       const page = words.length > 0 ? searchEntries(store, type, words, options) : store.listEntries(type.key, options);
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
-      const notes = { deleted: request.query.deleted === '1', added, already: request.query.already === '1', words, first: safe === undefined };
+      const notes = {
+        deleted: request.query.deleted === '1',
+        kept: store.countDeleted(type.key) > 0,
+        added,
+        already: request.query.already === '1',
+        words,
+        first: safe === undefined,
+      };
       const names = listNames(store, type, page.entries, 'every');
       const details = rowDetails(store, type, page.entries);
       return sendHtml(reply, 200, entryListPage(type, page, names, details, store.countEntries(type.key), notes));
@@ -429,7 +478,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const form = { type, values, version: 0, newId };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
     if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
-    const result = createEntry(store, type.key, data, newId);
+    const result = createEntry(store, type.key, data, newId, 'admin');
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
     if (result.ok) return reply.redirect(blankForm(type.key, result.entry.id), 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
@@ -476,7 +525,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const { type, id, text } = sent;
     // One paste page adds once, whatever is in the box by then. Back, one cell fixed and Add would otherwise add every
     // row a second time, and they can only be taken out one by one.
-    const result = addPaste(store, type.key, text, id);
+    const result = addPaste(store, type.key, text, id, 'admin');
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?added=${result.added}`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     // Back to the list, not to a refusal: mostly it's the button pressed twice, and what was asked for is there.
@@ -484,15 +533,20 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, 422, pastePage(type, id, result.problems));
   });
 
-  app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string } }>(
+  // An entry that isn't there, with the way back to it if it was deleted lately.
+  const gone = (typeKey: string, id: string) => entryGonePage(typeKey, store.getDeleted(typeKey, id) ? id : undefined);
+
+  app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string; back?: string } }>(
     '/types/:key/entries/:id',
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
       const entry = store.getEntry(type.key, request.params.id);
-      if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
-      const form = { type, entry, values: valuesOf(type, entry), version: entry.version, saved: request.query.saved === '1' };
-      return sendForm(reply, 200, form);
+      if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
+      const back = request.query.back;
+      const restored: EntryForm['restored'] = back === 'now' || back === 'already' || back === 'kept' ? back : undefined;
+      const notes = { saved: request.query.saved === '1', restored };
+      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, ...notes });
     },
   );
 
@@ -505,8 +559,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
     if (!stored) {
       const { values } = readEntryForm(type, sent);
+      const back = store.getDeleted(type.key, request.params.id)
+        ? ' To have the old one back instead, open Deleted entries at the end of the list.'
+        : '';
       const failure: EntryFailure = {
-        message: 'This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it\'s saved as a new entry.',
+        message: `This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it's saved as a new entry.${back}`,
         fields: [],
       };
       return sendForm(reply, 422, { type, values, version: 0, failure });
@@ -517,10 +574,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     // The version stays the one the form was opened at, so saving after this is still refused if someone saved first.
     if (sent.has('lists')) return sendForm(reply, 200, { type, entry: stored, values, version, updated: true });
-    const result = updateEntry(store, type.key, request.params.id, version, data);
+    const result = updateEntry(store, type.key, request.params.id, version, data, 'admin');
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
-    if (result.reason === 'no-entry') return sendHtml(reply, 404, entryGonePage(type.key));
+    if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
     // The entry as it is now, so a stale form can show what someone else saved.
     const entry = store.getEntry(type.key, request.params.id);
     const failure: EntryFailure =
@@ -534,7 +591,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
-    if (!entry) return sendHtml(reply, 404, entryGonePage(type.key));
+    if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
     const about = { name: entryName(store, type, entry, 'every'), contents: contentsOf(store, type, entry) };
     return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, about));
   });
@@ -543,13 +600,110 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const version = versionSent(formOf(request));
-    const result = deleteEntry(store, type.key, request.params.id, version, 'every');
+    const result = deleteEntry(store, type.key, request.params.id, version, 'every', 'admin');
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?deleted=1`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
-    if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, entryGonePage(type.key));
+    if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
     const why = result.reason === 'pointed-at' ? { pointed: result.groups } : { stale: true as const };
     return sendHtml(reply, 422, entryDeletePage(type, entry, version, why));
+  });
+
+  // Deleted entries
+
+  function deletedShown(type: TypeRecord, deleted: Deleted): DeletedShown {
+    return { deleted, name: entryName(store, type, deleted.entry, 'every'), contents: contentsOf(store, type, deleted.entry) };
+  }
+
+  // Asked for a deleted entry that isn't one: it's an entry again, or it's gone.
+  function notDeleted(reply: FastifyReply, typeKey: string, id: string) {
+    if (store.getEntry(typeKey, id)) return reply.redirect(`/admin/types/${typeKey}/entries/${id}`, 303);
+    return sendHtml(reply, 404, deletedGonePage(typeKey));
+  }
+
+  app.get<{ Params: { key: string }; Querystring: { before?: string; removed?: string } }>(
+    '/types/:key/entries/deleted',
+    async (request, reply) => {
+      const type = store.getType(request.params.key);
+      if (!type) return sendHtml(reply, 404, notFoundPage());
+      const before = /^\d{1,15}$/.test(request.query.before ?? '') ? Number(request.query.before) : undefined;
+      const { deleted, next } = store.listDeleted(type.key, { limit: LIST_SHOWN, before });
+      const entries = deleted.map((one) => one.entry);
+      const names = listNames(store, type, entries, 'every');
+      const notes = { removed: request.query.removed === '1', first: before === undefined };
+      const total = store.countDeleted(type.key);
+      return sendHtml(reply, 200, deletedListPage(type, deleted, names, rowDetails(store, type, entries), total, next, notes));
+    },
+  );
+
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const deleted = store.getDeleted(type.key, request.params.id);
+    if (!deleted) return notDeleted(reply, type.key, request.params.id);
+    return sendHtml(reply, 200, deletedEntryPage(type, deletedShown(type, deleted)));
+  });
+
+  // Bring back. From the entry's own page only the version is sent; if it doesn't fit its type, the answer is the
+  // entry form, and that sends its boxes here too.
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const { id } = request.params;
+    const sent = formOf(request);
+    const version = versionSent(sent);
+    const there = `/admin/types/${type.key}/entries/${id}?back=`;
+    const deleted = store.getDeleted(type.key, id);
+    if (!deleted) {
+      const live = store.getEntry(type.key, id);
+      if (!live) return sendHtml(reply, 404, deletedGonePage(type.key));
+      // Brought back already: the button pressed twice. Something typed since isn't dropped without a word.
+      const { values, data, lost } = readEntryForm(type, sent, live);
+      if (Object.keys(data).length === 0 && lost.length === 0) return reply.redirect(`${there}already`, 303);
+      const failure: EntryFailure = { message: '', fields: [], stale: true, current: live };
+      return sendForm(reply, 422, { type, entry: live, values, version, failure });
+    }
+    if (deleted.entry.version !== version) {
+      return sendHtml(reply, 422, deletedEntryPage(type, deletedShown(type, deleted), true));
+    }
+    const { values, data, lost } = readEntryForm(type, sent, deleted.entry);
+    const form = { type, entry: deleted.entry, values, version, bringing: true };
+    if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost, 'Save and bring back') });
+    if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
+    const result = restoreEntry(store, type.key, id, version, data, 'admin');
+    if (result.ok) return reply.redirect(`${there}now`, 303);
+    if (result.reason !== 'invalid') return notDeleted(reply, type.key, id);
+    const things = result.fields.length === 1 ? '1 thing' : `${result.fields.length} things`;
+    const failure = { message: `Not brought back yet. ${things} to put right.`, fields: result.fields };
+    return sendForm(reply, 422, { ...form, failure });
+  });
+
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id/remove', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const deleted = store.getDeleted(type.key, request.params.id);
+    if (!deleted) return notDeleted(reply, type.key, request.params.id);
+    return sendHtml(reply, 200, removeEntryPage(type, deletedShown(type, deleted)));
+  });
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/deleted/:id/remove', async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const { id } = request.params;
+    const version = versionSent(formOf(request));
+    const deleted = store.getDeleted(type.key, id);
+    const removed = `${deletedList(type.key)}?removed=1`;
+    if (!deleted) {
+      // An entry again: it was brought back meanwhile, and it stays.
+      if (store.getEntry(type.key, id)) return reply.redirect(`/admin/types/${type.key}/entries/${id}?back=kept`, 303);
+      // Pressed twice, or left open past the 30 days: it's gone either way.
+      return reply.redirect(removed, 303);
+    }
+    if (deleted.entry.version !== version) {
+      return sendHtml(reply, 422, removeEntryPage(type, deletedShown(type, deleted), true));
+    }
+    store.removeDeleted(type.key, id);
+    return reply.redirect(removed, 303);
   });
 
   // Tokens
@@ -849,7 +1003,7 @@ function boxesOf(draft: TypeDraft, pointers: readonly Pointer[]): BoxPointer[] {
 
 // A refusal for text typed into a field the type no longer has. The save is refused as a whole; pressing Save again
 // sends the rest, since the form no longer has a box for that field.
-function lostFailure(store: Store, sent: Lost[]): EntryFailure {
+function lostFailure(store: Store, sent: Lost[], button = 'Save'): EntryFailure {
   // A picked entry is given back by its name, not its id.
   const lost = sent.map((item) => {
     const type = item.target === undefined ? undefined : store.getType(item.target);
@@ -860,7 +1014,7 @@ function lostFailure(store: Store, sent: Lost[]): EntryFailure {
   return {
     message:
       `Not saved: ${names} was removed from this type while this form was open, so there is nowhere to save what you typed for it. ` +
-      'Copy that text if you want to keep it, then press Save again to save the rest.',
+      `Copy that text if you want to keep it, then press ${button} again to ${button === 'Save' ? 'save the rest' : 'bring back the rest'}.`,
     fields: [],
     lost,
   };

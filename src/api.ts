@@ -5,7 +5,7 @@
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { createEntry, deleteEntry, pointedSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import { textIn } from './entry-name.ts';
-import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord } from './store.ts';
+import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { findToken } from './tokens.ts';
 import type { FieldError } from './validate.ts';
@@ -52,6 +52,8 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   // What each request's token opens. A request that somehow got no answer here opens nothing.
   const opened = new WeakMap<FastifyRequest, Opens>();
   const opensOf = (request: FastifyRequest): Opens => opened.get(request) ?? [];
+  // And who it writes as, for what's kept of an entry.
+  const writers = new WeakMap<FastifyRequest, Writer>();
 
   // Before the body is read, so a caller without a token learns nothing else.
   app.addHook('onRequest', async (request, reply) => {
@@ -70,6 +72,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
       throw new ApiError(403, 'This token can only read. To change things, use a read+write token.');
     }
     opened.set(request, token.types);
+    writers.set(request, { token: token.name, made: token.created });
     // Where a token is kept to its types, for every route with a :type, ones added later too. The router has already
     // decoded it. A type that isn't there is answered here as well, not passed on: it could be made while the body is
     // still arriving.
@@ -158,7 +161,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
 
   app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {
     const body = bodyOf(request);
-    const result = createEntry(store, request.params.type, dataOf(body, ['data']));
+    const result = createEntry(store, request.params.type, dataOf(body, ['data']), undefined, writers.get(request));
     if (!result.ok) throw refused(result, request.params, 'Not saved');
     reply.code(201);
     return present(result.type, result.entry);
@@ -174,7 +177,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
       );
     }
     const sent = dataOf(body, ['version', 'data']);
-    const result = updateEntry(store, request.params.type, request.params.id, version, sent);
+    const result = updateEntry(store, request.params.type, request.params.id, version, sent, writers.get(request));
     if (!result.ok) throw refused(result, request.params, 'Not saved');
     return present(result.type, result.entry);
   });
@@ -187,7 +190,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
         'Not deleted: add ?version=, the whole number from the entry you read, like ?version=3.',
       );
     }
-    const result = deleteEntry(store, request.params.type, request.params.id, version, opensOf(request));
+    const result = deleteEntry(store, request.params.type, request.params.id, version, opensOf(request), writers.get(request));
     if (!result.ok) throw refused(result, request.params, 'Not deleted');
     return reply.code(204).send();
   });

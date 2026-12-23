@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { createEntry, lookupIn } from './entries.ts';
 import { cut, textIn } from './entry-name.ts';
-import type { Data, FieldDef, Store, TypeRecord } from './store.ts';
+import type { Data, FieldDef, Store, TypeRecord, Writer } from './store.ts';
 import { problemWith, type Lookup } from './validate.ts';
 
 // `row` is the row's number in what was pasted, the row of names being 1, as a spreadsheet numbers them.
@@ -344,7 +344,7 @@ function rowId(paste: string, row: number): string {
 
 // Adds every row, or none. `paste` is the id the page that asked for the confirm carries. The text is read again here,
 // since the type and what it points at may have changed since that page was made.
-export function addPaste(store: Store, typeKey: string, text: string, paste: string): PasteAdded {
+export function addPaste(store: Store, typeKey: string, text: string, paste: string, by?: Writer): PasteAdded {
   return store.transaction((): PasteAdded => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
@@ -355,7 +355,7 @@ export function addPaste(store: Store, typeKey: string, text: string, paste: str
     const read = readPaste(store, type, text);
     if (!read.ok) return { ok: false, reason: 'invalid', problems: read.problems };
     for (const { row, data } of read.rows) {
-      const saved = createEntry(store, typeKey, data, rowId(paste, row));
+      const saved = createEntry(store, typeKey, data, rowId(paste, row), by);
       // readPaste asked the same validator inside this transaction, so this is a bug. Throwing undoes the rows before.
       if (!saved.ok) throw new Error(`pasted row ${row} was read and then refused: ${saved.reason}`);
     }

@@ -342,7 +342,7 @@ test('delete asks first, then removes the entry and says so on the list', async 
   const asked = await send('GET', `/admin/types/recipe/entries/${made.id}/delete`);
   assert.equal(asked.statusCode, 200);
   assert.match(asked.body, /Delete this entry\?/);
-  assert.match(asked.body, /can't be undone/);
+  assert.match(asked.body, /will be kept for 30 days under Deleted entries, then deleted for good/);
   assert.ok(store.getEntry('recipe', made.id), 'asking does not delete');
 
   const res = await send('POST', `/admin/types/recipe/entries/${made.id}/delete`, { version: '1' });

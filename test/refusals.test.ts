@@ -387,6 +387,7 @@ async function collect(t: TestContext): Promise<string> {
     say('A form with more than 1 MB of text', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'x'.repeat(1_100_000) } }));
   }
 
+
   {
     const { admin, api, store } = await world(t);
     assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: false }] }).ok);
@@ -413,6 +414,44 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(createEntry(store, 'pet', { name: 'Rex', owner: ana.entry.id }).ok);
     const forPets = issueToken(store, { name: 'pets', access: 'read+write', types: ['person', 'pet'] }).secret;
     say('The same, with some the token can see too', await api('DELETE', `/types/person/entries/${ana.entry.id}?version=1`, { token: forPets }));
+  }
+
+  section('Deleted entries');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
+    const cook: FieldChange = { label: 'Cook', kind: 'reference', required: false, target: 'person' };
+    const course: FieldChange = { label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup' }, { label: 'Side' }] };
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, cook, course] }).ok);
+    const del = (type: string, id: string, version = 1) => assert.ok(deleteEntry(store, type, id, version, 'every').ok);
+    const [ana, kim] = ['Ana', 'Kim'].map((name) => {
+      const made = createEntry(store, 'person', { name });
+      assert.ok(made.ok);
+      return made.entry;
+    });
+    const soup = addRecipe(store, { title: 'Soup', cook: ana!.id, course: 'soup' });
+    const stew = addRecipe(store, { title: 'Stew', cook: kim!.id });
+    del('recipe', soup.id);
+    del('recipe', stew.id);
+    del('person', ana!.id);
+    del('person', kim!.id);
+    store.removeDeleted('person', kim!.id);
+    const changed = changeType(store, 'recipe', {
+      version: 1,
+      label: 'Recipe',
+      fields: [
+        { ...title, from: 'title' },
+        { ...cook, from: 'cook' },
+        { ...course, from: 'course', choices: [{ from: 'side', label: 'Side' }] },
+      ],
+    });
+    assert.ok(changed.ok);
+    const back = (id: string, version = '1') => admin('POST', `/admin/types/recipe/entries/deleted/${id}`, { form: { version } });
+    say('Bringing back an entry whose choice is gone, and what it points at is deleted too', await back(soup.id));
+    say('Bringing back an entry that pointed at one deleted for good', await back(stew.id));
+    say('A page from before the entry was brought back and deleted again', await back(soup.id, '0'));
+    store.removeDeleted('recipe', soup.id);
+    say('A deleted entry that has since been deleted for good', await back(soup.id));
   }
 
   section('Admin: pasting rows from a spreadsheet');

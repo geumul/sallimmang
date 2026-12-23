@@ -217,7 +217,7 @@ test('the delete page names and links what is in the way, and offers to remove t
   assert.equal(live.status, 422);
   assert.match(live.page, /<div role="alert" tabindex="-1" autofocus>/);
   assert.ok(live.page.includes(`Change it first, then delete. It is: <a href="/admin/types/recipe/entries/${soup.id}">Soup &lt;1&gt;</a>.</p>`), live.page);
-  assert.doesNotMatch(live.page, /will be gone for good/);
+  assert.doesNotMatch(live.page, /will be kept/);
   assert.doesNotMatch(live.page, element('button', 'Delete entry'));
 
   assert.ok(change(store, 'recipe', [{ from: 'title', label: 'Title', kind: 'text', required: false }]).ok);

@@ -214,7 +214,7 @@ test('the delete page shows what the entry holds, not only its name, and a stale
 
   const url = `/admin/types/person/entries/${busan.entry.id}/delete`;
   const { body } = await get(url);
-  assert.match(body, /<p>"Ana" will be gone for good\./);
+  assert.match(body, /<p>"Ana" will be kept for 30 days under Deleted entries/);
   assert.match(body, /<dt>Town<\/dt><dd>Busan<\/dd><dt>Regular<\/dt><dd>No<\/dd><dt>Note<\/dt><dd>x{80}…<\/dd><dt>Saved<\/dt><dd>\d+ \w{3} \d{4}, \d\d:\d\d UTC<\/dd><\/dl>/);
   // A reference is shown by name, never by its id.
   assert.match((await get(`/admin/types/visit/entries/${visit.entry.id}/delete`)).body, /<dt>Who<\/dt><dd>Ana<\/dd>/);
@@ -222,7 +222,7 @@ test('the delete page shows what the entry holds, not only its name, and a stale
   const stale = await post(url, { version: '0' });
   assert.equal(stale.statusCode, 422);
   assert.match(stale.body, /so nothing was deleted/);
-  assert.doesNotMatch(stale.body, /will be gone for good|<dl\b/);
+  assert.doesNotMatch(stale.body, /will be kept|<dl\b/);
   assert.doesNotMatch(stale.body, element('button', 'Delete entry'));
 
   // A removed field's value goes with the entry, so the page says it's there.

@@ -100,6 +100,8 @@ PATCH  /api/types/:type/entries/:id             { "version": 3, "data": { only w
 DELETE /api/types/:type/entries/:id?version=3
 ```
 
+A deleted entry isn't in the API any more. For 30 days it can be brought back in the admin.
+
 An entry is `{ "id", "type", "version", "createdAt", "updatedAt", "data" }`. Send back the version you read when you change or delete
 one. If somebody saved in between, that's a 409 and nothing is lost: read the entry again, and if you still want the change,
 send it with the version you just got.
@@ -166,6 +168,12 @@ saved, and it's all of the rows or none. It only adds: it doesn't update what's 
 
 A cell with several lines may arrive as one long line. LibreOffice copies it that way; Excel hasn't been tried.
 
+## Get a deleted entry back
+
+A deleted entry is kept for 30 days, whether a person or a script deleted it. At the end of its type's list of entries,
+choose **Deleted entries**, open it, and press **Bring back**. If the type has changed since and the entry doesn't
+fit any more, you get its form with what to put right. **Delete for good** takes it out at once.
+
 ## The same type on another sallimmang
 
 For a staging and a prod, or to hand a type to somebody. On a type's page choose **Save this type to a file**, or on the
@@ -182,11 +190,12 @@ The file is plain JSON, so it can live in git next to the app that uses it.
 
 ## Your data is one file
 
-Everything is in `sallimmang.sqlite`: types, entries, tokens. To back it up or move it, **stop sallimmang first**
+Everything is in `sallimmang.sqlite`: types, entries, tokens, and the entries deleted in the last 30 days. To back it up or move it, **stop sallimmang first**
 (Ctrl+C), then copy the file. Start another sallimmang on the copy and it's all there.
 
-Giving the file to somebody else? Stop sallimmang first here too: that's when the last of what you deleted gets wiped from
-it. What was in a field you removed from a type stays until you choose **Remove its values** on that type's page.
+Giving the file to somebody else? **Deleted entries are in it for 30 days.** To leave one out, open it under Deleted
+entries and choose **Delete for good**. Then stop sallimmang: that's when the last of it gets wiped from
+the file. What was in a field you removed from a type stays until you choose **Remove its values** on that type's page.
 
 If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
 the copy can be broken.

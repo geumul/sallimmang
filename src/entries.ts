@@ -3,7 +3,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { entryName, listNames } from './entry-name.ts';
-import { canOpen, type Entry, type Opens, type Store, type TypeRecord } from './store.ts';
+import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { validateEntry, type FieldError, type Lookup } from './validate.ts';
 
 export type Refusal =
@@ -50,7 +50,7 @@ export type Saved = { ok: true; type: TypeRecord; entry: Entry } | Refusal;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
 // the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
-export function createEntry(store: Store, typeKey: string, sent: unknown, id?: string): Saved {
+export function createEntry(store: Store, typeKey: string, sent: unknown, id?: string, by?: Writer): Saved {
   return store.transaction((): Saved => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
@@ -61,12 +61,12 @@ export function createEntry(store: Store, typeKey: string, sent: unknown, id?: s
     if (there && isDeepStrictEqual(there.data, JSON.parse(JSON.stringify(checked.data)))) {
       return { ok: true, type, entry: there };
     }
-    return { ok: true, type, entry: store.createEntry(typeKey, checked.data, id) };
+    return { ok: true, type, entry: store.createEntry(typeKey, checked.data, id, by) };
   });
 }
 
 // `sent` holds only the fields being changed.
-export function updateEntry(store: Store, typeKey: string, id: string, version: number, sent: unknown): Saved {
+export function updateEntry(store: Store, typeKey: string, id: string, version: number, sent: unknown, by?: Writer): Saved {
   return store.transaction((): Saved => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
@@ -76,7 +76,7 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
     if (current.version !== version) return { ok: false, reason: 'stale', currentVersion: current.version };
     const checked = validateEntry(type.fields, sent, current.data, lookupIn(store));
     if (!checked.ok) return { ...checked, reason: 'invalid' };
-    const written = store.updateEntry(typeKey, id, version, checked.data);
+    const written = store.updateEntry(typeKey, id, version, checked.data, by);
     if (!written.ok) {
       return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };
     }
@@ -91,6 +91,7 @@ export function deleteEntry(
   id: string,
   version: number,
   opens: Opens,
+  by?: Writer,
 ): { ok: true } | Refusal | PointedAt {
   return store.transaction((): { ok: true } | Refusal | PointedAt => {
     if (!store.getType(typeKey)) return { ok: false, reason: 'no-type' };
@@ -100,10 +101,44 @@ export function deleteEntry(
     if (current.version !== version) return { ok: false, reason: 'stale', currentVersion: current.version };
     const pointed = pointingAt(store, current, opens);
     if (pointed.groups.length > 0 || pointed.unseen > 0) return { ok: false, reason: 'pointed-at', ...pointed };
-    const deleted = store.deleteEntry(typeKey, id, version);
+    const deleted = store.deleteEntry(typeKey, id, version, by);
     if (deleted.ok) return deleted;
     return deleted.reason === 'stale' ? deleted : { ok: false, reason: 'no-entry' };
   });
+}
+
+// Brings a deleted entry back as it was, with `sent` on top for what no longer fits. It goes through the validator
+// like any save. `version` is the one it had when it was deleted.
+export function restoreEntry(store: Store, typeKey: string, id: string, version: number, sent: unknown, by?: Writer): Saved {
+  return store.transaction((): Saved => {
+    const type = store.getType(typeKey);
+    if (!type) return { ok: false, reason: 'no-type' };
+    const deleted = store.getDeleted(typeKey, id);
+    if (!deleted) return { ok: false, reason: 'no-entry' };
+    if (deleted.entry.version !== version) return { ok: false, reason: 'stale', currentVersion: deleted.entry.version };
+    const lookup = lookupIn(store);
+    // It may point at itself, and it isn't there yet.
+    const checked = validateEntry(type.fields, sent, stillThere(store, type, deleted.entry), (target, at) =>
+      target === typeKey && at === id ? { ...lookup(target, at), found: true } : lookup(target, at),
+    );
+    if (!checked.ok) return { ...checked, reason: 'invalid' };
+    const written = store.restoreEntry(typeKey, id, version, checked.data, by);
+    if (!written.ok) {
+      return written.reason === 'stale' ? written : { ok: false, reason: 'no-entry' };
+    }
+    return { ok: true, type, entry: written.entry };
+  });
+}
+
+// What was deleted, without what removed fields pointed at that has gone since. Nobody sees those fields, so there's
+// nobody to ask. A field the form shows is left as it was, for the validator to refuse.
+function stillThere(store: Store, type: TypeRecord, entry: Entry): Data {
+  const gone = type.fields.filter((field) => {
+    if (!field.hidden || field.kind !== 'reference' || !Object.hasOwn(entry.data, field.key)) return false;
+    const at = entry.data[field.key];
+    return typeof at === 'string' && at !== entry.id && !store.getEntry(field.target!, at);
+  });
+  return Object.fromEntries(Object.entries(entry.data).filter(([key]) => !gone.some((field) => field.key === key)));
 }
 
 export function pointingSentence({ says, lead, entries, more }: PointingGroup): string {

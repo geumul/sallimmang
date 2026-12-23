@@ -108,7 +108,7 @@ test('the server stopped and its one file copied: a clean server on the copy has
   await clean.stop();
 });
 
-test("what's deleted or saved over isn't in the file anymore, so it doesn't go along with a copy", () => {
+test("what's saved over or deleted for good isn't in the file anymore, so it doesn't go along with a copy", () => {
   const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-deleted-')), 'data.sqlite');
   // Short ones share a page of the file, long ones get pages of their own. SQLite leaves things behind in both.
   const long = 'x'.repeat(20_000);
@@ -121,6 +121,7 @@ test("what's deleted or saved over isn't in the file anymore, so it doesn't go a
         store.updateEntry('recipe', changed.id, 1, { name: 'new' });
         const deleted = store.createEntry('recipe', { name: `${filler} deleted-words-${i}` });
         store.deleteEntry('recipe', deleted.id, 1);
+        store.removeDeleted('recipe', deleted.id);
       }
     }
   });
@@ -133,7 +134,7 @@ test("what's deleted or saved over isn't in the file anymore, so it doesn't go a
 });
 
 // Anouk's mix from #54: SQLite moves rows between pages as they come and go, and the old spot isn't a deleted one.
-test("what's deleted isn't left behind where SQLite moved it from, either", () => {
+test("what's deleted for good isn't left behind where SQLite moved it from, either", () => {
   const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-moved-')), 'data.sqlite');
   let seed = 77;
   const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
@@ -157,6 +158,7 @@ test("what's deleted isn't left behind where SQLite moved it from, either", () =
         entry.mark = mark;
       } else {
         store.deleteEntry('recipe', entry.id, entry.version);
+        store.removeDeleted('recipe', entry.id);
         live.splice(at, 1);
       }
     }

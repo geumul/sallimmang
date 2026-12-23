@@ -13,8 +13,9 @@ import type { PointingGroup } from './entries.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
-import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
+import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
+import { deletedList } from './admin-deleted.ts';
 import type { FieldError } from './validate.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
@@ -62,6 +63,13 @@ export type EntryForm = {
   updated?: boolean;
   // By field key, one for each visible reference field.
   pickers: ReadonlyMap<string, Picker>;
+  // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
+  bringing?: boolean;
+  // By field key: why what a deleted entry had there can't stay.
+  why?: ReadonlyMap<string, string>;
+  // Said once, on the way back from the deleted entries: it came back just now, it was back already, or it was back and
+  // so wasn't deleted for good.
+  restored?: 'now' | 'already' | 'kept';
 };
 
 export function pickersOf(store: Store, type: TypeRecord): Map<string, Picker> {
@@ -143,8 +151,12 @@ function filledAs(store: Store, field: FieldDef, data: Data): string | undefined
   const stored = textIn(data, field.key).trim();
   if (stored === '') return undefined;
   if (field.kind !== 'reference') return shownAs(field, textIn(data, field.key));
-  const target = store.getEntry(field.target!, stored);
-  return target && entryName(store, store.getType(field.target!)!, target, 'every');
+  const type = store.getType(field.target!)!;
+  const target = store.getEntry(type.key, stored);
+  if (target) return entryName(store, type, target, 'every');
+  // Only a deleted entry can point at what isn't there.
+  const deleted = store.getDeleted(type.key, stored);
+  return deleted ? `${entryName(store, type, deleted.entry, 'every')} (deleted)` : 'an entry that has been removed';
 }
 
 // The most fields a row of the list shows under its name.
@@ -157,7 +169,8 @@ export function rowDetails(store: Store, type: TypeRecord, entries: readonly Ent
   const names = namesOf(store, type, entries, 'every');
   const more = tellingApart(names);
   const fields = visibleFieldsOf(type).filter((field) => field.kind !== 'long_text');
-  const targets = store.targetsOf(entries.map((entry) => entry.id));
+  const references = fields.filter((field) => field.kind === 'reference');
+  const targets = store.entriesWithIds(entries.flatMap((entry) => references.map((field) => textIn(entry.data, field.key))));
   const called = new Map<string, string>();
   const nameOf = (id: string): string => {
     const target = targets.get(id);
@@ -283,7 +296,8 @@ export function entryListPage(
   details: readonly (readonly [string, string][])[],
   total: number,
   // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
-  notes: { deleted?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean },
+  // `kept` is whether there are deleted entries to bring back.
+  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean },
 ): Html {
   const list = `/admin/types/${type.key}/entries`;
   const { words = [], first = true } = notes;
@@ -292,7 +306,7 @@ export function entryListPage(
   return layout(
     searching ? `${words.join(' ')} - ${type.label} entries` : `${type.label} entries`,
     html`<h1>${type.label} entries</h1>
-${notes.deleted ? status('Deleted.') : ''}
+${notes.deleted ? status(html`Deleted. It's kept for ${DAYS_KEPT} days under <a href="${deletedList(type.key)}">Deleted entries</a>.`) : ''}
 ${notes.added ? status(`Added ${entries(notes.added)}.`) : ''}
 ${
   notes.already
@@ -332,7 +346,9 @@ ${
 }
 ${page.next === null ? '' : html`<p><a href="${list}?${older}">Older entries</a></p>`}`
 }
-<p><a href="/admin">Back to types</a></p>`,
+<p class="actions"><a href="/admin">Back to types</a>${
+      notes.kept ? html` <a href="${deletedList(type.key)}">Deleted entries</a>` : ''
+    }</p>`,
     true,
   );
 }
@@ -426,11 +442,18 @@ ${read.rows.map(
   );
 }
 
+const RESTORED = {
+  now: 'Brought back.',
+  already: 'This entry was already back.',
+  kept: "This entry had been brought back, so it wasn't deleted for good.",
+};
+
 export function entryFormPage(form: EntryForm): Html {
-  const { type, entry, failure } = form;
+  const { type, entry, failure, bringing = false } = form;
   const fields = visibleFieldsOf(type);
-  const heading = entry ? `Change this ${type.label} entry` : `New ${type.label} entry`;
-  const action = entry ? `/admin/types/${type.key}/entries/${entry.id}` : `/admin/types/${type.key}/entries`;
+  const heading = bringing ? `Bring back this ${type.label} entry` : entry ? `Change this ${type.label} entry` : `New ${type.label} entry`;
+  const list = `/admin/types/${type.key}/entries`;
+  const action = entry ? `${list}/${bringing ? 'deleted/' : ''}${entry.id}` : list;
   // A picked entry that isn't in the list any more was deleted. The validator's words for that are for a script.
   const gone = new Map(
     fields.flatMap((field): [string, string][] => {
@@ -440,6 +463,7 @@ export function entryFormPage(form: EntryForm): Html {
       return [[field.key, `The one you picked for "${field.label}" isn't in "${picker.target.label}" any more. Pick another.`]];
     }),
   );
+  for (const [key, sentence] of form.why ?? []) gone.set(key, sentence);
   const refused = failure && { ...failure, fields: failure.fields.map((error) => ({ ...error, message: gone.get(error.key) ?? error.message })) };
   const errorOf = new Map([...(refused?.fields ?? []).map((error): [string, string] => [error.key, error.message]), ...gone]);
   // Where the keyboard starts, and the line at the top that's tied to that box, because a line that's on the page
@@ -456,6 +480,7 @@ export function entryFormPage(form: EntryForm): Html {
     heading,
     html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
+${form.restored ? status(RESTORED[form.restored]) : ''}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(type, entry, refused, form.pickers) : ''}
@@ -466,14 +491,18 @@ ${
     ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
     : fields.map((field, i) => fieldBox(field, i, form.values.get(field.key) ?? '', errorOf.get(field.key), field === landing ? line : undefined, form.pickers.get(field.key)))
 }
-<p><button class="main">${entry ? 'Save entry' : 'Add entry'}</button>${
+<p><button class="main">${bringing ? 'Save and bring back' : entry ? 'Save entry' : 'Add entry'}</button>${
       // After the main button, so that Enter in a box still saves.
       form.pickers.size === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
     }</p>
 </form>
-<p class="actions">${entry ? html`<a href="/admin/types/${type.key}/entries/new">Add another entry</a> ` : ''}<a href="/admin/types/${type.key}/entries">Back to entries</a>${
-  entry ? html` <a href="/admin/types/${type.key}/entries/${entry.id}/delete">Delete this entry</a>` : ''
-}</p>`,
+${
+  bringing
+    ? html`<p><a href="${action}">Cancel, leave it deleted</a></p>`
+    : html`<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
+        entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''
+      }</p>`
+}`,
     true,
   );
 }
@@ -619,7 +648,7 @@ ${
   // A stale page has no button, and nor has a refused one: sending it again could only be refused. Neither says
   // the entry will be gone, because it won't.
   'name' in state
-    ? html`<p>"${state.name}" will be gone for good. This can't be undone.</p>
+    ? html`<p>"${state.name}" will be kept for ${DAYS_KEPT} days under Deleted entries, then deleted for good.</p>
 <dl class="sheet">${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="version" value="${version}">
@@ -632,11 +661,17 @@ ${
   );
 }
 
-export function entryGonePage(typeKey: string): Html {
+// `deleted` is its id, if it can still be brought back.
+export function entryGonePage(typeKey: string, deleted?: string): Html {
   return layout(
     'Not found',
     html`<h1>This entry isn't there any more</h1>
-<p>It may have been deleted. <a href="/admin/types/${typeKey}/entries">Back to the entries</a>.</p>`,
+${
+  deleted === undefined
+    ? html`<p>It may have been deleted. <a href="/admin/types/${typeKey}/entries">Back to the entries</a>.</p>`
+    : html`<p>This entry was deleted. <a href="${deletedList(typeKey)}/${deleted}">Look at it, or bring it back</a>.</p>
+<p><a href="/admin/types/${typeKey}/entries">Back to the entries</a></p>`
+}`,
     true,
   );
 }

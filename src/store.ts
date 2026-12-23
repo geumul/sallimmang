@@ -9,6 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 
 export class StoreError extends Error {}
 
@@ -58,6 +59,17 @@ export type Entry = {
 };
 
 export type TokenAccess = 'read' | 'read+write';
+
+// Who made a write: the admin, or a token. A token goes by its name and when it was made, because names aren't unique
+// and a deleted token's id is given out again.
+export type Writer = 'admin' | { token: string; made: string };
+
+// An entry that was deleted and can still be brought back: what it was at that moment. `by` is null when nobody said.
+export type Deleted = { entry: Entry; at: string; by: Writer | null };
+
+// How long a deleted entry is kept. After that it's gone, from the pages and then from the file.
+export const DAYS_KEPT = 30;
+const DAY = 24 * 60 * 60 * 1000;
 
 // The types whose entries somebody gets to see: every type there is and ever will be (the admin, and tokens made before
 // there was a choice), or the ones listed. An empty list is nothing.
@@ -164,9 +176,36 @@ CREATE TABLE token_type (
 ) WITHOUT ROWID;
 `;
 
+// What entries were before. For now only deleted ones have rows here; bringing one back takes its row away. `n` orders
+// the deletes: times can tie. No foreign key to entry, which may be gone, and none to what it pointed at, so a deleted
+// entry holds nobody back. `saved_by` is null when nobody knows, as on every entry saved before this.
+const SCHEMA_4 = `
+ALTER TABLE entry ADD COLUMN saved_by TEXT;
+ALTER TABLE entry ADD COLUMN saved_by_made TEXT;
+CREATE TABLE past (
+  n INTEGER PRIMARY KEY,
+  entry TEXT NOT NULL,
+  type TEXT NOT NULL REFERENCES type(key),
+  version INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  created TEXT NOT NULL,
+  created_seq INTEGER NOT NULL,
+  updated TEXT NOT NULL,
+  saved_by TEXT,
+  saved_by_made TEXT,
+  gone TEXT NOT NULL,
+  deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
+  gone_by TEXT,
+  gone_by_made TEXT,
+  UNIQUE (entry, version)
+);
+CREATE INDEX past_type ON past (type, n);
+CREATE INDEX past_gone ON past (gone);
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
@@ -179,6 +218,15 @@ type EntryRow = {
   data: string;
   created: string;
   updated: string;
+  saved_by: string | null;
+  saved_by_made: string | null;
+};
+type PastRow = Omit<EntryRow, 'seq' | 'id'> & {
+  n: number;
+  entry: string;
+  gone: string;
+  gone_by: string | null;
+  gone_by_made: string | null;
 };
 type TokenRow = { id: number; name: string; hash: string; access: TokenAccess; every_type: number; created: string };
 
@@ -191,6 +239,24 @@ function toType(row: TypeRow): TypeRecord {
     hasEntries: row.has_entries === 1,
     created: row.created,
   };
+}
+
+function toDeleted(row: PastRow): Deleted {
+  const by = row.gone_by === null ? null : row.gone_by_made === null ? 'admin' : { token: row.gone_by, made: row.gone_by_made };
+  return { entry: toEntry({ ...row, id: row.entry, seq: 0 }), at: row.gone, by };
+}
+
+function columnsOf(by: Writer | null): [name: string | null, made: string | null] {
+  if (by === null) return [null, null];
+  return by === 'admin' ? ['admin', null] : [by.token, by.made];
+}
+
+// Deleted entries of one type that are still kept. An id has one such row at most, and none while it's an entry.
+const DELETED = 'FROM past WHERE type = ? AND deleted = 1 AND gone >= ?';
+
+// Deleted before this, and it's gone.
+function cutoff(): string {
+  return new Date(Date.now() - DAYS_KEPT * DAY).toISOString();
 }
 
 function toEntry(row: EntryRow): Entry {
@@ -234,6 +300,7 @@ export class Store {
     this.#db.exec('BEGIN IMMEDIATE');
     this.#depth = 1;
     try {
+      this.#sweep();
       const result = fn();
       if (result instanceof Promise) {
         result.catch(() => {});
@@ -249,6 +316,15 @@ export class Store {
     } finally {
       this.#depth = 0;
     }
+  }
+
+  // Drops what's past its date. Every write does it on the way, and opening the file does; there's no timer.
+  sweep(): void {
+    this.transaction(() => {});
+  }
+
+  #sweep(): void {
+    this.#db.prepare('DELETE FROM past WHERE deleted = 1 AND gone < ?').run(cutoff());
   }
 
   // Types
@@ -291,22 +367,32 @@ export class Store {
 
   // Entries
 
-  // How many entries of a type have something under a field's key. Keys are letters, numbers and underscores, so one is
-  // safe inside a quoted JSON path.
+  // How many entries of a type have something under a field's key, deleted ones that are still kept included. Keys are
+  // letters, numbers and underscores, so one is safe inside a quoted JSON path.
   countValues(type: string, field: string): number {
     const row = this.#db
       .prepare('SELECT count(*) AS n FROM entry WHERE type = ? AND json_extract(data, ?) IS NOT NULL')
       .get(type, `$."${field}"`) as { n: number };
+    return row.n + this.countDeletedValues(type, field);
+  }
+
+  countDeletedValues(type: string, field: string): number {
+    const row = this.#db
+      .prepare('SELECT count(DISTINCT entry) AS n FROM past WHERE type = ? AND gone >= ? AND json_extract(data, ?) IS NOT NULL')
+      .get(type, cutoff(), `$."${field}"`) as { n: number };
     return row.n;
   }
 
-  // Takes a field out of every entry of a type. Versions, times and the saved order stay as they are. Whether it may
+  // Takes a field out of every entry of a type, and out of what's kept of them. Versions, times and the saved order stay as they are. Whether it may
   // happen is the type rules' call.
   removeValues(type: string, field: string): void {
     const path = `$."${field}"`;
     this.transaction(() => {
       this.#db
         .prepare('UPDATE entry SET data = json_remove(data, ?) WHERE type = ? AND json_type(data, ?) IS NOT NULL')
+        .run(path, type, path);
+      this.#db
+        .prepare('UPDATE past SET data = json_remove(data, ?) WHERE type = ? AND json_type(data, ?) IS NOT NULL')
         .run(path, type, path);
       this.#db.prepare('DELETE FROM ref WHERE field = ? AND source IN (SELECT id FROM entry WHERE type = ?)').run(field, type);
     });
@@ -320,22 +406,28 @@ export class Store {
   }
 
   // Stores the data it is given, as a whole. Merging with the saved values (so hidden fields survive)
-  // is the caller's job, and so is validation. `wanted` is the new entry's id, unless an entry already has it.
-  createEntry(type: string, data: Data, wanted?: string): Entry {
+  // is the caller's job, and so is validation. `wanted` is the new entry's id, unless an entry already has it, or a
+  // deleted one with other data: that copy stays to be brought back. With the same data, this is it coming back: its
+  // row goes, and the versions go on from there, so a page left open since before the delete can't save over it.
+  createEntry(type: string, data: Data, wanted?: string, by: Writer | null = null): Entry {
     return this.transaction(() => {
       const record = this.getType(type);
       if (!record) throw new StoreError(`no type "${type}"`);
-      const free = wanted !== undefined && !this.#db.prepare('SELECT 1 FROM entry WHERE id = ?').get(wanted);
+      const had = this.#db.prepare('SELECT * FROM past WHERE entry = ? AND deleted = 1').get(wanted ?? '') as PastRow | undefined;
+      const same = had?.type === type && isDeepStrictEqual(JSON.parse(had.data), JSON.parse(JSON.stringify(data)));
+      const free = wanted !== undefined && (!had || same) && !this.#db.prepare('SELECT 1 FROM entry WHERE id = ?').get(wanted);
       const id = free ? wanted : randomUUID();
+      const version = free && had ? had.version + 1 : 1;
+      if (free && had) this.#db.prepare('DELETE FROM past WHERE n = ?').run(had.n);
       const stamp = now();
       // A new entry is both the newest saved and the newest created, so one counter value serves both.
       const seq = this.#nextSeq();
       this.#db
         .prepare(
-          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated) ' +
-            'VALUES (?, ?, 1, ?, ?, ?, ?, ?)',
+          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(id, type, seq, seq, JSON.stringify(data), stamp, stamp);
+        .run(id, type, version, seq, seq, JSON.stringify(data), stamp, stamp, ...columnsOf(by));
       this.#writeRefs(record, id, data);
       if (!record.hasEntries) {
         this.#db.prepare('UPDATE type SET has_entries = 1 WHERE key = ?').run(type);
@@ -346,31 +438,90 @@ export class Store {
 
   // Writes only if the entry is still at expectedVersion. The version is checked before the save
   // counter moves, so a refused write leaves no trace.
-  updateEntry(type: string, id: string, expectedVersion: number, data: Data): WriteResult {
+  updateEntry(type: string, id: string, expectedVersion: number, data: Data, by: Writer | null = null): WriteResult {
     return this.transaction((): WriteResult => {
       const current = this.#versionOf(type, id);
       if (current === undefined) return { ok: false, reason: 'not-found' };
       if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
       this.#db
         .prepare(
-          'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ? ' +
+          'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ?, saved_by = ?, saved_by_made = ? ' +
             'WHERE type = ? AND id = ? AND version = ?',
         )
-        .run(this.#nextSeq(), JSON.stringify(data), now(), type, id, expectedVersion);
+        .run(this.#nextSeq(), JSON.stringify(data), now(), ...columnsOf(by), type, id, expectedVersion);
       this.#writeRefs(this.getType(type)!, id, data);
       return { ok: true, entry: this.getEntry(type, id)! };
     });
   }
 
-  // Throws, and deletes nothing, while another entry points at this one.
-  deleteEntry(type: string, id: string, expectedVersion: number): DeleteResult {
+  // Throws, and deletes nothing, while another entry points at this one. What it was is kept for DAYS_KEPT days.
+  deleteEntry(type: string, id: string, expectedVersion: number, by: Writer | null = null): DeleteResult {
     return this.transaction((): DeleteResult => {
       const current = this.#versionOf(type, id);
       if (current === undefined) return { ok: false, reason: 'not-found' };
       if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
+      this.#db
+        .prepare(
+          'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ' +
+            'gone, deleted, gone_by, gone_by_made) ' +
+            'SELECT id, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ?, 1, ?, ? ' +
+            'FROM entry WHERE type = ? AND id = ?',
+        )
+        .run(now(), ...columnsOf(by), type, id);
       this.#db.prepare('DELETE FROM entry WHERE type = ? AND id = ? AND version = ?').run(type, id, expectedVersion);
       return { ok: true };
     });
+  }
+
+  // Deleted entries. What's past its date isn't handed out, swept or not.
+
+  getDeleted(type: string, id: string): Deleted | undefined {
+    const row = this.#deletedRow(type, id);
+    return row && toDeleted(row);
+  }
+
+  countDeleted(type: string): number {
+    const row = this.#db.prepare(`SELECT count(*) AS n ${DELETED}`).get(type, cutoff()) as { n: number };
+    return row.n;
+  }
+
+  // Newest deleted first. `before` is the `next` of the page before.
+  listDeleted(type: string, options: { limit: number; before?: number }): { deleted: Deleted[]; next: number | null } {
+    const rows = this.#db
+      .prepare(`SELECT * ${DELETED} AND n < ? ORDER BY n DESC LIMIT ?`)
+      .all(type, cutoff(), options.before ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as PastRow[];
+    const page = rows.slice(0, options.limit);
+    return { deleted: page.map(toDeleted), next: rows.length > options.limit ? page.at(-1)!.n : null };
+  }
+
+  // Makes a deleted entry an entry again, under its id, one version on, in its old place in the created order. `data`
+  // is what to store, checked by the caller. `expectedVersion` is the version it had when it was deleted.
+  restoreEntry(type: string, id: string, expectedVersion: number, data: Data, by: Writer | null = null): WriteResult {
+    return this.transaction((): WriteResult => {
+      const row = this.#deletedRow(type, id);
+      if (!row) return { ok: false, reason: 'not-found' };
+      if (row.version !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: row.version };
+      this.#db
+        .prepare(
+          'INSERT INTO entry (id, type, version, seq, created_seq, data, created, updated, saved_by, saved_by_made) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(id, type, row.version + 1, this.#nextSeq(), row.created_seq, JSON.stringify(data), row.created, now(), ...columnsOf(by));
+      this.#writeRefs(this.getType(type)!, id, data);
+      this.#db.prepare('DELETE FROM past WHERE n = ?').run(row.n);
+      return { ok: true, entry: this.getEntry(type, id)! };
+    });
+  }
+
+  // Takes everything kept of a deleted entry out, for good.
+  removeDeleted(type: string, id: string): void {
+    this.transaction(() => {
+      this.#db.prepare('DELETE FROM past WHERE type = ? AND entry = ?').run(type, id);
+    });
+  }
+
+  #deletedRow(type: string, id: string): PastRow | undefined {
+    return this.#db.prepare(`SELECT * ${DELETED} AND entry = ?`).get(type, cutoff(), id) as PastRow | undefined;
   }
 
   // What points at an entry, oldest created first: which entry, of which type, through which field. An entry that points
@@ -390,6 +541,14 @@ export class Store {
     const rows = this.#db
       .prepare('SELECT * FROM entry WHERE id IN (SELECT target FROM ref WHERE source IN (SELECT value FROM json_each(?)))')
       .all(JSON.stringify(sources)) as EntryRow[];
+    return new Map(rows.map((row) => [row.id, toEntry(row)]));
+  }
+
+  // The entries with these ids, whatever their types. An id that's no entry's is left out.
+  entriesWithIds(ids: readonly string[]): Map<string, Entry> {
+    const rows = this.#db
+      .prepare('SELECT * FROM entry WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids)) as EntryRow[];
     return new Map(rows.map((row) => [row.id, toEntry(row)]));
   }
 
@@ -616,7 +775,9 @@ export function openStore(path: string): Store {
           `PRAGMA application_id = ${APPLICATION_ID};PRAGMA user_version = ${SCHEMA_VERSION};COMMIT;`,
       );
     }
-    return new Store(db);
+    const store = new Store(db);
+    store.sweep();
+    return store;
   } catch (error) {
     db.close();
     if (error instanceof StoreError) throw error;
