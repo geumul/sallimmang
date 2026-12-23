@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { createEntry, lookupIn } from './entries.ts';
 import { cut, textIn } from './entry-name.ts';
+import { unguard } from './export-csv.ts';
 import type { Data, FieldDef, Store, TypeRecord, Writer } from './store.ts';
 import { problemWith, type Lookup } from './validate.ts';
 
@@ -306,8 +307,14 @@ export function readPaste(store: Store, type: TypeRecord, text: string): Pasted 
     const data = readers.map(({ at, field, read }): [string, unknown] => {
       const cell = cells[at] ?? '';
       const trimmed = same(cell);
-      // Text is kept as it is. The rest is read without the spaces around it.
-      const got: Read = trimmed === '' ? { value: null } : read ? read(trimmed) : { value: cell };
+      // Text is kept as it is. The rest is read without the spaces around it. A ' that a file put in front of a
+      // formula sign comes off first (export-csv.ts).
+      const got: Read =
+        trimmed === ''
+          ? { value: null }
+          : read
+            ? read(unguard(field.kind, trimmed))
+            : { value: unguard(field.kind, cell) };
       let why: string | undefined;
       if ('why' in got) why = got.why;
       else if (problemWith(field, got.value, lookup) !== undefined) why = whyRefused(field, got.value);

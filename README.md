@@ -194,6 +194,11 @@ saved, and it's all of the rows or none. It only adds: it doesn't update what's 
 
 A cell with several lines may arrive as one long line. LibreOffice copies it that way; Excel hasn't been tried.
 
+To take a type's entries out, use **Download all as CSV** at the top of its entries. The file has the same row of field names on top, so it can be opened in a spreadsheet and pasted back here.
+Text a spreadsheet would change (a formula, or digits and marks such as `01012345678` or `3/4`) has one `'` in front in
+the file, and paste takes it off again. A phone number with dashes, such as `010-1234-5678`, is left as it is. Words such
+as `Jan 5` and `true` a spreadsheet still changes. Excel hasn't been tried with the file either.
+
 ## Get a deleted entry back
 
 A deleted entry is kept for 30 days, whether a person or a script deleted it. At the end of its type's list of entries,

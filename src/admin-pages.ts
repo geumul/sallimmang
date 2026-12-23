@@ -809,6 +809,18 @@ ${notice({ message: "Nothing was added. That's too much for one paste, so copy f
   );
 }
 
+// A download that can't be written: nothing is downloaded, and the reason is said in words.
+// Where a refused download can go next: the entries of the type it points at, and back to the type it came from.
+export function exportRefusedPage(problem: string, from: TypeRecord, target: TypeRecord): Html {
+  return layout(
+    'Not downloaded',
+    html`<h1>Not downloaded</h1><p>${problem}</p>
+<p><a href="/admin/types/${target.key}/entries">${target.label} entries</a></p>
+<p><a href="/admin/types/${from.key}/entries">Back to ${from.label} entries</a></p>`,
+    true,
+  );
+}
+
 export function notFoundPage(): Html {
   return layout('Not found', html`<h1>Not found</h1><p>There is no such page here. Check the address.</p>`, false);
 }
