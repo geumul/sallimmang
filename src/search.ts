@@ -27,12 +27,35 @@ export function folded(text: string): string {
   return text.normalize('NFC').toLowerCase();
 }
 
+// Folding every text there is takes longer than reading it, and nearly all of it is folded to find nothing. So a text is
+// looked at as it is first, and only one that could have the word is folded and really searched (#210). This may say yes
+// too often, never no.
+//
+// What a pattern can't see is a letter that's written another way and folds into one of the word's. A text with anything
+// like that in it is folded. For English and Korean words there's little to look for, which is what makes it quick.
+export function couldHave(word: string): (text: string) => boolean {
+  // The one capital that folds to two letters. A pattern that ignores capitals doesn't know it.
+  const pattern = word.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replaceAll('i\u0307', '(?:i\u0307|\u0130)').replace(/i$/, '[i\u0130]').replace(/^\u0307/, '[\u0307\u0130]');
+  const seen = new RegExp(pattern, 'iu');
+  // Two marks in Unicode that are a ; and a ` by another number.
+  const otherwise = /^[^\u0080-\uffff;`]*$/.test(word) ? undefined : /^[\u0000-\u007f\uac00-\ud7a3]*$/.test(word) && !/[;`]/.test(word) ? JAMO : LOOSE;
+  return (text) => seen.test(text) || otherwise?.test(text) === true;
+}
+
+// The pieces of a Korean syllable.
+const JAMO = /[\u1100-\u11ff]/;
+
+// Anything that isn't surely one whole letter by itself: an accent that joins the letter before it, or a letter with a
+// second way to write it. Not in here: Latin, quotes and dashes, kana, Chinese characters and Korean syllables.
+const LOOSE = /[^\u0000-\u02ff\u2010-\u2027\u3041-\u3096\u30a1-\u30fa\u4e00-\u9fff\uac00-\ud7a3]/;
+
 // How much is read before the others get a turn, whichever comes first: a word that's nowhere in 60,000 articles held
 // everybody up for most of a second (#171). What they point at is read along with them, and only that: a search that's
 // done after twenty entries shouldn't read the hundred thousand people somebody could have booked.
 const ROWS_AT_ONCE = 200;
 const TEXT_AT_ONCE = 512 * 1024;
 
+type Wanted = { word: string; could: (text: string) => boolean };
 type Found = { entry: Entry; seq: number };
 
 // One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
@@ -47,7 +70,7 @@ export async function searchEntries(
   options: { limit: number; before?: number; gone?: () => boolean },
 ): Promise<EntryPage | undefined> {
   const { limit, gone } = options;
-  const wanted = words.map(folded);
+  const wanted = words.map(folded).map((word) => ({ word, could: couldHave(word) }));
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   // More than fit: then there is a next page.
   const found: Found[] = [];
@@ -90,12 +113,14 @@ export function readSome(store: Store, typeKey: string, fields: readonly FieldDe
   return some;
 }
 
-function matching(store: Store, fields: readonly FieldDef[], wanted: readonly string[], some: readonly Found[]): Found[] {
+function matching(store: Store, fields: readonly FieldDef[], wanted: readonly Wanted[], some: readonly Found[]): Found[] {
   const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, some.map(({ entry }) => entry)) : new Map<string, string>();
   return some.filter(({ entry }) => {
     // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.
-    const text = folded(fields.map((field) => readAs(field, entry, names)).join('\n'));
-    return wanted.every((word) => text.includes(word));
+    const text = fields.map((field) => readAs(field, entry, names)).join('\n');
+    if (!wanted.every(({ could }) => could(text))) return false;
+    const whole = folded(text);
+    return wanted.every(({ word }) => whole.includes(word));
   });
 }
 
