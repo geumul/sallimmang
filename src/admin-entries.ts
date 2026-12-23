@@ -13,6 +13,7 @@ import type { PointingGroup } from './entries.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { personTime } from './person-time.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
+import { SEARCH_LONGEST } from './search.ts';
 import type { FieldError } from './validate.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
@@ -276,33 +277,65 @@ export function entryListPage(
   names: readonly string[],
   details: readonly (readonly [string, string][])[],
   total: number,
-  notes: { deleted?: boolean },
+  // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
+  notes: { deleted?: boolean; words?: readonly string[]; first?: boolean },
 ): Html {
   const list = `/admin/types/${type.key}/entries`;
+  const { words = [], first = true } = notes;
+  const searching = words.length > 0;
+  const older = new URLSearchParams({ ...(searching && { q: words.join(' ') }), before: String(page.next) });
   return layout(
-    `${type.label} entries`,
+    searching ? `${words.join(' ')} - ${type.label} entries` : `${type.label} entries`,
     html`<h1>${type.label} entries</h1>
 ${notes.deleted ? status('Deleted.') : ''}
 <p class="actions"><a href="${list}/new" class="button main">Add an entry</a> <a href="/admin/types/${type.key}">Change this type</a></p>
 ${
-  total === 0
+  // With one page of entries there is nothing to look for that isn't on it.
+  total > LIST_SHOWN || searching
+    ? html`<form method="get" action="${list}" role="search" class="find">
+<label for="q">Find an entry by words in it</label>
+<input id="q" name="q" type="text" value="${words.join(' ')}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"> <button>Find</button>
+</form>`
+    : ''
+}
+${
+  total === 0 && !searching
     ? html`<p>No entries yet.</p>`
-    : html`<p class="quiet">${total} in all, newest saved first.</p>
+    : html`${searching ? foundLine(list, words, page, first, total) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
 ${
   // An "Older entries" link followed after those entries were deleted.
   page.entries.length === 0
-    ? html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
+    ? searching
+      ? ''
+      : html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
     : html`<ul class="rows" role="list">${page.entries.map(
         (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time></span></a>${
           details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
         }</li>`,
       )}</ul>`
 }
-${page.next === null ? '' : html`<p><a href="${list}?before=${page.next}">Older entries</a></p>`}`
+${page.next === null ? '' : html`<p><a href="${list}?${older}">Older entries</a></p>`}`
 }
 <p><a href="/admin">Back to types</a></p>`,
     true,
   );
+}
+
+// What a search came to. It takes the keyboard: a line that's on the page when it loads isn't announced (#36), and Tab
+// goes on to the way back and the first entry found.
+function foundLine(list: string, words: readonly string[], page: { entries: readonly Entry[]; next: number | null }, first: boolean, total: number): Html {
+  const said = words.map((word) => `"${word}"`).join(' and ');
+  const count = page.entries.length;
+  const line =
+    count === 0
+      ? first
+        ? `No entry has ${said} in it. ${words.length > 1 ? 'Try fewer words.' : 'Try only part of the word, or another one.'}`
+        : `Nothing older than this has ${said} in it.`
+      : first && page.next === null
+        ? `${count} of ${total} entries ${count === 1 ? 'has' : 'have'} ${said} in ${count === 1 ? 'it' : 'them'}.`
+        : `${first ? 'Entries' : 'Older entries'} with ${said} in them, newest saved first.${page.next === null ? '' : ' Add a word to see fewer.'}`;
+  return html`<p id="found" tabindex="-1" autofocus>${line}</p>
+<p><a href="${list}">Show all entries</a></p>`;
 }
 
 export function entryFormPage(form: EntryForm): Html {

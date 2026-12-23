@@ -14,6 +14,8 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
   (**Add an entry**) is `class="button main"`, inside `class="actions"`.
 - **A list of things to open** is `class="rows"`: the name in `<b>` inside the link, what else there is to say under it.
   The whole row is the first link's to click; a second link (**Change**) sits above it.
+- **Finding an entry** is one box over the list (`class="find"`), there once the entries take more than one page. No
+  filters. What it came to is a line under it that takes the keyboard, without a ring.
 - **Boxes** (text, password, file, dropdown, long text) fill the column and are at least 44px tall. Buttons too. The
   column is 40rem at most. A refused box is outlined in the refusal's colour.
 - **A saved field** on the type form is folded to one line (`.field`): its name, its kind, and whether it's required,

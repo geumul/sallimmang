@@ -116,6 +116,11 @@ dt { color: var(--muted); }
 dd { margin: 0 0 0.75rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
 .quiet { color: var(--muted); }
+.find { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: 1.5rem 0 1rem; }
+.find label { flex-basis: 100%; font-weight: 600; }
+.find input { flex: 1; width: auto; min-width: 0; }
+/* It has the keyboard only so that it's read out. There's nothing to press, and a ring makes it look like a second box. */
+#found:focus-visible { outline: none; }
 /* A white sheet for what a person fills in or reads through. */
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }
