@@ -32,9 +32,14 @@ class Problem extends Error {
 
 const MARK = /^(?:(#+)|(>)|(-)(?=[ \t]|$)|(\d+)\.(?=[ \t]|$)|(\|)|(!)(?=\[))/;
 
+const NO_TABLE = "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|.";
+const NO_PICTURE = "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!.";
+
 // A line in a list item or a quote that starts like something else. A number has its \ behind it and not in front.
 function notIn(what: string, text: string): string {
-  const number = MARK.exec(text)?.[4];
+  const [, , , , number, bar, picture] = MARK.exec(text) ?? [];
+  if (bar) return NO_TABLE;
+  if (picture) return NO_PICTURE;
   return `${what}. ${number ? `If it isn't a list, write ${number}\\.` : 'If the words really start that way, put a \\ in front.'}`;
 }
 const IN_ITEM = "a list item can't be a heading, a quote or another list";
@@ -65,8 +70,8 @@ function blocksOf(lines: readonly string[]): Block[] {
     }
     const mark = MARK.exec(text);
     const [, hashes, quote, dash, number, bar, picture] = mark ?? [];
-    if (bar) throw new Problem(line, "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|.");
-    if (picture) throw new Problem(line, "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!.");
+    if (bar) throw new Problem(line, NO_TABLE);
+    if (picture) throw new Problem(line, NO_PICTURE);
     if (/^\*[ \t]/.test(text)) throw new Problem(line, 'a list is written with - and not with *. A real * is written \\*.');
     if (dash || number) {
       if (list && indent > list.indent) throw new Problem(line, "there's a list inside a list, and lists only go one deep.");
