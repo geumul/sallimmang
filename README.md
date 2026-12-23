@@ -216,8 +216,8 @@ changes while you're paging can move past you.
 that have such a field, and holds only those fields:
 
 ```
-"data": { "title": "The pier", "body": "It's **new**.\n\n- one\n- two" },
-"html": { "body": "<p>It's <strong>new</strong>.</p><ul><li>one</li><li>two</li></ul>" }
+"data": { "title": "The pier", "body": "The pier is **new**.\n\n- one\n- two" },
+"html": { "body": "<p>The pier is <strong>new</strong>.</p><ul><li>one</li><li>two</li></ul>" }
 ```
 
 Put `html.body` in your page as it is. Whatever somebody typed, there are no scripts or styles in it, only `p`, `h2`, `h3`,

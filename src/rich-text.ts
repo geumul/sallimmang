@@ -337,7 +337,7 @@ export function plainAsRich(text: string): string {
 export function wordsOfRich(stored: string): string {
   return stored
     .replace(/(^|\n)(?:#{2,3} |> ?|- |\d+\. | {2})/g, '$1')
-    .replace(/\\(.)|\*+|\[|\]\([^)]*\)/g, (_, real: string | undefined) => real ?? '');
+    .replace(/\\(.)|\*+|\[|\]\([^)]*\)/g, '$1');
 }
 
 export function richHtml(blocks: readonly Block[]): Html {

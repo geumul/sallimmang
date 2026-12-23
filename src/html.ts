@@ -24,6 +24,8 @@ export class LatePage<T> extends Html {
 }
 
 export function escapeHtml(text: string): string {
+  // Most of what comes by has none of them, and formatted text comes in many small pieces.
+  if (!/[&<>"']/.test(text)) return text;
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
