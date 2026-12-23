@@ -204,3 +204,17 @@ test('a megabyte of marks is read in no time', () => {
     assert.ok(performance.now() - start < 5000, `${JSON.stringify(source.slice(0, 30))}: ${Math.round(performance.now() - start)} ms`);
   }
 });
+
+test("plain words with nothing to change are left alone, and nothing that has to change slips through", () => {
+  const bits = ['a', 'b c', ' ', '\t', '\n', '\n\n', '\r\n', '\r', '*', '\\', '[', ']', '#', '## ', '>', '- ', '-', '1', '. ', '|', '![', '\u00a0', '\u2028', '\ufeff', '서'];
+  let seed = 11;
+  const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+  let same = 0;
+  for (let i = 0; i < 30_000; i++) {
+    const text = Array.from({ length: 1 + next(7) }, () => bits[next(bits.length)]).join('');
+    const slow = writeRich([{ kind: 'paragraph', text: [{ text }] }]);
+    assert.equal(plainAsRich(text), slow, JSON.stringify(text));
+    if (slow === text) same++;
+  }
+  assert.ok(same > 500);
+});

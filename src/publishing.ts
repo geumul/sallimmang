@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { lookupIn, withPictures, type SentBox } from './entries.ts';
 import { entryName } from './entry-name.ts';
-import { markOf } from './marks.ts';
+import { markOf, valueMark } from './marks.ts';
 import type { Box, Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
 import { validateEntry, type FieldError, type Lookup } from './validate.ts';
 
@@ -33,14 +33,6 @@ export type Kept = { ok: true; id: string; waiting?: Waiting } | Refused;
 // `shown` answer a refused Publish: the waiting one (`yours`) or what apps get (`theirs`), and the mark of what the
 // screen said apps get.
 export type WaitingBox = SentBox & { live?: string };
-
-// What a box is published as, or was when it was changed. The value and not the text of a form, so that a later version
-// that shows a value another way doesn't find everything changed. An empty box is the same whether it's there or not.
-function valueMark(value: unknown): string {
-  const sorted = (_: string, part: unknown): unknown =>
-    typeof part === 'object' && part !== null && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort()) : part;
-  return markOf(JSON.stringify(value ?? null, sorted));
-}
 
 // `hasOwn`, because `constructor` is a legal key.
 const at = (data: Data, key: string): unknown => (Object.hasOwn(data, key) ? data[key] : null);

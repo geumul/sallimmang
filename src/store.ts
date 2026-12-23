@@ -11,6 +11,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import { valueMark } from './marks.ts';
 import { APPLICATION_ID, copyBeforeStart, copyDatabase, messageOf } from './store-copy.ts';
 
 export class StoreError extends Error {}
@@ -779,6 +780,73 @@ export class Store {
       // A change with no box left isn't one. A new entry is still an entry.
       this.#db.prepare("DELETE FROM waiting WHERE type = ? AND new = 0 AND data = '{}'").run(type);
       this.#db.prepare('DELETE FROM ref WHERE field = ? AND source IN (SELECT id FROM entry WHERE type = ?)').run(field, type);
+    });
+  }
+
+  // Writes a field's values another way, everywhere they're kept: entries, what's kept of them, deleted ones included, and
+  // what's waiting or was thrown away. `rewrite` gets each value that's there and gives what to keep, the same one to leave
+  // it. Whether it may happen, and that what comes out is valid, is the caller's to know.
+  //
+  // An entry that changes gets a new version, so a form or a script that has the old value can't save over it. Nothing
+  // else on it moves: nobody saved it, so no day, no name, no place in the list, and no earlier save. A change that's waiting
+  // remembers what its box was published as, and that follows, or publishing would ask about a change nobody made.
+  //
+  // One row at a time: an article can be megabytes, and all of them together are the whole file. By rowid, the order
+  // they're in the file, which is several times quicker than by id. Returns how many entries changed.
+  rewriteValues(type: string, field: string, rewrite: (value: unknown) => unknown): number {
+    const of = (data: string): unknown => {
+      const all = JSON.parse(data) as Data;
+      return Object.hasOwn(all, field) ? (all[field] ?? null) : null;
+    };
+    const changed = (data: string): string | undefined => {
+      const all = JSON.parse(data) as Data;
+      if (!Object.hasOwn(all, field) || all[field] === null) return undefined;
+      const value = rewrite(all[field]);
+      if (isDeepStrictEqual(value, all[field])) return undefined;
+      all[field] = value;
+      return JSON.stringify(all);
+    };
+    return this.transaction(() => {
+      // Before the entries, whose old values the marks are of. Of a deleted entry that's the version it was deleted at.
+      const live = this.#db.prepare(
+        'SELECT data FROM entry WHERE id = ?1 UNION ALL SELECT data FROM (SELECT data FROM past WHERE entry = ?1 AND deleted = 1 ORDER BY n DESC LIMIT 1) LIMIT 1',
+      );
+      const put = this.#db.prepare('UPDATE waiting SET data = ?, was = ? WHERE n = ?');
+      const rows = this.#db.prepare('SELECT * FROM waiting WHERE type = ?').all(type) as (WaitingRow & { n: number })[];
+      for (const row of rows) {
+        const was = JSON.parse(row.was) as Record<string, { mark: string }>;
+        if (!Object.hasOwn(was, field)) continue;
+        const there = live.get(row.entry) as { data: string } | undefined;
+        const before = there ? of(there.data) : null;
+        const after = before === null ? null : rewrite(before);
+        const box = was[field]!;
+        if (box.mark === valueMark(before)) box.mark = valueMark(after);
+        // Published as something else meanwhile, so publishing asks. It has to go on asking.
+        else if (box.mark === valueMark(after)) box.mark = '';
+        const data = JSON.parse(changed(row.data) ?? row.data) as Data;
+        // All it changed was what the rewriting took off as well, so nothing's waiting in this box any more.
+        if (there && isDeepStrictEqual(data[field] ?? null, after)) {
+          delete data[field];
+          delete was[field];
+        }
+        put.run(JSON.stringify(data), JSON.stringify(was), row.n);
+      }
+      this.#db.prepare("DELETE FROM waiting WHERE type = ? AND new = 0 AND data = '{}'").run(type);
+
+      const rewriteAll = (table: 'entry' | 'past', set: string): number => {
+        const read = this.#db.prepare(`SELECT data FROM ${table} WHERE rowid = ?`);
+        const write = this.#db.prepare(`UPDATE ${table} SET ${set} WHERE rowid = ?`);
+        let count = 0;
+        for (const { at } of this.#db.prepare(`SELECT rowid AS at FROM ${table} WHERE type = ? ORDER BY rowid`).all(type) as { at: number }[]) {
+          const data = changed((read.get(at) as { data: string }).data);
+          if (data === undefined) continue;
+          write.run(data, at);
+          count++;
+        }
+        return count;
+      };
+      rewriteAll('past', 'data = ?');
+      return rewriteAll('entry', 'data = ?, version = version + 1');
     });
   }
 
