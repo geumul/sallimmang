@@ -10,7 +10,7 @@ import { createEntry, deleteEntry } from '../src/entries.ts';
 import { openStore, type Entry, type Store } from '../src/store.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 
-const PASSWORD = 'correct horse';
+export const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
 export const RECIPES = '/admin/types/recipe/entries';
 export const DELETED = `${RECIPES}/deleted`;
