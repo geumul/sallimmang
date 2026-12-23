@@ -354,6 +354,21 @@ test('a DELETE that claims to send JSON and sends nothing still deletes', async 
   assert.equal(res.status, 204);
 });
 
+test('a DELETE with anything in its body is refused, and an empty object is not', async (t) => {
+  const { call, add, store } = await serve(t);
+  const { id } = await add('Dal');
+  const one = `${ENTRIES}/${id}?version=1`;
+  for (const body of [{ dry_run: true }, { version: 1 }, { data: {} }, [], [1], null, false, 0, 'x', '']) {
+    const res = await call('DELETE', one, { body });
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.deepEqual(res.body, {
+      error: { message: 'Not deleted: delete takes no body. Leave it out, and send the version in the address, like ?version=3.', fields: [] },
+    });
+  }
+  assert.equal(store.getEntry('recipe', id)!.version, 1);
+  assert.equal((await call('DELETE', one, { body: {} })).status, 204);
+});
+
 test('a body over 1 MB is refused in the same shape', async (t) => {
   const { call } = await serve(t);
   const res = await call('POST', ENTRIES, { body: { data: { name: 'x'.repeat(1_100_000) } } });

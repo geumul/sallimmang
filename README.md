@@ -144,6 +144,7 @@ well, because a script should do different things about them:
 - `pointed_at`: something points at the entry you're deleting. Trying again won't help until that's changed.
 
 Anything after the `?` that a request doesn't take is refused, so a `?dry_run=true` can't save for real by being ignored.
+The same goes for a body on a delete: send none.
 
 **What won't change.** We only add to the API. There's no `/v2` coming: a path, a name or what a request does isn't
 renamed, taken away or given another meaning.

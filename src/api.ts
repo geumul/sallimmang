@@ -231,6 +231,12 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   });
 
   app.delete<{ Params: EntryParams }>('/types/:type/entries/:id', { config: { query: ['version'] } }, async (request, reply) => {
+    // A body that was ignored could be given a meaning later, as with a name after the "?". {} says nothing, and some
+    // clients send it without being asked.
+    const { body } = request;
+    if (body !== undefined && JSON.stringify(body) !== '{}') {
+      throw new ApiError(400, 'Not deleted: delete takes no body. Leave it out, and send the version in the address, like ?version=3.');
+    }
     const version = wholeNumber((request.query as Record<string, unknown>).version);
     if (version === undefined) {
       throw new ApiError(

@@ -811,6 +811,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not deleted: there is no "?force=" here. Delete takes ?version= and nothing else.
 
+**A body on a delete**
+
+> Not deleted: delete takes no body. Leave it out, and send the version in the address, like ?version=3.
+
 **A limit out of range**
 
 > ?limit= has to be a whole number from 1 to 200.

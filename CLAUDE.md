@@ -46,7 +46,7 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 13. The API only grows (#126). No `/v2`: a path, name, status or meaning that scripts have had isn't renamed, removed
     or changed. We may add routes, parameters, properties, field kinds, choices and codes, accept what was refused, and
     refuse what turns out to be unsafe. The words of a refusal aren't promised, nor what's inside a `next`, which is good
-    for one walk through a list. A route refuses a name after the `?` that it doesn't take, and an entry is sent as names
+    for one walk through a list. A route refuses a name after the `?` that it doesn't take, a delete refuses a body with anything in it, and an entry is sent as names
     written out in `present`: one added there is there for good.
 
 ## Rules for the code
