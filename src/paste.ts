@@ -6,6 +6,7 @@
 // What's read here is only what can be read one way. Anything that could mean two things is refused, in words.
 
 import { createHash } from 'node:crypto';
+import { dayTimeFrom } from './day-time.ts';
 import { createEntry, lookupIn } from './entries.ts';
 import { cut, textIn } from './entry-name.ts';
 import { unguard } from './export-csv.ts';
@@ -165,15 +166,34 @@ function number(cell: string): Read {
 // Only with the year first. 03/04/2026 is March in one country and April in the next.
 const DATE = /^(\d{4})\s*([-/.])\s*(\d{1,2})\s*\2\s*(\d{1,2})\.?$|^(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일$/;
 
-function date(field: FieldDef, cell: string): Read {
+function dayOf(cell: string): string | undefined {
   const found = DATE.exec(cell);
-  if (found) {
-    const [year, month, day] = found[1] ? [found[1], found[3]!, found[4]!] : [found[5]!, found[6]!, found[7]!];
-    const value = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  if (!found) return undefined;
+  const [year, month, day] = found[1] ? [found[1], found[3]!, found[4]!] : [found[5]!, found[6]!, found[7]!];
+  return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+}
+
+function date(field: FieldDef, cell: string): Read {
+  const value = dayOf(cell);
+  if (value !== undefined) {
     if (problemWith(field, value, undefined) === undefined) return { value };
     return { why: 'There is no such day.' };
   }
   return { why: 'Write the date year-month-day, like 2026-12-24: set the format of the column to that, then copy again.' };
+}
+
+// The day as above, then a clock of 24 hours. A sheet may show seconds, and only none of them can be kept.
+function dayTime(field: FieldDef, cell: string): Read {
+  const found = /^(.*?)(?:\s+|T)(\d{1,2}:\d{2})(?::00)?$/.exec(cell);
+  const day = found && dayOf(found[1]!);
+  if (day) {
+    const value = dayTimeFrom(`${day} ${found[2]}`);
+    if (problemWith(field, value, undefined) === undefined) return { value };
+    return { why: 'There is no such day or time.' };
+  }
+  return {
+    why: 'Write the day and the time like 2026-12-24 19:00: set the format of the column to that, then copy again.',
+  };
 }
 
 function yesNo(cell: string): Read {
@@ -248,6 +268,8 @@ function readerOf(store: Store, field: FieldDef): Reader {
       return number;
     case 'date':
       return (cell) => date(field, cell);
+    case 'date_time':
+      return (cell) => dayTime(field, cell);
     case 'yes_no':
       return yesNo;
     case 'choice':

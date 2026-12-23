@@ -5,6 +5,7 @@
 // Not a yes or no: that's an answer, and "no" is in half the words there are. Not a removed field either: nobody could
 // see why the entry was found.
 
+import { dayTimeShown } from './day-time.ts';
 import { namesOf, textIn } from './entry-name.ts';
 import type { Entry, EntryPage, FieldDef, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
@@ -103,7 +104,7 @@ function readAs(field: FieldDef, { data }: Entry, names: ReadonlyMap<string, str
   if (field.kind === 'choice') return field.choices?.find((choice) => choice.key === stored)?.label ?? '';
   if (field.kind === 'picture') return (data[field.key] as PictureRef | null | undefined)?.description ?? '';
   if (field.kind === 'reference') return names.get(stored) ?? '';
-  return stored;
+  return field.kind === 'date_time' ? dayTimeShown(stored) : stored;
 }
 
 // The name of everything these entries point at, by id.
