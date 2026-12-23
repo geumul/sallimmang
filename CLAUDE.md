@@ -67,6 +67,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     changed or removed. Who Ana may be in as is worked out from all of them (`mayBeInAs`): the last link of each person
     isn't enough, and what isn't kept can't be worked out later. That leans on unused links ending with their maker's
     password. If they ever outlive it, `used_link` has to say when a link was made.
+16. A day with a time is stored as `2026-12-24T19:00` (#169): one way to write each minute, so their order as text is their
+    order in time. It's the clock where the thing happens. No zone is kept, guessed or converted to. If one is ever needed
+    it goes next to it.
 
 ## Rules for the code
 

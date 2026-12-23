@@ -440,8 +440,9 @@ async function collect(t: TestContext): Promise<string> {
     const add = (form: Form) => admin('POST', '/admin/types/recipe/entries', { form });
     say('A required box left empty, and a number box with words in it', await add({ f_title: '', f_minutes: 'ten' }));
     say('A whole number too big to keep exactly', await add({ f_title: 'Soup', f_minutes: '9007199254740993' }));
-    assert.ok(createType(store, { label: 'Diary', fields: [{ label: 'Day', kind: 'date', required: false }] }).ok);
+    assert.ok(createType(store, { label: 'Diary', fields: [{ label: 'Day', kind: 'date', required: false }, { label: 'Starts', kind: 'date_time', required: false }] }).ok);
     say('A date that is not a real day', await admin('POST', '/admin/types/diary/entries', { form: { f_day: '2026-02-31' } }));
+    say('A day and time that is not one', await admin('POST', '/admin/types/diary/entries', { form: { f_starts: '2026-12-24 7pm' } }));
 
     const entry = addRecipe(store);
     const url = `/admin/types/recipe/entries/${entry.id}`;
@@ -558,6 +559,7 @@ async function collect(t: TestContext): Promise<string> {
       title,
       minutes,
       { label: 'Made on', kind: 'date', required: false },
+      { label: 'Taken out', kind: 'date_time', required: false },
       { label: 'Vegan', kind: 'yes_no', required: false },
       { label: 'Season', kind: 'choice', required: false, choices: [{ label: 'Spring' }, { label: 'Winter' }] },
       { label: 'Cook', kind: 'reference', required: false, target: 'person' },
@@ -579,6 +581,8 @@ async function collect(t: TestContext): Promise<string> {
     say('A percent', await paste(cells('Minutes', '25%')));
     say('A number too big to keep', await paste(cells('Minutes', '9007199254740993')));
     say('A date with the day first', await paste(cells('Made on', '24/12/2026')));
+    say('A day and time that is only a day', await paste(cells('Taken out', '2026-12-24')));
+    say('A day and time that does not exist', await paste(cells('Taken out', '2026-12-24 25:00')));
     say('A day that does not exist', await paste(cells('Made on', '2026-02-30')));
     say('A yes or no that is neither', await paste(cells('Vegan', 'maybe')));
     say('A choice that is not on the list', await paste(cells('Season', 'Fall')));
@@ -692,6 +696,8 @@ async function collect(t: TestContext): Promise<string> {
       { label: 'About', kind: 'reference', required: false, target: 'recipe' },
     ];
     assert.ok(createType(store, { label: 'Note', fields: note }).ok);
+    assert.ok(createType(store, { label: 'Show', fields: [{ label: 'Starts', kind: 'date_time', required: false }] }).ok);
+    say('A list filtered by a day, on a field that has a time too', await api('GET', '/types/show/entries?data.starts=2026-12-24'));
     say('A list filtered by long text', await api('GET', '/types/note/entries?data.body=Boil'));
     say('A list filtered by a reference that is not an id', await api('GET', '/types/note/entries?data.about=Soup'));
     say('A list from a value on, for a field that has no order', await api('GET', `${entries}?data.title.from=A`));

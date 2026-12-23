@@ -9,6 +9,7 @@
 
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
+import { dayTimeFrom, dayTimeShown } from './day-time.ts';
 import type { PointingGroup, SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
@@ -264,7 +265,8 @@ export function valuesOf(type: TypeRecord, entry: Entry): Map<string, string> {
 
 // What a box holds for what's stored.
 function storedText(field: FieldDef, data: Data): string {
-  return field.kind === 'picture' ? boxText(storedBox(data, field.key)) : textIn(data, field.key);
+  if (field.kind === 'picture') return boxText(storedBox(data, field.key));
+  return field.kind === 'date_time' ? dayTimeShown(textIn(data, field.key)) : textIn(data, field.key);
 }
 
 // The mark of each visible field as the form showed it at `entry`, sent back as m_<key> (#127).
@@ -292,8 +294,10 @@ export function sentBoxes(type: TypeRecord, sent: URLSearchParams): SentBox[] {
     if (!sent.has(name)) return [];
     const box = field.kind === 'picture' ? sentBox(sent, field.key) : undefined;
     // A picture ticked to be removed says what's stored for a removed one, so the same removal by both is the same change.
-    const text = box ? boxText(box.remove ? { id: '', description: '' } : box) : (sent.get(name) ?? '');
-    const value = box ? boxValue(box) : valueOf(field.kind, text);
+    // Anything else says what the form would show once it's saved: 9:30 typed and 09:30 saved are the same, so Save pressed
+    // twice isn't two people.
+    const value = box ? boxValue(box) : valueOf(field.kind, sent.get(name) ?? '');
+    const text = box ? boxText(box.remove ? { id: '', description: '' } : box) : storedText(field, { [field.key]: value });
     return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined }];
   });
 }
@@ -347,9 +351,9 @@ export function readEntryForm(
       continue;
     }
     const text = lineEndings(raw);
-    const stored = lineEndings(textIn(entry?.data, key));
-    if (text === stored) continue;
     const field = type.fields.find((f) => f.key === key);
+    const stored = field && entry ? lineEndings(storedText(field, entry.data)) : '';
+    if (text === stored) continue;
     lost.push({ label: field?.label ?? key, text: shownAs(field, raw), target: field?.target });
   }
   return { values, data: Object.fromEntries(pairs), lost };
@@ -360,6 +364,7 @@ export function readEntryForm(
 function shownAs(field: FieldDef | undefined, text: string): string {
   if (field?.kind === 'yes_no') return text === 'true' ? 'Yes' : text === 'false' ? 'No' : text;
   if (field?.kind === 'choice') return field.choices?.find((choice) => choice.key === text)?.label ?? text;
+  if (field?.kind === 'date_time') return dayTimeShown(text);
   return text;
 }
 
@@ -368,6 +373,7 @@ function valueOf(kind: string, text: string): unknown {
   if (kind === 'yes_no') return text === 'true' ? true : text === 'false' ? false : text;
   // A date box is plain text. Spaces around the day are not part of it; anything else is for the validator to refuse.
   if (kind === 'date') return text.trim();
+  if (kind === 'date_time') return dayTimeFrom(text);
   // An id, so spaces picked up with a paste are not part of it.
   if (kind === 'reference') return text.trim();
   // Typed text is stored with LF, like the values a script writes. A browser's CRLF would change every line.
@@ -704,6 +710,12 @@ ${(failure.lost ?? []).map(
 </div>`;
 }
 
+// Kinds that are typed as text in one form only, and how to write it.
+const FORMATS: Record<string, string | undefined> = {
+  date: 'Write it year-month-day, like 2026-12-24.',
+  date_time: 'Write it year-month-day hour:minute, like 2026-12-24 19:00.',
+};
+
 // One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
 // inside its label and carries the attribute, so a screen reader announces it on the box.
 function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: 'added' | 'updated' | undefined, picker?: Picker): Html {
@@ -712,11 +724,12 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
   // A date's format is said in words beside the box, and the box is tied to it, so a screen reader reads it too.
   const formatId = `${id}-format`;
+  const format = FORMATS[field.kind];
   // `line` is set on the one box the keyboard starts on: it's the id of the line at the top that's tied to it.
   const start = line === undefined ? html`` : html` autofocus`;
   const emptyId = `${id}-empty`;
   const empty = picker !== undefined && picker.options.length === 0;
-  const described = [line ?? '', field.kind === 'date' ? formatId : '', empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
@@ -742,9 +755,9 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
       empty ? html`<br><span id="${emptyId}">Nothing in "${target.label}" yet.</span>` : ''
     }<br><a href="/admin/types/${target.key}/entries/new" target="_blank" rel="noopener">Add to ${target.label} (opens in a new tab)</a></p>`;
   }
-  if (field.kind === 'date') {
+  if (format !== undefined) {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">Write it year-month-day, like 2026-12-24.</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">${format}</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
       error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
     }</p>`;
   }

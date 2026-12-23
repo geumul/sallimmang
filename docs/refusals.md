@@ -193,7 +193,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A kind that is not on the menu (only a hand-made request can do this)**
 
-> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, reference, or picture.
+> "Colour" has the kind "colour", which isn't one of text, long text, number, yes/no, date, date and time, choice, reference, or picture.
 >
 > Go to:
 >
@@ -367,7 +367,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 6.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 7.
 
 **Changed by hand: no list of types**
 
@@ -407,7 +407,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Asks for something the type rules refuse**
 
-> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, choice, reference, or picture.
+> "Title" has the kind "colour", which isn't one of text, long text, number, yes/no, date, date and time, choice, reference, or picture.
 
 **A yes or no in a file that says version 1 (changed by hand)**
 
@@ -465,6 +465,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not saved: 1 field needs fixing.
 >
 > - Day has to be a real date, written year-month-day like 2026-12-24, not "2026-02-31".
+
+**A day and time that is not one**
+
+> Not saved: 1 field needs fixing.
+>
+> - Starts has to be a real day and time, written like 2026-12-24 19:00, not "2026-12-24 7pm".
 
 **Saving an entry somebody else saved in the meantime**
 
@@ -607,15 +613,15 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
 >
-> - The first row has to be the names of the fields, and none of it matches. Copy that row too. The fields of "Recipe" are: Title, Minutes, Made on, Vegan, Season, Cook, Tester, Kept in.
+> - The first row has to be the names of the fields, and none of it matches. Copy that row too. The fields of "Recipe" are: Title, Minutes, Made on, Taken out, Vegan, Season, Cook, Tester, Kept in.
 
 **A column with no name, one that is no field, one twice, and a required field left out**
 
 > Nothing was added. 4 things to put right, then copy and paste again. Row 1 is the row of names.
 >
-> - Column 2 has no name in the first row. Name it after a field of "Recipe" (Title, Minutes, Made on, Vegan, Season, Cook, Tester, Kept in), or copy without it.
+> - Column 2 has no name in the first row. Name it after a field of "Recipe" (Title, Minutes, Made on, Taken out, Vegan, Season, Cook, Tester, Kept in), or copy without it.
 > - Two columns are called "Title". Copy only one of them.
-> - "Recipe" has no field called "Cost". The fields are: Title, Minutes, Made on, Vegan, Season, Cook, Tester, Kept in. Rename the column in your spreadsheet, or copy without it.
+> - "Recipe" has no field called "Cost". The fields are: Title, Minutes, Made on, Taken out, Vegan, Season, Cook, Tester, Kept in. Rename the column in your spreadsheet, or copy without it.
 > - "Tester" is required, and no column is called that. Add the column to your spreadsheet.
 
 **More rows than one paste takes**
@@ -653,6 +659,18 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
 >
 > - Row 2, "Made on": it says "24/12/2026". Write the date year-month-day, like 2026-12-24: set the format of the column to that, then copy again.
+
+**A day and time that is only a day**
+
+> Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
+>
+> - Row 2, "Taken out": it says "2026-12-24". Write the day and the time like 2026-12-24 19:00: set the format of the column to that, then copy again.
+
+**A day and time that does not exist**
+
+> Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
+>
+> - Row 2, "Taken out": it says "2026-12-24 25:00". There is no such day or time.
 
 **A day that does not exist**
 
@@ -926,6 +944,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **A list filtered by a choice that never was**
 
 > ?data.course= can't be used: Course has to be one of the choices: "soup" (Soup). "Soup" isn't one of them.
+
+**A list filtered by a day, on a field that has a time too**
+
+> ?data.starts= can't be used: Starts has a time too. For all of that day, use ?data.starts.from=2026-12-24&data.starts.to=2026-12-24.
 
 **A list filtered by long text**
 
