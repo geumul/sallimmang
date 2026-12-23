@@ -14,6 +14,9 @@ open it afterwards.
   after the update makes a small table for this, about a second for 60,000 entries.
 - A field can be formatted text: headings, bold, italic, links, lists and quotes. It's written with buttons, and a paste from a
   document keeps what fits. A website gets it as HTML, in `html` next to `data`.
+- A long text field can be turned into formatted text where it is, from its type's page. Every word stays, and it can't be turned
+  back. Your website has to show `html` from then on, the page says so first. With 60,000 long articles nobody can use
+  sallimmang for ten seconds or more while it's done, once.
 - A type's page has `Let people save without publishing`. With it ticked, the form of an entry that's already there has
   `Save, don't publish` and `Publish`: what's only saved, apps don't get. The list says which entries have something
   waiting, and it can be thrown away and brought back for 30 days. A new entry has the same two buttons, and until it's

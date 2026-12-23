@@ -155,3 +155,159 @@ test("what can't be turned is refused, and nothing is written", async (t) => {
   assert.equal(refused('body', 2), '"Body" is a formatted text field. Only long text can be turned into formatted text.');
   assert.equal(store.getEntry('story', id)!.data.body, plainAsRich('*'));
 });
+
+// The page, and the forms that were open before.
+
+const PAGE = '/admin/types/story/fields/body/format';
+
+test('the page says what it found and changes nothing, and the button lands on the type', async (t) => {
+  const { store, send } = await paper(t);
+  assert.doesNotMatch((await send('GET', '/admin/types/story')).page, /Turn into formatted text/, 'its Kind can still be changed');
+  store.createEntry('story', { title: 'Tagged', body: '<p>Hello</p>' });
+  store.createEntry('story', { title: 'Spaced', body: '  a\n\n\nb' });
+  const plain = store.createEntry('story', { title: 'Plain', body: '1 < 2, mail <ana@a.example>\n\nEnd ' });
+  store.createEntry('story', { title: 'Empty' });
+
+  const type = await send('GET', '/admin/types/story');
+  assert.match(type.page, new RegExp(`Fixed, because the type already has entries\\.</p>\\s*<p><a href="${PAGE}">Turn into formatted text</a>`));
+  const { page } = await send('GET', PAGE);
+  assert.match(page, /3 entries have something in Body\./);
+  assert.match(page, /1 of them has HTML in it, like <code>&lt;p&gt;<\/code>/);
+  assert.match(page, />Tagged<\/a>/);
+  assert.doesNotMatch(page, />(Plain|Spaced)<\/a>/);
+  assert.match(page, /<p>1 has spaces at the start of a line, or more than one empty line in a row\. Those go\. The words stay\.<\/p>/);
+  assert.match(page, /It should show <code>html\.body<\/code>\. <code>data\.body<\/code> gets marks in it, like <code>\*\*<\/code> round bold words and <code>\\<\/code> before a real/);
+  assert.match(page, /This can't be turned back\./);
+  assert.equal(store.getType('story')!.version, 1);
+
+  const pressed = await send('POST', PAGE, { version: '1' });
+  assert.equal(pressed.to, '/admin/types/story?formatted=body');
+  assert.match((await send('GET', pressed.to)).page, /(&quot;|")Body(&quot;|") is formatted text now\./);
+  assert.equal(store.getEntry('story', plain.id)!.data.body, '1 < 2, mail <ana@a.example>\n\nEnd');
+  assert.equal((await send('POST', PAGE, { version: '1' })).to, pressed.to, 'pressed twice');
+  assert.equal((await send('GET', PAGE)).to, '/admin/types/story');
+});
+
+test('a page from before the type changed turns nothing', async (t) => {
+  const { store, send } = await paper(t);
+  store.createEntry('story', { title: 'One', body: '*' });
+  const { status, page } = await send('POST', PAGE, { version: '9' });
+  assert.equal(status, 422);
+  assert.match(page, /changed since you opened this page, so nothing was turned into formatted text/);
+  assert.doesNotMatch(page, /<button>Turn/);
+  assert.equal(store.getType('story')!.fields[1]!.kind, 'long_text');
+});
+
+// What a browser would send from a page: every hidden input and text box in the entry form.
+function boxesOn(page: string): Record<string, string> {
+  const text = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  const form = page.slice(page.indexOf('class="sheet"'));
+  const inputs = [...form.matchAll(/<input [^>]*name="([^"]+)"[^>]*value="([^"]*)"/g)].map(([, name, value]) => [name!, text(value!)]);
+  const areas = [...form.matchAll(/<textarea [^>]*name="([^"]+)"[^>]*>\n([^<]*)<\/textarea>/g)].map(([, name, value]) => [name!, text(value!)]);
+  return Object.fromEntries([...inputs, ...areas]);
+}
+
+for (const publishing of [false, true]) {
+  test(`a form that was open before is read as plain words, publishing ${publishing ? 'on' : 'off'}`, async (t) => {
+    const { store, send, turn } = await paper(t);
+    if (!publishing) store.updateType('story', { label: 'Story', fields: store.getType('story')!.fields, publishing: false });
+    const button: Record<string, string> = publishing ? { publish: '1' } : {};
+    const at = (id: string) => `/admin/types/story/entries/${id}`;
+    // Publish asks to look it over when the entry has moved, by the turning too. What was typed is on that page, in marks.
+    const save = async (id: string, form: Record<string, string>): Promise<number> => {
+      const first = await send('POST', at(id), { ...form, ...button });
+      if (!publishing || first.status === 303) return first.status;
+      assert.match(first.page, /Look it over and press Publish again/);
+      return (await send('POST', at(id), { ...boxesOn(first.page), ...button })).status;
+    };
+    const body = (id: string) => store.getEntry('story', id)!.data.body;
+    const typed = store.createEntry('story', { title: 'One', body: STARS });
+    const left = store.createEntry('story', { title: 'Two', body: '  a\n\n\n* b' });
+    const same = store.createEntry('story', { title: 'Three', body: 'No marks' });
+    const [typedForm, leftForm, sameForm] = await Promise.all([typed, left, same].map(async ({ id }) => boxesOn((await send('GET', at(id))).page)));
+    const blank = boxesOn((await send('GET', (await send('GET', '/admin/types/story/entries/new')).to)).page);
+    assert.equal(typedForm!.f_body, STARS);
+    assert.ok(turn().ok);
+
+    assert.equal(await save(typed.id, { ...typedForm, f_body: `${STARS}\nsee note*` }), 303);
+    assert.equal(body(typed.id), `${TURNED}\nsee note\\*`);
+    // Only the title was changed. Body lost its extra spaces in the turning, and nobody's asked about that.
+    assert.equal(await save(left.id, { ...leftForm, f_title: 'New' }), 303);
+    assert.deepEqual(store.getEntry('story', left.id)!.data, { title: 'New', body: 'a\n\n\\* b' });
+    // The turning didn't touch this one, so the form isn't even old.
+    assert.equal(await save(same.id, { ...sameForm, f_body: '2*3*4' }), 303);
+    assert.equal(body(same.id), '2\\*3\\*4');
+    assert.equal((await send('POST', '/admin/types/story/entries', { ...blank, f_title: 'Added', f_body: '2*3*4' })).status, 303);
+    assert.equal(store.listEntries('story', { limit: 1 }).entries[0]!.data.body, '2\\*3\\*4');
+
+    // A form from after it sends marks.
+    const after = boxesOn((await send('GET', at(same.id))).page);
+    assert.equal(await save(same.id, { ...after, f_body: '2*3*4' }), 303);
+    assert.equal(body(same.id), '2*3*4');
+  });
+}
+
+test('a change waiting on the page and one typed over it both come through the turning', async (t) => {
+  const { store, send, turn } = await paper(t);
+  const { id } = store.createEntry('story', { title: 'One', body: 'old *' });
+  wait(store, id, 'waiting *');
+  const url = `/admin/types/story/entries/${id}`;
+  const form = boxesOn((await send('GET', url)).page);
+  assert.equal(form.f_body, 'waiting *');
+  assert.ok(turn().ok);
+  assert.equal((await send('POST', url, { ...form, f_body: 'waiting * more' })).status, 303);
+  assert.equal(store.getWaiting('story', id)!.data.body, 'waiting \\* more');
+  const seen = { waiting: store.getWaiting('story', id)!.version, entry: 2 };
+  assert.ok(publish(store, 'story', id, seen).ok);
+});
+
+test('somebody who saved in between is still asked about', async (t) => {
+  const { store, send, turn } = await paper(t);
+  const { id } = store.createEntry('story', { title: 'One', body: 'old *' });
+  const url = `/admin/types/story/entries/${id}`;
+  const form = boxesOn((await send('GET', url)).page);
+  store.updateEntry('story', id, 1, { title: 'One', body: 'theirs *' });
+  assert.ok(turn().ok);
+  assert.equal((await send('POST', url, { ...form, f_body: 'mine *', publish: '1' })).status, 422);
+  assert.equal(store.getEntry('story', id)!.data.body, 'theirs \\*');
+});
+
+test('pasted rows that were shown before it are shown again, not added as marks', async (t) => {
+  const { store, send, turn } = await paper(t);
+  store.createEntry('story', { title: 'One', body: '*' });
+  const start = (await send('GET', '/admin/types/story/entries/paste')).to;
+  const id = new URL(start, 'http://a').searchParams.get('id')!;
+  const text = 'Title\tBody\nTwo\t2*3*4';
+  const shown = await send('POST', '/admin/types/story/entries/paste', { id, text });
+  assert.match(shown.page, /name="formatted" value=""/);
+  assert.ok(turn().ok);
+  const add = '/admin/types/story/entries/paste/yes';
+  const again = await send('POST', add, { id, text, formatted: '' });
+  assert.equal(again.status, 422);
+  assert.match(again.page, /name="formatted" value="body"/);
+  assert.match(again.page, /Nothing has been added yet\. Body was turned into formatted text after you saw these rows, so look at them again\./);
+  assert.equal(store.countEntries('story'), 1);
+  assert.equal((await send('POST', add, { id, text, formatted: 'body' })).status, 303);
+});
+
+test('a new entry that was never published is turned, a deleted one too, and its open form is read as plain words', async (t) => {
+  const { store, send, turn } = await paper(t);
+  const made = (title: string) => {
+    const kept = addWaiting(store, 'story', { title, body: STARS });
+    assert.ok(kept.ok && kept.waiting);
+    return { id: kept.id, version: kept.waiting.version };
+  };
+  const [there, gone] = [made('There'), made('Gone')];
+  assert.ok(store.deleteNewEntry('story', gone.id, gone.version).ok);
+  const url = `/admin/types/story/entries/${there.id}`;
+  const form = boxesOn((await send('GET', url)).page);
+  assert.match((await send('GET', PAGE)).page, /1 entry has something in Body\./);
+
+  assert.ok(turn().ok);
+  assert.equal((await send('POST', url, { ...form, f_body: '2*3*4', publish: '1' })).status, 303);
+  assert.equal(store.getEntry('story', there.id)!.data.body, '2\\*3\\*4');
+  assert.equal(store.getDeleted('story', gone.id)!.entry.data.body, TURNED);
+  assert.ok(store.bringBackNewEntry('story', gone.id, gone.version));
+  assert.ok(publish(store, 'story', gone.id, { waiting: store.getWaiting('story', gone.id)!.version }).ok);
+  assert.equal(store.getEntry('story', gone.id)!.data.body, TURNED);
+});
