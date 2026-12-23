@@ -1,8 +1,8 @@
 {
- "dal": "8a8de2b4-55c1-42cd-a881-7b78b6c9164e",
- "gone": "9a36984e-7b58-485d-8441-7e6bf26a3688",
+ "dal": "64d2cfc4-e4a7-4c59-9978-465c670ffe7f",
+ "gone": "b4369ab5-6738-4295-b1ff-df38700fa084",
  "picture": {
-  "url": "/pictures/0JV8TH6EG5QxVce8snRzZLbSw71-BN9G",
+  "url": "/pictures/BA2hlkd_LPcSNVMf3lwUOXOW1qP7g2wB",
   "type": "image/jpeg",
   "sha256": "fc5b22f2696977c2aa0ecbc6285ec0708037e5425ba205af8ae7f54fa800af78"
  },
@@ -16,23 +16,36 @@
  },
  "invited": {
   "name": "Cho",
-  "link": "UH_okH5dNVFKA8jzuB6P0uDPUuex6fj48j4eQ-NwVSk"
+  "link": "xG8XHZGm7404q-jLYaiyUTFFaUiWUadfRWrFw9xRces"
  },
  "who": {
   "savedOver": {
-   "id": "27df3472-0238-41cb-87fc-f25f2177af25",
+   "id": "2a6ea6d1-af77-40b9-a56a-c55fdfdc3381",
    "by": "Bo"
   },
   "deleted": {
-   "id": "ac1bd2ae-8cad-4b0d-93d7-3b8c503071a2",
+   "id": "36a083cf-1ca4-40aa-a526-5775b8c99c73",
    "by": "Lee Émile"
   }
  },
+ "scripted": {
+  "savedOver": "37cea285-c0ed-4be2-acb2-d6bf99848e18",
+  "deleted": "1308db4b-703a-46b4-9ffc-5b656d2874df",
+  "by": {
+   "token": "every",
+   "made": "2026-12-23T23:55:15.636Z"
+  }
+ },
  "waits": {
-  "changed": "5b60f260-9694-496e-bff3-a50bf8c763a3",
-  "thrown": "df0bd481-285a-4bb0-83ca-ecb2ceaf7668",
-  "fresh": "017aeada-a95d-4d8b-b20f-7a88aebd4937",
-  "binned": "e303b449-d5e1-4380-8756-c6e2fd60eb49"
+  "changed": "b0447cb3-60c1-49de-8ee8-4cdddb464793",
+  "thrown": "1a191382-4513-4689-b660-02d5da9d3ab0",
+  "fresh": "3d55e88c-caae-433c-81a2-e7a73ed8ded1",
+  "binned": "7d3344aa-21db-4152-bd87-c511f2298ba0",
+  "by": "Lee Émile",
+  "photo": {
+   "url": "/pictures/8i4fq0M-ICqymE8c421bi2GPkZ42m8kT",
+   "sha256": "d4a97b058fe74fb335bbd6fe09ecfd8fb85a97a033ce067d3f8b0df84a9112c2"
+  }
  },
  "said": [
   {
@@ -152,6 +165,12 @@
         "label": "Body",
         "kind": "rich_text",
         "required": false
+       },
+       {
+        "key": "photo",
+        "label": "Photo",
+        "kind": "picture",
+        "required": false
        }
       ]
      }
@@ -193,33 +212,44 @@
    "body": {
     "entries": [
      {
-      "id": "27df3472-0238-41cb-87fc-f25f2177af25",
+      "id": "37cea285-c0ed-4be2-acb2-d6bf99848e18",
       "type": "person",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.755Z",
-      "updatedAt": "2026-12-23T23:51:09.756Z",
+      "createdAt": "2026-12-23T23:55:15.647Z",
+      "updatedAt": "2026-12-23T23:55:15.650Z",
+      "data": {
+       "name": "Fay Wu",
+       "boss": null
+      }
+     },
+     {
+      "id": "2a6ea6d1-af77-40b9-a56a-c55fdfdc3381",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-23T23:55:15.617Z",
+      "updatedAt": "2026-12-23T23:55:15.619Z",
       "data": {
        "name": "Dee Oh",
        "boss": null
       }
      },
      {
-      "id": "28aba290-16e0-499d-8d5c-17720885b994",
+      "id": "f5994215-d571-4931-8273-16e80db0ba46",
       "type": "person",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.462Z",
-      "updatedAt": "2026-12-23T23:51:09.616Z",
+      "createdAt": "2026-12-23T23:55:15.320Z",
+      "updatedAt": "2026-12-23T23:55:15.475Z",
       "data": {
        "name": "Kim Lee",
-       "boss": "3e0d3a5d-4017-46de-950c-ab02c6c821b4"
+       "boss": "461f0ef6-2c60-4bf5-ad95-cfb026361686"
       }
      },
      {
-      "id": "3e0d3a5d-4017-46de-950c-ab02c6c821b4",
+      "id": "461f0ef6-2c60-4bf5-ad95-cfb026361686",
       "type": "person",
       "version": 1,
-      "createdAt": "2026-12-23T23:51:09.458Z",
-      "updatedAt": "2026-12-23T23:51:09.458Z",
+      "createdAt": "2026-12-23T23:55:15.318Z",
+      "updatedAt": "2026-12-23T23:55:15.318Z",
       "data": {
        "name": "Ana 안나",
        "boss": null
@@ -236,33 +266,44 @@
    "body": {
     "entries": [
      {
-      "id": "27df3472-0238-41cb-87fc-f25f2177af25",
+      "id": "37cea285-c0ed-4be2-acb2-d6bf99848e18",
       "type": "person",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.755Z",
-      "updatedAt": "2026-12-23T23:51:09.756Z",
+      "createdAt": "2026-12-23T23:55:15.647Z",
+      "updatedAt": "2026-12-23T23:55:15.650Z",
+      "data": {
+       "name": "Fay Wu",
+       "boss": null
+      }
+     },
+     {
+      "id": "2a6ea6d1-af77-40b9-a56a-c55fdfdc3381",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-23T23:55:15.617Z",
+      "updatedAt": "2026-12-23T23:55:15.619Z",
       "data": {
        "name": "Dee Oh",
        "boss": null
       }
      },
      {
-      "id": "28aba290-16e0-499d-8d5c-17720885b994",
+      "id": "f5994215-d571-4931-8273-16e80db0ba46",
       "type": "person",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.462Z",
-      "updatedAt": "2026-12-23T23:51:09.616Z",
+      "createdAt": "2026-12-23T23:55:15.320Z",
+      "updatedAt": "2026-12-23T23:55:15.475Z",
       "data": {
        "name": "Kim Lee",
-       "boss": "3e0d3a5d-4017-46de-950c-ab02c6c821b4"
+       "boss": "461f0ef6-2c60-4bf5-ad95-cfb026361686"
       }
      },
      {
-      "id": "3e0d3a5d-4017-46de-950c-ab02c6c821b4",
+      "id": "461f0ef6-2c60-4bf5-ad95-cfb026361686",
       "type": "person",
       "version": 1,
-      "createdAt": "2026-12-23T23:51:09.458Z",
-      "updatedAt": "2026-12-23T23:51:09.458Z",
+      "createdAt": "2026-12-23T23:55:15.318Z",
+      "updatedAt": "2026-12-23T23:55:15.318Z",
       "data": {
        "name": "Ana 안나",
        "boss": null
@@ -279,11 +320,11 @@
    "body": {
     "entries": [
      {
-      "id": "c8a57244-e25a-4f05-8145-b0b6e63a9a4f",
+      "id": "0c11b2ff-e021-4193-923e-1258abb5c891",
       "type": "recipe",
       "version": 1,
-      "createdAt": "2026-12-23T23:51:09.472Z",
-      "updatedAt": "2026-12-23T23:51:09.472Z",
+      "createdAt": "2026-12-23T23:55:15.331Z",
+      "updatedAt": "2026-12-23T23:55:15.331Z",
       "data": {
        "title": "Only a title",
        "method": null,
@@ -301,11 +342,11 @@
       }
      },
      {
-      "id": "8a8de2b4-55c1-42cd-a881-7b78b6c9164e",
+      "id": "64d2cfc4-e4a7-4c59-9978-465c670ffe7f",
       "type": "recipe",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.471Z",
-      "updatedAt": "2026-12-23T23:51:09.477Z",
+      "createdAt": "2026-12-23T23:55:15.329Z",
+      "updatedAt": "2026-12-23T23:55:15.335Z",
       "data": {
        "title": "Dal \"Tadka\" & 밥",
        "method": " Rinse.\n\nBoil.\r\n",
@@ -315,9 +356,9 @@
        "first_made": "2024-02-29",
        "served_at": "2024-02-29T19:30",
        "course": "soup",
-       "cook": "28aba290-16e0-499d-8d5c-17720885b994",
+       "cook": "f5994215-d571-4931-8273-16e80db0ba46",
        "photo": {
-        "url": "/pictures/0JV8TH6EG5QxVce8snRzZLbSw71-BN9G",
+        "url": "/pictures/BA2hlkd_LPcSNVMf3lwUOXOW1qP7g2wB",
         "description": "Yellow dal",
         "width": 60,
         "height": 40
@@ -343,15 +384,15 @@
    }
   },
   {
-   "url": "/api/types/recipe/entries/8a8de2b4-55c1-42cd-a881-7b78b6c9164e",
+   "url": "/api/types/recipe/entries/64d2cfc4-e4a7-4c59-9978-465c670ffe7f",
    "token": "slm_release_every",
    "status": 200,
    "body": {
-    "id": "8a8de2b4-55c1-42cd-a881-7b78b6c9164e",
+    "id": "64d2cfc4-e4a7-4c59-9978-465c670ffe7f",
     "type": "recipe",
     "version": 2,
-    "createdAt": "2026-12-23T23:51:09.471Z",
-    "updatedAt": "2026-12-23T23:51:09.477Z",
+    "createdAt": "2026-12-23T23:55:15.329Z",
+    "updatedAt": "2026-12-23T23:55:15.335Z",
     "data": {
      "title": "Dal \"Tadka\" & 밥",
      "method": " Rinse.\n\nBoil.\r\n",
@@ -361,9 +402,9 @@
      "first_made": "2024-02-29",
      "served_at": "2024-02-29T19:30",
      "course": "soup",
-     "cook": "28aba290-16e0-499d-8d5c-17720885b994",
+     "cook": "f5994215-d571-4931-8273-16e80db0ba46",
      "photo": {
-      "url": "/pictures/0JV8TH6EG5QxVce8snRzZLbSw71-BN9G",
+      "url": "/pictures/BA2hlkd_LPcSNVMf3lwUOXOW1qP7g2wB",
       "description": "Yellow dal",
       "width": 60,
       "height": 40
@@ -375,7 +416,7 @@
    }
   },
   {
-   "url": "/api/types/recipe/entries/8a8de2b4-55c1-42cd-a881-7b78b6c9164e",
+   "url": "/api/types/recipe/entries/64d2cfc4-e4a7-4c59-9978-465c670ffe7f",
    "token": "slm_release_people",
    "status": 403,
    "body": {
@@ -386,18 +427,18 @@
    }
   },
   {
-   "url": "/api/types/recipe/entries/9a36984e-7b58-485d-8441-7e6bf26a3688",
+   "url": "/api/types/recipe/entries/b4369ab5-6738-4295-b1ff-df38700fa084",
    "token": "slm_release_every",
    "status": 404,
    "body": {
     "error": {
-     "message": "Not found: there is no \"recipe\" entry with id \"9a36984e-7b58-485d-8441-7e6bf26a3688\". It may have been deleted.",
+     "message": "Not found: there is no \"recipe\" entry with id \"b4369ab5-6738-4295-b1ff-df38700fa084\". It may have been deleted.",
      "fields": []
     }
    }
   },
   {
-   "url": "/api/types/recipe/entries/9a36984e-7b58-485d-8441-7e6bf26a3688",
+   "url": "/api/types/recipe/entries/b4369ab5-6738-4295-b1ff-df38700fa084",
    "token": "slm_release_people",
    "status": 403,
    "body": {
@@ -414,11 +455,11 @@
    "body": {
     "entries": [
      {
-      "id": "8a8de2b4-55c1-42cd-a881-7b78b6c9164e",
+      "id": "64d2cfc4-e4a7-4c59-9978-465c670ffe7f",
       "type": "recipe",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.471Z",
-      "updatedAt": "2026-12-23T23:51:09.477Z",
+      "createdAt": "2026-12-23T23:55:15.329Z",
+      "updatedAt": "2026-12-23T23:55:15.335Z",
       "data": {
        "title": "Dal \"Tadka\" & 밥",
        "method": " Rinse.\n\nBoil.\r\n",
@@ -428,9 +469,9 @@
        "first_made": "2024-02-29",
        "served_at": "2024-02-29T19:30",
        "course": "soup",
-       "cook": "28aba290-16e0-499d-8d5c-17720885b994",
+       "cook": "f5994215-d571-4931-8273-16e80db0ba46",
        "photo": {
-        "url": "/pictures/0JV8TH6EG5QxVce8snRzZLbSw71-BN9G",
+        "url": "/pictures/BA2hlkd_LPcSNVMf3lwUOXOW1qP7g2wB",
         "description": "Yellow dal",
         "width": 60,
         "height": 40
@@ -462,11 +503,11 @@
    "body": {
     "entries": [
      {
-      "id": "c8a57244-e25a-4f05-8145-b0b6e63a9a4f",
+      "id": "0c11b2ff-e021-4193-923e-1258abb5c891",
       "type": "recipe",
       "version": 1,
-      "createdAt": "2026-12-23T23:51:09.472Z",
-      "updatedAt": "2026-12-23T23:51:09.472Z",
+      "createdAt": "2026-12-23T23:55:15.331Z",
+      "updatedAt": "2026-12-23T23:55:15.331Z",
       "data": {
        "title": "Only a title",
        "method": null,
@@ -484,11 +525,11 @@
       }
      },
      {
-      "id": "8a8de2b4-55c1-42cd-a881-7b78b6c9164e",
+      "id": "64d2cfc4-e4a7-4c59-9978-465c670ffe7f",
       "type": "recipe",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.471Z",
-      "updatedAt": "2026-12-23T23:51:09.477Z",
+      "createdAt": "2026-12-23T23:55:15.329Z",
+      "updatedAt": "2026-12-23T23:55:15.335Z",
       "data": {
        "title": "Dal \"Tadka\" & 밥",
        "method": " Rinse.\n\nBoil.\r\n",
@@ -498,9 +539,9 @@
        "first_made": "2024-02-29",
        "served_at": "2024-02-29T19:30",
        "course": "soup",
-       "cook": "28aba290-16e0-499d-8d5c-17720885b994",
+       "cook": "f5994215-d571-4931-8273-16e80db0ba46",
        "photo": {
-        "url": "/pictures/0JV8TH6EG5QxVce8snRzZLbSw71-BN9G",
+        "url": "/pictures/BA2hlkd_LPcSNVMf3lwUOXOW1qP7g2wB",
         "description": "Yellow dal",
         "width": 60,
         "height": 40
@@ -532,28 +573,30 @@
    "body": {
     "entries": [
      {
-      "id": "df0bd481-285a-4bb0-83ca-ecb2ceaf7668",
+      "id": "1a191382-4513-4689-b660-02d5da9d3ab0",
       "type": "story",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.766Z",
-      "updatedAt": "2026-12-23T23:51:09.766Z",
+      "createdAt": "2026-12-23T23:55:15.628Z",
+      "updatedAt": "2026-12-23T23:55:15.628Z",
       "data": {
        "title": "Out too",
-       "body": "2\\*3\\*4\n\n\\# not a heading"
+       "body": "2\\*3\\*4\n\n\\# not a heading",
+       "photo": null
       },
       "html": {
        "body": "<p>2*3*4</p><p># not a heading</p>"
       }
      },
      {
-      "id": "5b60f260-9694-496e-bff3-a50bf8c763a3",
+      "id": "b0447cb3-60c1-49de-8ee8-4cdddb464793",
       "type": "story",
       "version": 2,
-      "createdAt": "2026-12-23T23:51:09.764Z",
-      "updatedAt": "2026-12-23T23:51:09.764Z",
+      "createdAt": "2026-12-23T23:55:15.626Z",
+      "updatedAt": "2026-12-23T23:55:15.626Z",
       "data": {
        "title": "Out",
-       "body": "2\\*3\\*4\n\n\\# not a heading"
+       "body": "2\\*3\\*4\n\n\\# not a heading",
+       "photo": null
       },
       "html": {
        "body": "<p>2*3*4</p><p># not a heading</p>"
