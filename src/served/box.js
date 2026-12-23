@@ -349,8 +349,15 @@ function boxFor(area                     )       {
     buttons.get('link') .setAttribute('aria-expanded', 'false');
     back();
   };
+  // A double click on a link can select it from the end of the word before.
+  const linkHere = ()                          => {
+    const inside = at('a');
+    if (inside || !last || last.collapsed) return inside;
+    const words = last.toString().trim();
+    return [...box.querySelectorAll('a')].find((link) => last .intersectsNode(link) && link.textContent.includes(words));
+  };
   const askAddress = () => {
-    const link = at('a');
+    const link = linkHere();
     address.value = link?.getAttribute('href') ?? '';
     add.textContent = link ? 'Change link' : 'Add link';
     remove.hidden = link === undefined;
@@ -361,7 +368,7 @@ function boxFor(area                     )       {
     address.select();
   };
   const wholeLink = () => {
-    const link = at('a');
+    const link = linkHere();
     if (!link) return;
     last = document.createRange();
     last.selectNodeContents(link);
