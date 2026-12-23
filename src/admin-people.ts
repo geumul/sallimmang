@@ -103,6 +103,8 @@ export type PersonNotes = {
   saved?: boolean;
   // They were taken out just now.
   out?: boolean;
+  // Ticked, and out now.
+  also?: readonly Person[];
   // Ticked, and still in: their password has come from somebody else's link since.
   still?: readonly Person[];
   message?: string;
@@ -144,7 +146,7 @@ ${
   you
     ? html`<p>You're an owner. Another owner can make you an editor or take you out.</p>`
     : html`<p>${name} is ${now}.</p>
-${other === 'editor' && shown.madeFor.length > 0 ? html`<p>Links they made that nobody has used stop working: ${shown.madeFor.join(', ')}.</p>` : ''}
+${other === 'editor' && shown.madeFor.length > 0 ? html`<p>If you make them an editor, links they made that nobody has used stop working: ${shown.madeFor.join(', ')}.</p>` : ''}
 ${other === 'editor' && left.tokens.length > 0 ? html`<p>Tokens they made keep working: ${left.tokens.map((token) => token.name).join(', ')}. You can delete them under <a href="/admin/tokens">Tokens</a>.</p>` : ''}
 <form method="post" action="${action}">
 <input type="hidden" name="kind" value="${other}">
@@ -161,9 +163,10 @@ ${other === 'editor' && left.tokens.length > 0 ? html`<p>Tokens they made keep w
 const madeToo = (whom: string, { gone, made }: Left) => html`${gone.map(({ id, name }) => html`<p>${name} made things too. Check <a href="/admin/people/${id}">${name}'s page</a>.</p>`)}
 ${made.map(({ name, tokens }) => html`<p>${name} made tokens too, and it may have been ${whom}: ${tokens.map((token) => token.name).join(', ')}. Check them under <a href="/admin/tokens">Tokens</a>.</p>`)}`;
 
-function done({ still = [] }: PersonNotes, said: string, left: Html | string = ''): Html | string {
+function done({ out, also = [], still = [] }: PersonNotes, said: string, left: Html | string = ''): Html | string {
   if (said === '') return '';
   return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>
+${also.length > 0 ? html`<p>${out ? 'Also taken out' : 'Taken out'}: ${also.map(({ id, name }, at) => html`${at > 0 ? ', ' : ''}<a href="/admin/people/${id}">${name}</a>`)}. Whoever's staying can be let back in from their page.</p>` : ''}
 ${left}
 ${still.map(({ id, name }) => html`<p>${name} is still in: since you opened that page, their password came from somebody else's link. If they should be out, do it on <a href="/admin/people/${id}">${name}'s page</a>.</p>`)}</div>`;
 }
@@ -258,7 +261,7 @@ ${
     ? ''
     : html`<fieldset aria-describedby="may-stay">
 <legend>People whose password ${name} may know</legend>
-<p id="may-stay">${name} may have opened their link and chosen the password. If somebody should stay, take them out too, then let them back in. With only a new link, ${name} can be in as them until it's used.</p>
+<p id="may-stay">Tick people even if they're staying, and let them back in after. A new link alone leaves the old password working until it's used.</p>
 ${people.map((other) => html`<p><input type="checkbox" id="person_${other.id}" name="person" value="${other.id}"> <label for="person_${other.id}">Take out ${other.name} too, ${other.via === undefined ? '' : `link made by ${other.via}, `}password set ${personDay(other.password!.set)}${other.madeFor.length > 0 ? `. Their unused links stop working: ${other.madeFor.join(', ')}` : ''}</label></p>`)}
 </fieldset>`
 }

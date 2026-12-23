@@ -231,7 +231,7 @@ test('made an editor: their unused links end, their own stays, and they are out 
 
   const page = says((await server.get(at)).html);
   assert.match(page, /Ana is an owner\. An editor only adds and changes entries\./);
-  assert.match(page, /Links they made that nobody has used stop working: Bo\. Tokens they made keep working: site\./);
+  assert.match(page, /If you make them an editor, links they made that nobody has used stop working: Bo\. Tokens they made keep working: site\./);
   assert.equal((await server.post(at, { kind: 'editor' })).status, 303);
   assert.match(says((await server.get(at)).html), /Ana is an editor\. An owner also does types, tokens, people and deleting for good\./);
   assert.equal(linkFor(store, secretIn(made.link)), undefined);
@@ -302,7 +302,7 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   assert.match(words, /Ana is logged out on their next click and can't log in\. Their name stays on what they saved\. Their unused links stop working: Eve\./);
   assert.match(words, /Delete website, made \d+ \w+\. Whatever uses it stops working\./);
   // The newest first.
-  assert.match(words, /People whose password Ana may know Ana may have opened their link and chosen the password\./);
+  assert.match(words, /People whose password Ana may know Tick people even if they're staying, and let them back in after\./);
   assert.match(words, /Take out Cleo too, password set \d+ \w+ Take out Bo too, password set \d+ \w+ Take out Dee too, link made by Bo, password set/);
   assert.match(words, /If Ana knows the server password, change that too, and check the tokens and links made with it\./);
   assert.doesNotMatch(words, /before people had names|ours|Your own password/);
@@ -318,7 +318,8 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   assert.deepEqual(store.listTokens().map((token) => token.name), ['script', 'ours', 'from bo']);
   assert.deepEqual(store.listInvites(), []);
   const after = await server.get(done.to);
-  assert.match(says(after.html), /Ana is taken out\. Bo made things too\. Check Bo's page\./);
+  assert.match(says(after.html), /Ana is taken out\. Also taken out: Bo\. Whoever's staying can be let back in from their page\. Bo made things too\. Check Bo's page\./);
+  assert.match(after.html, new RegExp(`Also taken out: <a href="/admin/people/${bo.id}">Bo</a>\\.`));
   assert.match(says(after.html), /What Ana left Tokens Ana made Delete script, .* Take out Cleo too, .* Take out Dee too, .* Delete and take out what I ticked/);
 
   // A second press, and the same words.
@@ -334,7 +335,7 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   const rest = await server.post(`${at}/out`, { token: mark(script), person: String(cleo.id) });
   assert.equal((await dee.get('/admin')).status, 200);
   await server.post(`${at}/out`, { person: String(dee.id) });
-  assert.match(says((await server.get(rest.to)).html), /Done\. Bo made things too\. Check Bo's page\. Owner\. Taken out \d+ \w+\. Let Ana back in/);
+  assert.match(says((await server.get(rest.to)).html), /Done\. Taken out: Cleo\. Whoever's staying can be let back in from their page\. Bo made things too\. Check Bo's page\. Owner\. Taken out \d+ \w+\. Let Ana back in/);
   assert.match(says((await server.get(at)).html), /Taken out \d+ \w+\. Bo made things too\. Check Bo's page\. Let Ana back in/);
   assert.equal((await cleo.get('/admin')).status, 303);
   assert.equal((await dee.get('/admin')).status, 303);
@@ -400,7 +401,7 @@ test('a link kept in a pocket: it ends with the password of whoever it was made 
   const ask = says(html);
   assert.match(buttonSays(html), /Owen made tokens too, and it may have been Ana: website\. .*If Ana knows the server password/);
   assert.match(html, /<fieldset aria-describedby="may-stay">/);
-  assert.match(ask, /If somebody should stay, take them out too, then let them back in\. With only a new link, Ana can be in as them until it's used\./);
+  assert.match(ask, /Tick people even if they're staying, and let them back in after\. A new link alone leaves the old password working until it's used\./);
   assert.match(ask, /Take out Owen too, password set \d+ \w+\. Their unused links stop working: Sam/);
   assert.match(ask, /Owen made tokens too, and it may have been Ana: website\. Check them under Tokens\./);
   // Owen only gets a new link. Until it's used Ana is in as Owen, so she makes another one too.
