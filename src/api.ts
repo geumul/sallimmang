@@ -5,6 +5,7 @@
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { createEntry, deleteEntry, pointedSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import { textIn } from './entry-name.ts';
+import { fromThisSite } from './from-this-site.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { findToken } from './tokens.ts';
@@ -57,6 +58,18 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
 
   // Before the body is read, so a caller without a token learns nothing else.
   app.addHook('onRequest', async (request, reply) => {
+    // Any web page may ask, and read the answer, refusals too. The token is what lets it in: there's no cookie here that a
+    // browser would send along by itself, so a list of allowed sites would keep nobody out.
+    reply.header('access-control-allow-origin', '*');
+    // Before a page's request the browser asks if it may, without the token. Everything may, so that a page that
+    // can't do something is told why by us, and not blocked by the browser without a word.
+    if (request.method === 'OPTIONS' && request.headers['access-control-request-method'] !== undefined) {
+      reply.header('access-control-allow-methods', '*');
+      reply.header('access-control-allow-headers', 'authorization, *');
+      reply.header('access-control-max-age', '7200');
+      return reply.code(204).send();
+    }
+
     const secret = /^Bearer +(\S+) *$/i.exec(request.headers.authorization ?? '')?.[1];
     const token = secret === undefined ? undefined : findToken(store, secret);
     if (!token) {
@@ -68,8 +81,24 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
           : "This token isn't known here. It may have been revoked. Make a new one in the admin.",
       );
     }
+    // Browsers say with Origin that a page is asking. A server that passes its own page's requests on sends that along too,
+    // and there the token isn't in the page, so it counts as a server.
+    const fromPage = request.headers.origin !== undefined && !fromThisSite(request);
+    if (token.access === 'read+write' && fromPage) {
+      throw new ApiError(
+        403,
+        "A read+write token doesn't work in a web page, because anyone who opens the page can copy it and change everything it opens. " +
+          'In the page, use a read token. To change things, send them through a server of your own that keeps this one. ' +
+          'If it was your server that sent this, have it leave out the Origin header.',
+      );
+    }
     if (token.access !== 'read+write' && request.method !== 'GET' && request.method !== 'HEAD') {
-      throw new ApiError(403, 'This token can only read. To change things, use a read+write token.');
+      throw new ApiError(
+        403,
+        fromPage
+          ? 'This token can only read. To change things from a web page, send them through a server of your own, with a read+write token that stays there.'
+          : 'This token can only read. To change things, use a read+write token.',
+      );
     }
     opened.set(request, token.types);
     writers.set(request, { token: token.name, made: token.created });
