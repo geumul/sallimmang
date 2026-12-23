@@ -233,3 +233,44 @@ test('a picture that is gone for good is out of the file', async (t) => {
   // The one still held is the only copy of the words left.
   assert.equal(readFileSync(path).toString('latin1').split(MARK).length - 1, 1);
 });
+
+// Every write settles the pictures. Looked at in SQLite's own plans: with the wrong one the answers are all the same, and
+// with one picture held, one save reads every entry of the type.
+test('a save and the sweep go to the pictures they need, and read no others', async (t) => {
+  const { store, hold, raw } = await serve(t);
+  assert.equal(raw("SELECT name FROM pragma_table_info('picture') ORDER BY cid DESC LIMIT 1")[0]!.name, 'bytes');
+  const id = hold();
+  const entry = store.createEntry('recipe', with_(hold()));
+  hold();
+
+  const plans: string[] = [];
+  const prepare = DatabaseSync.prototype.prepare;
+  const exec = DatabaseSync.prototype.exec;
+  const look = (db: DatabaseSync, sql: string) => {
+    for (const one of sql.split(';').filter((q) => /^(SELECT|UPDATE|DELETE).*\bpicture/.test(q))) {
+      const blanks = Array<string>(one.split('?').length - 1).fill('');
+      for (const row of prepare.call(db, `EXPLAIN QUERY PLAN ${one}`).all(...blanks)) plans.push(String(row.detail));
+    }
+  };
+  t.mock.method(DatabaseSync.prototype, 'prepare', function (this: DatabaseSync, sql: string) {
+    look(this, sql);
+    return prepare.call(this, sql);
+  });
+  t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+    look(this, sql);
+    return exec.call(this, sql);
+  });
+  save(store, entry.id, with_(id));
+  t.mock.restoreAll();
+
+  const reads = plans.filter((line) => /^(SCAN|SEARCH) (picture|e|p)\b/.test(line));
+  const expected = [
+    /^SEARCH picture USING INDEX picture_held \(picked<\?\)$/, // the sweep
+    /^SEARCH picture USING INDEX sqlite_autoindex_picture_1 \(id=\?\)$/, // taking a held one
+    /^SEARCH picture USING INDEX picture_entry \(entry=\?\)$/, // letting one go
+    /^SEARCH e USING INDEX sqlite_autoindex_entry_1 \(id=\?\)$/,
+    /^SEARCH p USING INDEX \w+ \(entry=\?/,
+  ];
+  for (const pattern of expected) assert.ok(reads.some((line) => pattern.test(line)), `${pattern} in ${reads.join(', ')}`);
+  assert.deepEqual(reads.filter((line) => !expected.some((pattern) => pattern.test(line))), []);
+});

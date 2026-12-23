@@ -225,7 +225,8 @@ CREATE INDEX past_daily ON past (gone) WHERE daily = 1;
 
 // Pictures, their bytes apart from the entries. An entry holds `{ id, description }` under the field's key, and so do
 // its rows in `past`. `entry` is the one entry the picture belongs to, null while it's only held for a form. No foreign
-// key: that entry may be deleted and still kept.
+// key: that entry may be deleted and still kept. `bytes` stays last, or reading a column behind it reads the whole
+// photo. `picture_entry` leaves out the held ones, so the sweep can't pick it over `picture_held`.
 const SCHEMA_6 = `
 CREATE TABLE picture (
   id TEXT PRIMARY KEY,
@@ -235,10 +236,10 @@ CREATE TABLE picture (
   mime TEXT NOT NULL,
   width INTEGER NOT NULL,
   height INTEGER NOT NULL,
-  bytes BLOB NOT NULL,
-  picked TEXT NOT NULL
+  picked TEXT NOT NULL,
+  bytes BLOB NOT NULL
 );
-CREATE INDEX picture_entry ON picture (entry);
+CREATE INDEX picture_entry ON picture (entry) WHERE entry IS NOT NULL;
 CREATE INDEX picture_held ON picture (picked) WHERE entry IS NULL;
 `;
 
@@ -408,10 +409,18 @@ export class Store {
   // neither the entry nor anything kept of it holds is gone for good.
   #settlePictures(): void {
     if (!this.#db.prepare('SELECT 1 FROM picture_check LIMIT 1').get()) return;
+    // Taken one by one, by id, from what the touched entries hold. As one UPDATE, SQLite started from the held pictures
+    // and walked every entry of their type on every save.
+    const has = this.#db
+      .prepare(
+        "SELECT e.id AS entry, e.type AS type, value.key AS field, value.value ->> 'id' AS id FROM picture_check " +
+          'CROSS JOIN entry AS e ON e.id = picture_check.entry CROSS JOIN json_each(e.data) AS value ' +
+          "WHERE value.type = 'object'",
+      )
+      .all() as { entry: string; type: string; field: string; id: string }[];
+    const take = this.#db.prepare('UPDATE picture SET entry = ? WHERE id = ? AND entry IS NULL AND type = ? AND field = ?');
+    for (const one of has) take.run(one.entry, one.id, one.type, one.field);
     this.#db.exec(
-      'UPDATE picture SET entry = e.id FROM entry AS e WHERE picture.entry IS NULL ' +
-        'AND e.id IN (SELECT entry FROM picture_check) AND e.type = picture.type ' +
-        `AND ${PICTURE_IN('e.data')} = picture.id;` +
         'DELETE FROM picture WHERE entry IN (SELECT entry FROM picture_check) ' +
         `AND NOT EXISTS (SELECT 1 FROM entry AS e WHERE e.id = picture.entry AND ${PICTURE_IN('e.data')} = picture.id) ` +
         `AND NOT EXISTS (SELECT 1 FROM past AS p WHERE p.entry = picture.entry AND ${PICTURE_IN('p.data')} = picture.id);` +
