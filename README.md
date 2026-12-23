@@ -266,7 +266,8 @@ the copy can be broken.
    your way back.
 3. Go to the folder that has the `sallimmang` folder in it (`cd ..` if you're inside) and do step 2 of the quickstart
    again. It writes over the program and leaves your `sallimmang.sqlite` alone.
-4. Start it like you always do.
+4. Start it like you always do. If it comes up with nothing in it, step 3 ran in the wrong folder, and your data is
+   still where it was. Stop it and do step 3 again, from the folder that holds the `sallimmang` you used before.
 
 To put a copy back, stop it, delete that `-journal` file if there is one, then replace `sallimmang.sqlite`. An old journal
 left next to a copy scrambles it, and nothing warns you.
