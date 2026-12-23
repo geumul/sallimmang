@@ -8,12 +8,15 @@ import { createHash } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { valuesOf } from '../../src/admin-entries.ts';
 import { buildApp } from '../../src/app.ts';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
 import { addPerson, makeLink, setPassword } from '../../src/people.ts';
+import { markOf } from '../../src/marks.ts';
+import { addPublished, addWaiting, saveWaiting, throwAway } from '../../src/publishing.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Data } from '../../src/store.ts';
-import { changeType, createType } from '../../src/types.ts';
+import { changeType, createType, turnFormatted } from '../../src/types.ts';
 import { VERSION } from '../../src/version.ts';
 
 const at = (name: string): string => fileURLToPath(new URL(name, import.meta.url));
@@ -92,6 +95,28 @@ const eve = addBy('Eve');
 made(deleteEntry(store, 'person', eve.id, eve.version, 'every', by(lee.person)));
 const who = { savedOver: { id: dee.id, by: bo.person.name }, deleted: { id: eve.id, by: lee.person.name } };
 store.takeOut(bo.person.id);
+// A type where saving isn't publishing (#160), and a long text that was turned into formatted text (#212): something waiting on
+// an entry that's out, a new one that isn't, a new one that was deleted, and a change that was thrown away.
+made(createType(store, { label: 'Story', publishing: true, fields: [{ label: 'Title', kind: 'text', required: true }, { label: 'Body', kind: 'long_text', required: false }] }));
+const kept = (result: ReturnType<typeof addWaiting>): { id: string; version: number } => {
+  assert.ok(result.ok, JSON.stringify(result));
+  return { id: result.id, version: result.waiting?.version ?? 0 };
+};
+const wait = (id: string, title: string) => {
+  const live = markOf(store.getEntry('story', id)!.data.title as string);
+  return kept(saveWaiting(store, 'story', id, [{ key: 'title', text: title, value: title, opened: live, live }], (entry) => valuesOf(store.getType('story')!, entry), by(lee.person)));
+};
+const stars = '2*3*4\n\n# not a heading';
+const changed = kept(addPublished(store, 'story', { title: 'Out', body: stars }));
+const thrown = kept(addPublished(store, 'story', { title: 'Out too', body: stars }));
+const fresh = kept(addWaiting(store, 'story', { title: 'Not out', body: stars }));
+const binned = kept(addWaiting(store, 'story', { title: 'Never out', body: stars }));
+wait(changed.id, 'Out, better');
+const worse = wait(thrown.id, 'Out too, worse');
+made(throwAway(store, 'story', thrown.id, worse.version));
+made(store.deleteNewEntry('story', binned.id, binned.version));
+made(turnFormatted(store, 'story', 'body', store.getType('story')!.version));
+const waits = { changed: changed.id, thrown: thrown.id, fresh: fresh.id, binned: binned.id };
 // The secrets are written out in release.test.ts. They open nothing but these files.
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every', by: { person: lee.person.id, name: lee.person.name } });
@@ -111,6 +136,7 @@ for (const url of [
   `/api/types/recipe/entries/${gone.id}`,
   '/api/types/recipe/entries?data.course=soup',
   '/api/types/recipe/entries?data.cook_time.from=0&sort=data.cook_time',
+  '/api/types/story/entries',
 ]) {
   for (const token of ['slm_release_every', 'slm_release_people']) {
     const res = await app.inject({ url, headers: { authorization: `Bearer ${token}` } });
@@ -123,4 +149,4 @@ assert.equal(res.statusCode, 200);
 const picture = { url: `/pictures/${photoId}`, type: res.headers['content-type'], sha256: createHash('sha256').update(res.rawPayload).digest('hex') };
 await app.close();
 store.close();
-writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, who, said }, null, 1)}\n`);
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, who, waits, said }, null, 1)}\n`);
