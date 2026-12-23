@@ -215,22 +215,24 @@ function footer(copies: CopyNotes): Html {
 </footer>`;
 }
 
-function copyLine({ on, last, failed }: CopyNotes): string {
+function copyLine({ on, last, unread, failed }: CopyNotes): string {
   if (!on) return 'No copies are being made.';
   if (last) return `Last copy: ${dayAndTime(last)}.`;
+  if (unread) return 'No copy found.';
   return failed ? "There's no copy yet." : 'The first copy is being made.';
 }
 
-function copyFailed({ last, failed }: CopyNotes): Html {
+function copyFailed({ last, unread, failed }: CopyNotes): Html {
   if (!failed) return html``;
   return html`<div role="alert">
-<p>The copy of ${dayAndTime(failed.at)} wasn't made. ${failed.why} It's tried again every hour.</p>
-<p>${last ? `The last good copy is from ${dayAndTime(last)}.` : "There's no good copy yet."}</p>
+<p>Copying your data failed, ${dayAndTime(failed.at)}. ${failed.why} It's tried again every hour.</p>
+${unread ? '' : html`<p>${last ? `The last good copy is from ${dayAndTime(last)}.` : "There's no good copy yet."}</p>`}
 </div>`;
 }
 
 // For the pages that take something out for good.
-export function inCopiesToo({ on }: CopyNotes): Html {
+export function inCopiesToo({ on, failed }: CopyNotes): Html {
+  if (failed) return html`<p>The copies made before now still have it. They're only thrown away once new ones work.</p>`;
   return on ? html`<p>The copies made before now still have it, for up to ${COPIES_KEPT} days more.</p>` : html``;
 }
 

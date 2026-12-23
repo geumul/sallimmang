@@ -14,10 +14,11 @@ const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, ho
 
 function setUp(hour = 3) {
   const folder = mkdtempSync(join(tmpdir(), 'sallimmang-copies-'));
+  const beside = mkdtempSync(join(tmpdir(), 'sallimmang-data-'));
   const said: string[] = [];
   let made = 0;
-  const copies = new Copies({ folder, hour }, async (file) => (made++, writeFileSync(file, 'a copy')), (line) => said.push(line));
-  return { folder, copies, said, made: () => made, files: () => readdirSync(folder).sort() };
+  const copies = new Copies({ folder, hour, beside }, async (file) => (made++, writeFileSync(file, 'a copy')), (line) => said.push(line));
+  return { folder, beside, copies, said, made: () => made, files: () => readdirSync(folder).sort() };
 }
 
 test('one a day at its hour, and one at the start when the server was off then', async () => {
@@ -42,13 +43,15 @@ test('the last turn is today or yesterday', () => {
 });
 
 test('seven are kept, and nothing goes that sallimmang did not put there', async () => {
-  const { folder, copies, files } = setUp();
+  const { folder, beside, copies, files } = setUp();
   const others = ['monday.sqlite', 'sallimmang-copy-2026-12-01-101500.sqlite', 'sallimmang-2026-12-01.txt', 'sallimmang.sqlite'];
   for (const name of others) writeFileSync(join(folder, name), 'mine');
   writeFileSync(join(folder, beforeName(5, at(2, 12))), 'old layout');
-  writeFileSync(join(folder, 'sallimmang-2026-12-01-0300.sqlite.1.part'), 'half');
+  writeFileSync(join(folder, 'sallimmang-2026-12-01-0300.sqlite.2.part'), 'half');
+  for (const name of ['data.sqlite', 'sallimmang-2026-12-01-0300.sqlite.1.part']) writeFileSync(join(beside, name), 'x');
   for (let day = 1; day <= 8; day++) await copies.look(at(day, 3));
   assert.deepEqual(files().filter((name) => /^sallimmang-2026-12-\d\d-0300/.test(name)), [2, 3, 4, 5, 6, 7, 8].map((day) => nightlyName(at(day, 3))));
+  assert.deepEqual(readdirSync(beside), ['data.sqlite']);
   // The one from before the layout changed goes when the nightly ones from then do.
   assert.ok(files().includes(beforeName(5, at(2, 12))));
   await copies.look(at(9, 3));
@@ -85,10 +88,46 @@ test('a copy that fails is kept as failed until one works, is tried again after 
   assert.equal(files().length, 2);
 });
 
+test('a disk that is unplugged: the last copy on it still counts, and once it is back nothing is wrong any more', async () => {
+  const { folder, copies, made } = setUp();
+  await copies.look(at(10, 3));
+  renameSync(folder, `${folder}-gone`);
+  await copies.look(at(10, 10));
+  assert.deepEqual(copies.notes, { on: true, last: at(10, 3), failed: { at: at(10, 10), why: `There's no folder ${folder}.` } });
+  await copies.look(at(10, 11));
+  assert.deepEqual(copies.notes.failed?.at, at(10, 11));
+  renameSync(`${folder}-gone`, folder);
+  await copies.look(at(10, 11, 1));
+  assert.deepEqual(copies.notes, { on: true, last: at(10, 3) });
+  assert.equal(made(), 1);
+});
+
+test('started with the disk unplugged, nobody knows if there is a copy', async () => {
+  const { folder, copies } = setUp();
+  rmSync(folder, { recursive: true });
+  await copies.look(at(10, 3));
+  await copies.look(at(10, 3, 1));
+  assert.equal(copies.notes.unread, true);
+  assert.equal(copies.notes.last, undefined);
+  mkdirSync(folder);
+  await copies.look(at(10, 3, 2)); // back and empty: now it's known that there's none
+  assert.equal(copies.notes.unread, undefined);
+  assert.ok(copies.notes.failed);
+});
+
+test('an old copy that cannot be thrown away is said in the log, and tonight still worked', async () => {
+  const { folder, copies, files, said } = setUp();
+  mkdirSync(join(folder, nightlyName(at(1, 3)))); // a folder with that name, which can't be removed like a file
+  for (let day = 2; day <= 9; day++) await copies.look(at(day, 3));
+  assert.deepEqual(copies.notes, { on: true, last: at(9, 3) });
+  assert.ok(said.some((line) => line.startsWith(`couldn't throw away ${join(folder, nightlyName(at(1, 3)))}. `)), said.join('\n'));
+  assert.equal(files().length, 8);
+});
+
 test('a second look while one is being made does nothing', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'sallimmang-copies-'));
   let made = 0;
-  const copies = new Copies({ folder, hour: 3 }, async () => (made++, new Promise((resolve) => setTimeout(resolve, 30))), () => {});
+  const copies = new Copies({ folder, hour: 3, beside: folder }, async () => (made++, new Promise((resolve) => setTimeout(resolve, 30))), () => {});
   await Promise.all([copies.look(at(10, 3)), copies.look(at(10, 3, 1))]);
   assert.equal(made, 1);
 });
@@ -170,12 +209,18 @@ test('every admin page says when the last copy was made, or that none are', asyn
 });
 
 test('a copy that failed is an alert on every page, with why and the last good one', async (t) => {
-  const { get, say } = await admin(t);
+  const { get, say, removal } = await admin(t);
   const failed = { at: new Date(2025, 11, 10, 3), why: "There's no folder /mnt/<disk>." };
   say({ on: true, last: new Date(2025, 11, 9, 3), failed });
   const page = await get('/admin/tokens');
-  assert.match(page, /<div role="alert">\n<p>The copy of 10 Dec 2025, 03:00 wasn't made\. There&#39;s no folder \/mnt\/&lt;disk&gt;\. It's tried again every hour\.<\/p>\n<p>The last good copy is from 9 Dec 2025, 03:00\.<\/p>/);
+  assert.match(page, /<div role="alert">\n<p>Copying your data failed, 10 Dec 2025, 03:00\. There&#39;s no folder \/mnt\/&lt;disk&gt;\. It's tried again every hour\.<\/p>\n<p>The last good copy is from 9 Dec 2025, 03:00\.<\/p>/);
   say({ on: true, failed });
   assert.match(await get('/admin'), /There(&#39;|')s no good copy yet\./);
+  assert.match(await get(removal), /still have it\. They're only thrown away once new ones work\./);
+  assert.doesNotMatch(await get(removal), /7 days more/);
+  say({ on: true, failed, unread: true });
+  const unread = await get('/admin');
+  assert.match(unread, /<p>No copy found\.<\/p>/);
+  assert.doesNotMatch(unread, /good copy/);
   assert.doesNotMatch(await get('/admin/login', false), /role="alert"/);
 });

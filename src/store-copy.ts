@@ -4,10 +4,12 @@
 // SQLite's leftovers too: a few values that were deleted for good. `VACUUM INTO` writes only what's really there, and
 // would hold up every save while it does. So the first makes a rough copy, and the second works on that, in a process
 // of its own. The copy gets its name last: half a copy never looks like one, and an empty file would open as a brand
-// new sallimmang.
+// new sallimmang. The rough one stays next to the database and never touches the disk the copy goes to: that may be a
+// stick somebody gives away, and a file that's been deleted from it can be read back.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, fdatasync, openSync, closeSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
@@ -21,17 +23,18 @@ const cleaner = fileURLToPath(new URL('./store-copy-clean.ts', import.meta.url))
 // Pages of 4 KB. How much is read in one go, which is how long a save may have to wait for it.
 const STEP = 1000;
 const FLUSH_EVERY = 4000;
-// SQLite starts over when another process saves in between. Saves through `db` itself don't do that.
+// SQLite starts over when another process saves in between. Saves through `db` itself don't do that. This is how long it
+// may go on without getting further than it already was.
 const GIVE_UP_MS = 30_000;
 
 export const BUSY =
   'New saves keep coming in, and every one makes it start over. Stop sallimmang, copy again, and start it. Nothing was copied.';
 
-const roughOf = (to: string) => `${to}.1.part`;
+const roughOf = (from: string, to: string) => join(dirname(from), `${basename(to)}.1.part`);
 const cleanOf = (to: string) => `${to}.2.part`;
 
-export function dropParts(to: string): void {
-  for (const part of [roughOf(to), cleanOf(to)]) {
+export function dropParts(from: string, to: string): void {
+  for (const part of [roughOf(from, to), cleanOf(to)]) {
     for (const file of [part, `${part}-journal`]) {
       try {
         rmSync(file, { force: true });
@@ -42,23 +45,31 @@ export function dropParts(to: string): void {
   }
 }
 
-export async function copyDatabase(db: DatabaseSync, to: string): Promise<void> {
+export async function copyDatabase(db: DatabaseSync, to: string, giveUpMs = GIVE_UP_MS): Promise<void> {
   if (existsSync(to)) throw new CopyError(`There's already a file called ${to}. Pick another name, nothing was copied.`);
-  dropParts(to);
+  const from = db.location()!;
+  const rough = roughOf(from, to);
+  dropParts(from, to);
   try {
-    await roughCopy(db, roughOf(to));
-    await clean(roughOf(to), cleanOf(to));
+    // A folder that isn't there or can't be written in is known now, not after the first step. SQLite fills an empty file.
+    try {
+      closeSync(openSync(cleanOf(to), 'wx'));
+    } catch {
+      throw new Error(`can't write in ${dirname(to)}`);
+    }
+    await roughCopy(db, rough, giveUpMs);
+    await clean(rough, cleanOf(to));
     renameSync(cleanOf(to), to);
   } catch (error) {
     if (error instanceof CopyError) throw error;
-    throw new CopyError(`Couldn't make the copy ${to}: ${messageOf(error)}. Check that its folder is there, that you can write in it, and that the disk has room for two copies.`);
+    throw new CopyError(`Couldn't make the copy ${to}: ${messageOf(error)}. Check that its folder is there, that you can write in it, and that there's room for a copy there and for another one next to ${from}.`);
   } finally {
-    dropParts(to);
+    dropParts(from, to);
   }
 }
 
 // The file as it is, its layout untouched, also when this sallimmang would change that at a start.
-export async function copyFileOf(path: string, to: string): Promise<void> {
+export async function copyFileOf(path: string, to: string, giveUpMs?: number): Promise<void> {
   if (!existsSync(path)) throw new CopyError(`There's no ${path} here to copy. Go to the folder your sallimmang.sqlite is in, or set SALLIMMANG_DB to where it is.`);
   let db: DatabaseSync | undefined;
   try {
@@ -70,7 +81,7 @@ export async function copyFileOf(path: string, to: string): Promise<void> {
       throw new CopyError(`Couldn't read ${path}: ${messageOf(error)}. Nothing was copied.`);
     }
     if (id !== APPLICATION_ID) throw new CopyError(`${path} is not a sallimmang database. Set SALLIMMANG_DB to the one you want a copy of.`);
-    await copyDatabase(db, to);
+    await copyDatabase(db, to, giveUpMs);
   } finally {
     db?.close();
   }
@@ -78,27 +89,27 @@ export async function copyFileOf(path: string, to: string): Promise<void> {
 
 // Before anybody's connected, so nobody waits for it and one step is enough. `path` isn't written to.
 export function copyBeforeStart(path: string, to: string): void {
-  dropParts(to);
+  dropParts(path, to);
   try {
     const run = spawnSync(process.execPath, [cleaner, path, cleanOf(to)], { encoding: 'utf8' });
     if (run.status !== 0) throw new CopyError(run.stderr.trim() || 'it was stopped halfway');
     renameSync(cleanOf(to), to);
   } finally {
-    dropParts(to);
+    dropParts(path, to);
   }
 }
 
-async function roughCopy(db: DatabaseSync, to: string): Promise<void> {
+async function roughCopy(db: DatabaseSync, to: string, giveUpMs: number): Promise<void> {
   // Pushed to the disk as it grows. Left to the end, that's one long push with the database held.
   let file: number | undefined;
   let flushing: Promise<void> | undefined;
   let flushed = 0;
   let most = 0;
-  const began = Date.now();
+  let further = Date.now();
   const progress = ({ totalPages, remainingPages }: { totalPages: number; remainingPages: number }): void => {
     const done = totalPages - remainingPages;
-    if (done < most && Date.now() - began > GIVE_UP_MS) throw new CopyError(BUSY);
-    most = done;
+    if (done > most) [most, further] = [done, Date.now()];
+    else if (Date.now() - further > giveUpMs) throw new CopyError(BUSY);
     if (flushing || Math.abs(done - flushed) < FLUSH_EVERY) return;
     flushed = done;
     file ??= openSync(to, 'r+');

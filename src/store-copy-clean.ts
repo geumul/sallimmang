@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 const [from, to] = process.argv.slice(2) as [string, string];
 try {
-  const rough = new DatabaseSync(from);
+  // Read only, or one that was just cleared away by a Ctrl+C is made again, empty.
+  const rough = new DatabaseSync(from, { readOnly: true });
   rough.prepare('VACUUM INTO ?').run(to);
   rough.close();
 

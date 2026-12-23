@@ -1,6 +1,7 @@
 // Everything the server needs from its environment, checked once at boot.
 // A missing or broken setting stops the boot with a reason a person can act on.
 
+import { dirname } from 'node:path';
 import type { CopyPlan } from './copies.ts';
 
 export type Config = {
@@ -51,7 +52,7 @@ function copyPlan(env: Readonly<Record<string, string | undefined>>): CopyPlan |
   if (!/^\d{1,2}$/.test(hour) || Number(hour) > 23) {
     throw new ConfigError(`SALLIMMANG_COPY_HOUR must be a whole number from 0 to 23, like 3 for three at night. It is set to "${hour}".`);
   }
-  return { folder, hour: Number(hour) };
+  return { folder, hour: Number(hour), beside: dirname(dbPathOf(env)) };
 }
 
 export function dbPathOf(env: Readonly<Record<string, string | undefined>>): string {

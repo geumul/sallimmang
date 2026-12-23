@@ -12,7 +12,7 @@ const to = isFolder ? join(asked, `sallimmang-copy-${stamp(new Date())}.sqlite`)
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
-    dropParts(to);
+    dropParts(from, to);
     console.error('sallimmang: stopped, there is no copy.');
     process.exit(1);
   });

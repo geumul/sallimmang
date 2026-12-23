@@ -253,7 +253,7 @@ Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and
 `sallimmang-2026-12-24-0300.sqlite` and so on, and everybody can keep working while it makes one. The bottom of every admin page says
 when the last one was made, and if one fails, every page says why.
 
-- Use another disk. A copy next to the file dies with it. It needs room for ten times the file.
+- Use another disk. A copy next to the file dies with it. It needs room for nine times the file, and one more next to the file while it copies.
 - Give each sallimmang a folder of its own, or they throw away each other's copies.
 - Something you delete for good is still in the copies made before that, for up to 7 days.
 - Before a new version changes the layout of your file, it puts a copy there too.
@@ -269,7 +269,8 @@ disk say, name that folder: `npm run copy /media/usb`. If you start sallimmang w
 says running scripts is disabled, it's `npm.cmd` again.
 
 sallimmang can keep running while you do this. With a big file and saves coming in all the time it may not get through, and then
-it tells you to stop sallimmang first. The one every night does get through.
+it tells you to stop sallimmang first. The one every night does get through. While it's copying it needs room for one more, next to
+your file.
 
 **Don't copy `sallimmang.sqlite` by hand while sallimmang runs,** or when there's a `sallimmang.sqlite-journal` next to it. That
 copy can be broken, and you'd find out the day you need it. `npm run copy` is fine with either.

@@ -58,8 +58,8 @@ test('a HOST the shell set on its own does not open the server to the network', 
 
 test('a folder for the copies, at 3 unless it says another hour', () => {
   const copies = (env: Record<string, string>) => loadConfig({ SALLIMMANG_PASSWORD: 'pw', ...env }).copies;
-  assert.deepEqual(copies({ SALLIMMANG_COPY_TO: '/mnt/backup' }), { folder: '/mnt/backup', hour: 3 });
-  assert.deepEqual(copies({ SALLIMMANG_COPY_TO: '/mnt/backup', SALLIMMANG_COPY_HOUR: '0' }), { folder: '/mnt/backup', hour: 0 });
+  assert.deepEqual(copies({ SALLIMMANG_COPY_TO: '/mnt/backup' }), { folder: '/mnt/backup', hour: 3, beside: '.' });
+  assert.deepEqual(copies({ SALLIMMANG_COPY_TO: '/mnt/backup', SALLIMMANG_COPY_HOUR: '0', SALLIMMANG_DB: '/data/a.sqlite' }), { folder: '/mnt/backup', hour: 0, beside: '/data' });
   assert.equal(copies({ SALLIMMANG_COPY_TO: ' ' }), undefined);
   for (const bad of ['24', '3:30', 'night', '-1']) {
     assert.throws(() => copies({ SALLIMMANG_COPY_TO: '/mnt', SALLIMMANG_COPY_HOUR: bad }), ConfigError, bad);

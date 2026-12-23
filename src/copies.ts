@@ -9,10 +9,12 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { messageOf } from './store-copy.ts';
 
-export type CopyPlan = { folder: string; hour: number };
+// `beside` is the folder the database is in, where a copy is begun (see store-copy.ts).
+export type CopyPlan = { folder: string; hour: number; beside: string };
 
-// What the admin shows. `last` is when the newest copy that's there was made, on this machine's clock.
-export type CopyNotes = { on: boolean; last?: Date; failed?: { at: Date; why: string } };
+// What the admin shows. `last` is when the newest copy that's there was made, on this machine's clock. While the folder
+// can't be read it's what was last seen in it, and `unread` says so when nothing ever was.
+export type CopyNotes = { on: boolean; last?: Date; unread?: boolean; failed?: { at: Date; why: string } };
 
 export const COPIES_KEPT = 7;
 const MINUTE = 60_000;
@@ -79,13 +81,15 @@ export class Copies {
     if (this.#running) return;
     this.#running = true;
     try {
-      const last = await this.#newest(now);
-      this.#notes = { ...this.#notes, last };
-      if (last && last >= lastTurn(now, this.#plan.hour)) return;
-      const { failed } = this.#notes;
+      const names = await readdir(this.#plan.folder).catch(() => undefined);
+      const { last: seen, failed } = this.#notes;
+      const last = names ? newest(names, now) : seen;
+      this.#notes = { on: true, last, ...(names || last ? {} : { unread: true }), ...(failed ? { failed } : {}) };
+      // A disk that was away and is back, with the copy it should have: nothing's wrong any more.
+      if (names && last && last >= lastTurn(now, this.#plan.hour)) return void (this.#notes = { on: true, last });
       if (failed && Math.abs(now.getTime() - failed.at.getTime()) < TRY_AGAIN) return;
       await this.#make(now);
-      this.#notes = { on: true, last: await this.#newest(now) };
+      this.#notes = { on: true, last: newest(await readdir(this.#plan.folder), now) };
       this.#say(`copied the database to ${join(this.#plan.folder, nightlyName(now))}`);
     } catch (error) {
       this.#notes = { ...this.#notes, failed: { at: now, why: sentence(messageOf(error)) } };
@@ -96,10 +100,12 @@ export class Copies {
   }
 
   async #make(now: Date): Promise<void> {
-    const { folder } = this.#plan;
+    const { folder, beside } = this.#plan;
     // Not made when it's missing: it may be a disk that isn't plugged in, and then the copies would pile up on this one.
     if (!(await stat(folder).catch(() => undefined))?.isDirectory()) throw new Error(`There's no folder ${folder}.`);
-    for (const name of await readdir(folder)) if (PART.test(name)) await rm(join(folder, name), { force: true });
+    for (const at of new Set([folder, beside])) {
+      for (const name of await readdir(at)) if (PART.test(name)) await this.#throwAway(join(at, name));
+    }
     await this.#copyTo(join(folder, nightlyName(now)));
 
     // Only now there's a new one, the oldest can go. One from the future was made with the clock wrong. It isn't counted
@@ -109,14 +115,18 @@ export class Copies {
     const kept = ours.slice(-COPIES_KEPT);
     const oldest = madeAt(kept[0]!, NIGHTLY)!;
     const before = names.filter((name) => ours.length > COPIES_KEPT && (madeAt(name, BEFORE) ?? Infinity) < oldest);
-    for (const name of [...ours.slice(0, -COPIES_KEPT), ...before]) await rm(join(folder, name), { force: true });
+    for (const name of [...ours.slice(0, -COPIES_KEPT), ...before]) await this.#throwAway(join(folder, name));
   }
 
-  async #newest(now: Date): Promise<Date | undefined> {
-    const names = await readdir(this.#plan.folder).catch(() => []);
-    const times = names.map((name) => madeAt(name, NIGHTLY)).filter((at) => at !== undefined && at <= now) as Date[];
-    return times.sort((a, b) => a.getTime() - b.getTime()).at(-1);
+  // One that can't go is no reason to say the copy failed. The next night tries it again.
+  async #throwAway(file: string): Promise<void> {
+    await rm(file, { force: true }).catch((error: unknown) => this.#say(`couldn't throw away ${file}. ${sentence(messageOf(error))}`));
   }
+}
+
+function newest(names: readonly string[], now: Date): Date | undefined {
+  const times = names.map((name) => madeAt(name, NIGHTLY)).filter((at) => at !== undefined && at <= now) as Date[];
+  return times.sort((a, b) => a.getTime() - b.getTime()).at(-1);
 }
 
 function sentence(text: string): string {
