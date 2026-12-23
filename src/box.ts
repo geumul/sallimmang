@@ -446,7 +446,7 @@ function boxFor(area: HTMLTextAreaElement): void {
   // Not left to the browser: Firefox may keep Ctrl+B for itself.
   box.addEventListener('keydown', (event) => {
     const tool = event.key.toLowerCase() === 'b' ? 'bold' : event.key.toLowerCase() === 'i' ? 'italic' : undefined;
-    if (!tool || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    if (!tool || event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();
     if (tool === 'italic' || !at(HEADINGS)) press(tool);
   });

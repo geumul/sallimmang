@@ -1,12 +1,13 @@
 // What only a browser can break (#138). If one of these goes red for nothing twice, it comes out until somebody knows
 // why. No retries.
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Page } from 'playwright-core';
 import sharp from 'sharp';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
 import { addPerson, makeLink, setPassword } from '../../src/people.ts';
@@ -42,6 +43,7 @@ async function fill(store: Store) {
     field('Course', 'choice', { choices: [{ label: LONG, key: 'long' }, { label: 'Side' }] }),
     field('Cook', 'reference', { target: 'person' }),
     field('Photo', 'picture'),
+    field(`Story ${LONG}`, 'rich_text', { key: 'story' }),
     field(`Source ${LONG}`, 'text', { key: 'source' }),
   ];
   must(createType(store, { label: `Recipe ${LONG}`, key: 'recipe', fields }));
@@ -56,6 +58,7 @@ async function fill(store: Store) {
     course: store.getType('recipe')!.fields.find((f) => f.key === 'course')!.choices![0]!.key,
     cook: cook.id,
     photo: { id: photo, description: LONG },
+    story: `## ${LONG}\n\n[${LONG}](https://a.example/${LONG})\n\n- ${LONG}\n\n> ${LONG}`,
     source: LONG,
   };
   let entry: Entry = must(createEntry(store, 'recipe', data)).entry;
@@ -337,4 +340,104 @@ test('with a Find button on the form, Enter saves from any other box and finds f
   assert.equal(await page.isChecked(`label:has-text("${LONG}") input`), true);
   await Promise.all([page.waitForURL('**?saved=1'), press(page, 'Save entry')]);
   assert.equal(await page.isChecked(`label:has-text("${LONG}") input`), true);
+});
+
+// The box for formatted text (#209): what's in it is what's saved, by way of the browser's own editing.
+async function article(t: TestContext, body: string | null = null, options = {}) {
+  const path = newPath();
+  const id = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body })).entry.id;
+  });
+  const server = await open(t, path, options);
+  const { page } = server;
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${id}`);
+  const box = page.getByRole('textbox', { name: 'Body', exact: true });
+  const entry = () => withStore(path, (store) => store.getEntry('article', id)!);
+  return { ...server, box, entry };
+}
+
+// The clipboard itself is out of reach here, so this is the event with what a browser would have put in it.
+const paste = (page: Page, html: string) =>
+  page.evaluate(`{
+    const data = new DataTransfer();
+    data.setData('text/html', ${JSON.stringify(html)});
+    document.querySelector('.box').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }`);
+
+test('an article is written with the buttons, and a paste from a doc comes along', async (t) => {
+  const { page, box, entry } = await article(t);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await box.click();
+  await button('Heading').click();
+  await page.keyboard.type('The pier');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('It is ');
+  await button('Bold').click();
+  await page.keyboard.type('new');
+  assert.equal(await button('Bold').getAttribute('aria-pressed'), 'true');
+  await button('Bold').click();
+  await page.keyboard.type(' and open');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
+  // Enter in the address adds the link. It mustn't save the entry.
+  await button('Link').click();
+  await page.keyboard.type('www.a.example');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.equal(entry().version, 1);
+  assert.deepEqual(await accessibilityProblems(page), []);
+
+  // As Google Docs has it: all of it in a <b> that isn't bold, and the looks in styles.
+  await paste(
+    page,
+    '<b style="font-weight:normal"><h1><span style="font-weight:400">Times</span></h1><ul><li><p><span style="font-weight:700">Mon</span></p></li><ul><li><p>noon</p></li></ul></ul>' +
+      '<p><a href="https://b.example" style="text-decoration:none"><span style="text-decoration:underline">more</span></a><span style="text-decoration:line-through"> old</span></p><p><img src="https://a.example/p.jpg"></p></b>',
+  );
+  await until(async () => (await page.textContent('.pasted')) !== '');
+  assert.equal(
+    await page.textContent('.pasted'),
+    'Left out of that paste: 1 picture. A list inside a list came in as one list. 1 crossed-out word came in as an ordinary word. Check it.',
+  );
+  await press(page, 'Save entry');
+  assert.equal(entry().data.body, '## The pier\n\nIt is **new** and [open](https://www.a.example)\n\n## Times\n\n- **Mon**\n- noon\n\n[more](https://b.example) old');
+});
+
+test('formatted text that is opened and saved is no change, and Ctrl+Z takes back a paste', async (t) => {
+  const body = '## Pier\n\nIt is **new** and [open](https://a.example).\ntwo lines \\* and a\u00a0hard space\n\n### Small\n\n- one\n- two\n\n1. a\n\n> said\n>\n> so';
+  const { page, box, entry } = await article(t, body);
+  await press(page, 'Save entry');
+  assert.equal(entry().version, 1);
+  await box.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('!');
+  await paste(page, '<h2>x</h2><p>y</p>');
+  await page.keyboard.press('Control+z');
+  await press(page, 'Save entry');
+  assert.equal(entry().data.body, `${body}!`);
+});
+
+for (const backForwardCache of [true, false]) {
+  test(`Back has what was typed in the box for formatted text (back/forward cache ${backForwardCache ? 'on' : 'off'})`, async (t) => {
+    const { page, box } = await article(t, 'a', { backForwardCache });
+    await box.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' typed');
+    await page.getByRole('link', { name: 'Back to entries' }).click();
+    await page.waitForURL('**/entries');
+    await page.goBack({ waitUntil: 'commit' });
+    await until(async () => (await box.innerText()).trim() === 'a typed');
+  });
+}
+
+test('without the script it is a plain box with marks', async (t) => {
+  const { page, context, entry } = await article(t, 'a **b**');
+  await context.route('**/box.js', (route) => route.abort());
+  await page.reload();
+  assert.equal(await page.inputValue('textarea[name=f_body]'), 'a **b**');
+  assert.ok(await page.getByText('Write **bold**').isVisible());
+  await page.fill('textarea[name=f_body]', '*c*');
+  await press(page, 'Save entry');
+  assert.equal(entry().data.body, '*c*');
 });

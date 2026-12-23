@@ -42,7 +42,7 @@ export async function world(t: TestContext) {
     const headers: Record<string, string> = { host: HOST, origin: `http://${HOST}`, cookie };
     if (form) headers['content-type'] = 'application/x-www-form-urlencoded';
     const res = await app.inject({ method, url, headers, payload: form && new URLSearchParams(form).toString() });
-    return { status: res.statusCode, to: String(res.headers.location ?? ''), page: res.body };
+    return { status: res.statusCode, to: String(res.headers.location ?? ''), page: res.body, headers: res.headers };
   }
   const login = await app.inject({
     method: 'POST',

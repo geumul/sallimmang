@@ -132,7 +132,7 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 /* The box for formatted text, see box.ts. A browser writes the size and colour of a heading into words that come out of one,
    and none of that is saved: so it doesn't show either. */
 .rich { margin: 1em 0; }
-.rich [hidden] { display: none; }
+.rich [hidden] { display: none !important; }
 .box { box-sizing: border-box; min-height: 8lh; padding: 0.4rem 0.6rem; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; white-space: pre-wrap; }
 .box > :first-child { margin-top: 0; }
 .box > :last-child { margin-bottom: 0; }

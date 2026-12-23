@@ -9,6 +9,7 @@ import { findByName } from '../src/find.ts';
 import { readPaste } from '../src/paste.ts';
 import { searchEntries, wordsOf } from '../src/search.ts';
 import { issueToken } from '../src/tokens.ts';
+import { BOX_SCRIPT, files, made } from '../src/script.ts';
 import { readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 import { world } from './world.ts';
@@ -209,4 +210,35 @@ test('the admin shows it formatted, one heading level down, with links in a new 
   for (const host of ['a', 'b']) {
     assert.ok(earlier.includes(`<a href="https://${host}.example" target="_blank" rel="noopener">open</a> (https://${host}.example)`));
   }
+});
+
+test('the script in src/served is what src/box.ts says: if not, run node src/script.ts', () => {
+  for (const [name, served] of files) assert.equal(served, made(name), name);
+});
+
+test('only a form with formatted text on it may run a script, and only one of ours', async (t) => {
+  const { app, store, send } = await paper(t);
+  assert.ok(createType(store, { label: 'Tool', fields: [title] }).ok);
+  const policy = async (url: string) => {
+    let res = await send('GET', url);
+    if (res.to !== '') res = await send('GET', res.to);
+    assert.equal(res.status, 200, url);
+    return { page: res.page, script: /script-src[^;]*/.exec(String(res.headers['content-security-policy']))?.[0] };
+  };
+  const form = await policy(`${ENTRIES}/new`);
+  assert.equal(form.script, "script-src 'self'");
+  assert.ok(form.page.includes(`<script type="module" src="${BOX_SCRIPT}"></script>`));
+  for (const url of ['/admin', ENTRIES, '/admin/types/article', '/admin/types/tool/entries/new']) {
+    const { page, script } = await policy(url);
+    assert.equal(script, undefined, url);
+    assert.doesNotMatch(page, /<script/, url);
+  }
+
+  const got = await send('GET', BOX_SCRIPT);
+  assert.equal(got.status, 200);
+  assert.match(String(got.headers['content-type']), /^text\/javascript/);
+  assert.match(String(got.headers['cache-control']), /immutable/);
+  assert.equal((await send('GET', BOX_SCRIPT.replace(/[^/]+\/box/, 'old/box'))).status, 404);
+  assert.equal((await send('GET', BOX_SCRIPT.replace('box.js', 'store.js'))).status, 404);
+  assert.equal((await app.inject({ method: 'GET', url: BOX_SCRIPT })).statusCode, 303, 'a stranger logs in first');
 });
