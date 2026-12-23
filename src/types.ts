@@ -178,8 +178,8 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
       if (problem) return problem;
     }
 
-    if (planned.tightens && current.hasEntries) {
-      const blocked = entriesBlocking(store, key, planned.fields, current.fields, change.fields);
+    if (planned.stricter.length > 0 && current.hasEntries) {
+      const blocked = entriesBlocking(store, key, planned.stricter, current.fields, change.fields);
       if (blocked) return blocked;
     }
 
@@ -282,10 +282,11 @@ export function referenceProblem(
   return undefined;
 }
 
-type Planned = { ok: true; fields: FieldDef[]; tightens: boolean } | Refusal;
+// `stricter` is those of `fields` that an entry which is fine now could fail.
+type Planned = { ok: true; fields: FieldDef[]; stricter: FieldDef[] } | Refusal;
 
 // Turns the requested field list into the stored one, refusing what the rules forbid. Does not look at
-// entries; the caller decides whether a tightening needs that check.
+// entries; the caller decides whether the stricter fields need that check.
 function planFields(
   existing: readonly FieldDef[],
   hasEntries: boolean,
@@ -297,7 +298,7 @@ function planFields(
   const fromSeen = new Set<string>();
   const keysSeen = new Set<string>();
   const kept: FieldDef[] = [];
-  let tightens = false;
+  const stricter: FieldDef[] = [];
 
   for (const [index, change] of changes.entries()) {
     const at = (part: FieldPart): Pointer[] => [{ part, change: index }];
@@ -349,11 +350,6 @@ function planFields(
       );
     }
 
-    // What makes this stricter: a field that wasn't there, is back after being removed, or became required.
-    const appears = before === undefined || before.hidden;
-    const becomesRequired = change.required && (before === undefined || !before.required);
-    if (appears || becomesRequired) tightens = true;
-
     const target = givenKey(change.target) ?? (before?.kind === 'reference' ? before.target : undefined);
     if (change.kind !== 'reference') {
       if (givenKey(change.target) !== undefined) {
@@ -371,9 +367,7 @@ function planFields(
 
     const planned = planChoices(before, change, { label, index, hasEntries });
     if (!planned.ok) return planned;
-    if (planned.tightens) tightens = true;
-
-    kept.push({
+    const field: FieldDef = {
       key,
       label,
       kind: change.kind,
@@ -381,7 +375,15 @@ function planFields(
       hidden: false,
       ...(change.kind === 'reference' ? { target: target! } : {}),
       ...(planned.choices === undefined ? {} : { choices: planned.choices }),
-    });
+    };
+    kept.push(field);
+
+    // What an entry could fail: a field that is back after being removed, with whatever was kept in it, one that became
+    // required, or one that lost a choice. A new optional field is none of these: no entry holds anything under a key
+    // that was never used, so a big type isn't read for it (#182).
+    const returns = before?.hidden === true;
+    const becomesRequired = change.required && before?.required !== true;
+    if (returns || becomesRequired || planned.tightens) stricter.push(field);
   }
 
   // Fields not listed any more are removed: hidden, values kept, key still reserved.
@@ -415,7 +417,7 @@ function planFields(
       ...(choices === undefined ? {} : { choices }),
     });
   }
-  return { ok: true, fields: kept, tightens };
+  return { ok: true, fields: kept, stricter };
 }
 
 // The choices of one field, as the rules keep them. Only a choice field has any. The same key rules as fields:
@@ -558,19 +560,20 @@ function needChoiceKey(label: string): string {
   );
 }
 
-// The tightening check: would every entry still pass with the new fields? Returns a refusal naming the
-// entries, or undefined when all of them pass.
+// The tightening check: would every entry still pass? Only the fields that became stricter are asked, since every entry
+// passes the rest as it is (rule 5), and looking up what 60,000 references point at is most of the wait. Returns a
+// refusal naming the entries, or undefined when all of them pass.
 function entriesBlocking(
   store: Store,
   type: string,
-  wouldBe: readonly FieldDef[],
+  stricter: readonly FieldDef[],
   existing: readonly FieldDef[],
   changes: readonly FieldChange[],
 ): RuleResult | undefined {
   // A choice this save takes off the list, by field key and choice key. An entry that still holds one is named
   // by the removal, not by the rule that stops it.
   const taken = new Map<string, Map<string, { label: string; ids: string[] }>>();
-  for (const field of wouldBe) {
+  for (const field of stricter) {
     const was = existing.find((f) => f.key === field.key);
     const gone = (field.choices ?? []).filter((choice) => choice.hidden && was?.choices?.some((c) => c.key === choice.key && !c.hidden));
     if (gone.length > 0) taken.set(field.key, new Map(gone.map((choice) => [choice.key, { label: choice.label, ids: [] }])));
@@ -584,7 +587,7 @@ function entriesBlocking(
       const hit = typeof value === 'string' ? choices.get(value) : undefined;
       if (hit) hit.ids.push(entry.id);
     }
-    const result = validateEntry(wouldBe, {}, entry.data, lookupIn(store));
+    const result = validateEntry(stricter, {}, entry.data, lookupIn(store));
     if (result.ok) continue;
     for (const error of result.fields) {
       const value = entry.data[error.key];
