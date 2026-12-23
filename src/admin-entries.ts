@@ -528,7 +528,7 @@ ${
 
 function addedLine(type: TypeRecord, entry: { id: string; name: string }, count: number): Html {
   const total = `${type.label} has ${count} ${count === 1 ? 'entry' : 'entries'} now.`;
-  return html`<div role="status" id="added"><p>Added ${entry.name}. ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
+  return html`<div role="status" id="added"><p>Added ${entry.name}${/[.!?…]$/.test(entry.name) ? '' : '.'} ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
 
 // Says the button did something. The keyboard goes to a dropdown, which carries the first sentence only: a pick
