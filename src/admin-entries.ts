@@ -53,6 +53,30 @@ export type Picker = {
   find?: { words: string | undefined; found: string[]; more: boolean };
 };
 
+// The clash screen. `fields` are the fields both changed, with the pick so far and the mark of what was saved when the screen
+// showed it (`shown`, sent back as t_<key>). `by` is set only on the screen that's just been shown: who saved over the box,
+// for the alert. `kept` are the fields only the other person changed, which the boxes showed as they were saved, each
+// with the mark of what was shown (sent back as k_<key>).
+export type ClashShown = {
+  fields: ReadonlyMap<string, { pick?: 'yours' | 'theirs'; shown: string }>;
+  by?: Saver;
+  kept?: ReadonlyMap<string, string>;
+};
+
+// The clash screen as a form sent it back, so a pick survives whatever hands the form back (clause 7). Undefined when no
+// field was asked about.
+export function clashedIn(type: TypeRecord, sent: URLSearchParams): ClashShown | undefined {
+  const fields = new Map<string, { pick?: 'yours' | 'theirs'; shown: string }>();
+  const kept = new Map<string, string>();
+  for (const field of visibleFieldsOf(type)) {
+    const theirs = sent.get(`k_${field.key}`);
+    if (theirs !== null) kept.set(field.key, theirs);
+    const answer = clashAnswer(sent, field.key);
+    if (answer.shown !== undefined) fields.set(field.key, { pick: answer.pick, shown: answer.shown });
+  }
+  return fields.size === 0 ? undefined : { fields, kept };
+}
+
 // What a form said about finding.
 export type Finding = {
   // By field key: the words to show matches for.
@@ -119,6 +143,8 @@ export type EntryForm = {
   finding?: Finding;
   // By field key, one for each picture field that has a picture in its box.
   shots?: ReadonlyMap<string, Shot>;
+  // The clash screen (#127 clauses 2-9): the fields both of us changed, and the screen's answers so far.
+  clash?: ClashShown;
   // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
   bringing?: boolean;
   // By field key: why what a deleted entry had there can't stay.
@@ -360,8 +386,17 @@ export function sentBoxes(type: TypeRecord, sent: URLSearchParams): SentBox[] {
     // twice isn't two people.
     const value = box ? boxValue(box) : valueOf(field.kind, sent.get(name) ?? '');
     const text = box ? boxText(box.remove ? { id: '', description: '' } : box) : storedText(field, { [field.key]: value });
-    return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined }];
+    return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined, kept: sent.get(`k_${field.key}`) ?? undefined, ...clashAnswer(sent, field.key) }];
   });
+}
+
+// The clash screen's answer for a field, as sent: which one was picked, and the mark of what was saved when the screen was
+// shown (`t_<key>`). Nothing is sent for a field the screen didn't ask about.
+export function clashAnswer(sent: URLSearchParams, key: string): { pick?: 'yours' | 'theirs'; shown?: string } {
+  const shown = sent.get(`t_${key}`);
+  if (shown === null) return {};
+  const pick = sent.get(`pick_${key}`);
+  return { shown, ...(pick === 'yours' || pick === 'theirs' ? { pick } : {}) };
 }
 
 export function blankValues(type: TypeRecord): Map<string, string> {
@@ -682,6 +717,7 @@ ${notice(form)}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}
+${form.clash?.by !== undefined ? clashAlert(type, form.clash) : ''}
 ${unseen.length > 0 ? notYetLine(unseen) : ''}
 <form method="post" action="${action}" class="sheet" novalidate${
     fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
@@ -706,9 +742,20 @@ ${
         const value = form.values.get(field.key) ?? '';
         const error = errorOf.get(field.key);
         const at = field === landing ? line : undefined;
-        return field.kind === 'picture'
-          ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at)
-          : fieldBox(field, i, value, error, at, form.pickers.get(field.key));
+        const clashed = form.clash?.fields.get(field.key);
+        const kept = form.clash?.by !== undefined && form.clash.kept?.has(field.key);
+        // Changed by them only: the box shows what's saved, and says who changed it.
+        const who = form.clash?.by;
+        const note = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
+        const box =
+          field.kind === 'picture'
+            ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
+            : fieldBox(field, i, value, error, at, form.pickers.get(field.key), note);
+        // The mark of what was shown as theirs, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
+        // It goes along with every page that hands the form back, a refusal too.
+        const theirMark = form.clash?.kept?.get(field.key);
+        const keptMark = theirMark === undefined ? '' : html`<input type="hidden" name="k_${field.key}" value="${theirMark}">`;
+        return html`${box}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, entry)}${keptMark}`;
       })
 }
 <p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : entry ? 'Save entry' : 'Add entry'}</button>${
@@ -795,9 +842,12 @@ const FORMATS: Record<string, string | undefined> = {
 
 // One box per visible field. Its error, if any, is tied to it for a screen reader. A required box says so
 // inside its label and carries the attribute, so a screen reader announces it on the box.
-function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: string | undefined, picker?: Picker): Html {
+// `note` is a line under the box that says something about it (the other person's change, kept). It's tied to the box.
+function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: string | undefined, picker?: Picker, note?: Html): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
+  const noteId = `${id}-kept`;
+  const noteHtml = note === undefined ? html`` : html`<br><span id="${noteId}">${note}</span>`;
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
   // A date's format is said in words beside the box, and the box is tied to it, so a screen reader reads it too.
   const formatId = `${id}-format`;
@@ -824,7 +874,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
     // All the radios sit together under the box, the checked one first. Tab goes into a group of radios once, at the
     // checked one, so a match above or below the box from it could only be reached with the mouse.
     const noAnswer = radio({ id: '', name: 'No answer yet' }, !picked);
-    const described = [line ?? '', said && line === 'notyet' ? foundId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+    const described = [line ?? '', said && line === 'notyet' ? foundId : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
     return html`<fieldset class="picks"><legend>${field.label}${requiredNote}</legend>
 <p><label for="${id}">Find by words in its name</label><br><span class="find"><input id="${id}" name="q_${field.key}" type="text" value="${found.words ?? ''}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"${
       described.length === 0 ? '' : html` aria-describedby="${described.join(' ')}"`
@@ -837,10 +887,10 @@ ${picked ? radio(picked, true) : noAnswer}
 ${matches.map((option) => radio(option, false))}
 ${picked ? noAnswer : ''}
 ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</p>` : ''}
-<p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a></p>
+<p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a>${noteHtml}</p>
 </fieldset>`;
   }
-  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', error === undefined ? '' : errorId].filter((s) => s !== '');
+  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   if (field.kind === 'yes_no' || field.kind === 'choice') {
     // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
@@ -853,7 +903,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
     if (field.kind === 'choice' && value !== '' && !choices.some(([v]) => v === value)) choices.push([value, shownAs(field, value)]);
     return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}>${choices.map(
       ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
-    )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}</p>`;
+    )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${noteHtml}</p>`;
   }
   if (picker) {
     const { target, options } = picker;
@@ -862,13 +912,13 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
       (option) => html`<option value="${option.id}"${option.id === value.trim() ? html` selected` : ''}>${option.name}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${
       empty ? html`<br><span id="${emptyId}">Nothing in "${target.label}" yet.</span>` : ''
-    }<br><a href="/admin/types/${target.key}/entries/new" target="_blank" rel="noopener">Add to ${target.label} (opens in a new tab)</a></p>`;
+    }<br><a href="/admin/types/${target.key}/entries/new" target="_blank" rel="noopener">Add to ${target.label} (opens in a new tab)</a>${noteHtml}</p>`;
   }
   if (format !== undefined) {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
     return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">${format}</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
       error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
-    }</p>`;
+    }${noteHtml}</p>`;
   }
   // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
   // so one is added after the tag to keep a value that starts with one.
@@ -878,7 +928,65 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
-  }</p>`;
+  }${noteHtml}</p>`;
+}
+
+// What a field says as it's saved: a picture, a reference by name, a choice by its label, `empty` for nothing (as the
+// earlier saves show it).
+function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef, data: Data): string | Html {
+  if (field.kind === 'picture') {
+    const picture = pictureIn(data, field.key);
+    return picture ? pictureShown(store, picture) : 'empty';
+  }
+  const text = textIn(data, field.key);
+  if (text.trim() === '') return 'empty';
+  return pickers.get(field.key)?.options.find((option) => option.id === text)?.name ?? shownAs(field, text);
+}
+
+// The two answers under a clashed box: yours (the box, above) and theirs, as saved. Neither is picked until somebody picks.
+// Long text is read in a box above the answers, the answer says "the text above" (clause 3).
+function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: { pick?: 'yours' | 'theirs'; shown: string }, saved: Entry | undefined): Html {
+  const id = `field-${i}`;
+  const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
+  const long = typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n'));
+  const picture = field.kind === 'picture';
+  // Each answer's words sit in one span, so the radio stays beside them (a flex label would split a picture into columns).
+  const yours = picture ? 'Yours' : "Yours, what's in the box";
+  const theirsWords = long
+    ? 'Theirs: the text above'
+    : picture && typeof theirs !== 'string'
+      ? html`Theirs<br>${theirs}`
+      : html`Theirs: ${theirs}`;
+  return html`<fieldset class="picks"><legend>Which ${field.label} should be saved?</legend>
+<input type="hidden" name="t_${field.key}" value="${clashed.shown}">
+${
+  long
+    ? html`<p><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea><br>To keep both, copy what you need into your box above, then pick Yours.</p>`
+    : ''
+}
+<p><label><input type="radio" name="pick_${field.key}" value="yours"${clashed.pick === 'yours' ? html` checked` : ''}> <span>${yours}</span></label><br>
+<label><input type="radio" name="pick_${field.key}" value="theirs"${clashed.pick === 'theirs' ? html` checked` : ''}> <span>${theirsWords}</span></label></p>
+</fieldset>`;
+}
+
+// The alert at the top of the clash screen: each field still to answer is named, and links to its box.
+function clashAlert(type: TypeRecord, clash: ClashShown): Html {
+  const fields = visibleFieldsOf(type);
+  const open = [...clash.fields].flatMap(([key, { pick }]) => {
+    if (pick !== undefined) return [];
+    const i = fields.findIndex((field) => field.key === key);
+    return i < 0 ? [] : [html`<a href="#field-${i}">${fields[i]!.label}</a>`];
+  });
+  const by = clash.by;
+  const who = by === undefined || by === 'you' ? 'in another window' : `by ${by.name}`;
+  const single = open.length === 1;
+  // Steps, Meal and Photo: a comma between, and "and" before the last one.
+  const names = open.map((name, i) => html`${i === 0 ? '' : i === open.length - 1 ? ' and ' : ', '}${name}`);
+  return html`<div role="alert" tabindex="-1" autofocus>
+<p>Not saved. While you had this open, ${names} ${single ? 'was' : 'were'} changed ${who}, and you changed ${single ? 'it' : 'them'} too. ${
+    single ? 'Pick which one to save.' : 'Pick one for each.'
+  }</p>
+</div>`;
 }
 
 // Why an entry can't be deleted: every entry in the way, by name and linked. For a removed field, a link to remove its

@@ -7,6 +7,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 7.
 
+- When you and someone else changed the same box to different things, the entry form now asks which one to keep: yours, what's in
+  the box, or theirs, as it's saved. Nothing is saved until you pick. Before, it was refused and you opened the entry again.
 - Saving an entry without changing anything, by a script or in the admin, no longer counts as a save. Its date, version and
   place in the list stay. A script that sends everything again used to put all of it on top.
 - When the admin refuses to save an entry, the keyboard now starts on the message that says why, so a screen reader reads it.
