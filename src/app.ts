@@ -20,6 +20,12 @@ export type AppOptions = {
 export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({ logger: options.logger === true && { serializers: { req: loggedRequest } } });
 
+  // Whoever is still being answered at a stop has a browser that keeps the connection for the next click, and the server
+  // would wait 72 seconds for that. 0 means never, and what was idle already is closed by the stop itself.
+  app.addHook('preClose', async () => {
+    app.server.keepAliveTimeout = 1;
+  });
+
   app.get('/health', async () => ({ ok: true }));
   // The address in the log is the one people open first, and there's nothing at it but the way in.
   app.get('/', async (_request, reply) => reply.redirect('/admin', 303));
