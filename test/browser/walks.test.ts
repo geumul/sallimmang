@@ -78,6 +78,14 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const seeded = openStore(path);
   const { entry, gone, token } = await fill(seeded);
   const save = seeded.listSaves('recipe', entry.id)[0]!;
+  // Publishing on, with one set of changes thrown away and another waiting.
+  const recipe = seeded.getType('recipe')!;
+  seeded.updateType('recipe', { label: recipe.label, fields: recipe.fields, publishing: true });
+  const box = { mark: '', by: 'admin' as const, at: new Date().toISOString() };
+  const change = (title: string) => seeded.putWaiting({ type: 'recipe', id: entry.id, isNew: false, data: { title, notes: `${title}\n${title}` }, was: { title: box, notes: box } }, true);
+  change(`Thrown ${LONG}`);
+  seeded.throwWaiting('recipe', entry.id, 'admin');
+  change(`Waiting ${LONG}`);
   // As long as a name can be, and its link is looked at twice: by a stranger, and by who made it.
   const person = must(addPerson(seeded, { name: LONG.slice(0, 60), kind: 'owner' })).person;
   const link = `/admin/link/${makeLink(seeded, person.id, null)}`;
@@ -134,6 +142,8 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `${list}/${entry.id}/saves`,
     `${list}/${entry.id}/saves/${save.version}`,
     `${list}/${entry.id}/saves/remove`,
+    `${list}?waiting=1`,
+    `${list}/${entry.id}/throw-away`,
     `${list}/deleted`,
     `${list}/deleted/${gone.id}`,
     `${list}/deleted/${gone.id}/remove`,

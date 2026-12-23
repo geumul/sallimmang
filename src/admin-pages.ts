@@ -54,6 +54,8 @@ export type TypeDraft = {
   // The version the form was opened at. Sent back unchanged.
   version: number;
   rows: FieldRow[];
+  // Whether changes can be saved without publishing. Only an existing type's page has the box.
+  publishing?: boolean;
   // Keys of removed fields that entries still have values for.
   filled?: ReadonlySet<string>;
 };
@@ -66,6 +68,8 @@ export type Notice = {
   moreEntries?: number;
   // The type changed since the form was opened, so this form can't be saved as it is.
   stale?: boolean;
+  // Publishing can't be turned off yet, so there's a way to the entries with something waiting.
+  waiting?: boolean;
   // The boxes the refusal is about. `row` is an index into the draft's rows; absent, the part is the type's own.
   fields?: BoxPointer[];
 };
@@ -372,6 +376,11 @@ ${typeKeyBox(draft, frozen, flagged)}
 <h2>Fields</h2>
 ${existing.map((row) => foldedField(row, targets, opened(row), fieldRow(row, targets, frozen, flagged, draft)))}
 ${[...added, ...blanks].map((row, i) => newFieldRow(i, row, targets, frozen, flagged))}
+${
+  current
+    ? html`<p><input type="checkbox" id="publishing" name="publishing" aria-describedby="publishing-about" ${draft.publishing ? html`checked` : ''}> <label for="publishing">Let people save without publishing</label><br><span id="publishing-about">Scripts and pasted rows still publish at once.</span></p>`
+    : ''
+}
 <p><button class="main">${current ? 'Save changes' : 'Make type'}</button></p>
 </form>
 ${
@@ -978,6 +987,7 @@ function notice(n: Notice | undefined, typeKey?: string, links: BoxLink[] = [], 
 ${links.length === 0 ? '' : html`<p>Go to:</p><ul>${links.map((link) => html`<li><a href="#${link.box}">${link.text}</a></li>`)}</ul>`}
 ${reload}
 ${entriesLinked(n, typeKey, 'These entries are in the way (each opens in a new tab):', true)}
+${n.waiting && typeKey !== undefined ? html`<p><a href="/admin/types/${typeKey}/entries?waiting=1" target="_blank" rel="noopener">Show them (opens in a new tab)</a></p>` : ''}
 </div>`;
 }
 
