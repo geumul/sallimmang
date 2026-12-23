@@ -7,6 +7,7 @@ import type { FieldDef, Opens, Token, TypeRecord } from './store.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
+import { VERSION } from './version.ts';
 
 // One row of the type form: an existing field (visible or removed) or a new one.
 export type FieldRow = {
@@ -92,12 +93,13 @@ const CSS = html`
 }
 body { overflow-wrap: anywhere; font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; background: var(--ground); color: var(--ink); }
 header { background: var(--surface); border-bottom: 1px solid var(--line); }
-header > div, main { box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: 0.5rem 1rem; }
+header > div, main, footer { box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: 0.5rem 1rem; }
 header > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
 header p { margin: 0.5rem 0; font-weight: 700; }
 header p a { color: var(--ink); text-decoration: none; }
 header button { border-color: var(--edge); color: var(--ink); font-weight: 400; }
 main { padding-top: 1rem; padding-bottom: 3rem; }
+footer { color: var(--muted); font-size: 0.9rem; }
 h1 { font-size: 1.75rem; line-height: 1.25; margin: 0.5rem 0 1rem; }
 h2 { font-size: 1.25rem; margin: 2rem 0 0.5rem; }
 a { color: var(--accent); text-underline-offset: 0.2em; }
@@ -195,8 +197,16 @@ ${signedIn ? nav() : ''}
 <main>
 ${body}
 </main>
+${signedIn ? footer() : ''}
 </body>
 </html>`;
+}
+
+// Only for somebody who's logged in: a stranger doesn't need to know which version this is.
+function footer(): Html {
+  return html`<footer>
+<p>sallimmang ${VERSION}. Something wrong or missing? <a href="https://github.com/geumul/sallimmang/issues" rel="noreferrer">Tell us on GitHub</a>.</p>
+</footer>`;
 }
 
 function nav(): Html {

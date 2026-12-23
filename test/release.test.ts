@@ -1,0 +1,89 @@
+// What somebody has who installed a release: its file, and scripts that read it. Both have to survive an update.
+// `<version>.db` and `<version>.json` come from fixtures/make-release.ts, run on the commit that got the tag.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { buildApp } from '../src/app.ts';
+import { createEntry, restoreEntry, updateEntry } from '../src/entries.ts';
+import { openStore, SCHEMA_VERSION } from '../src/store.ts';
+import { VERSION } from '../src/version.ts';
+
+const FIXTURES = fileURLToPath(new URL('fixtures/', import.meta.url));
+const releases = readdirSync(FIXTURES).flatMap((name) => name.match(/^(\d+\.\d+\.\d+)\.db$/)?.[1] ?? []);
+
+type Said = { url: string; token: string; status: number; body: unknown };
+
+// Everything that was said is still said. There may be more: properties are what we add.
+function stillSays(now: unknown, then: unknown, where: string): void {
+  if (Array.isArray(then)) {
+    assert.ok(Array.isArray(now), where);
+    assert.equal(now.length, then.length, where);
+    then.forEach((item, i) => stillSays(now[i], item, `${where}[${i}]`));
+  } else if (then !== null && typeof then === 'object') {
+    assert.ok(now !== null && typeof now === 'object', where);
+    for (const [key, value] of Object.entries(then)) {
+      assert.ok(Object.hasOwn(now, key), `${where}.${key} is gone`);
+      stillSays((now as Record<string, unknown>)[key], value, `${where}.${key}`);
+    }
+  } else assert.deepEqual(now, then, where);
+}
+
+// A refusal's words may change. Its status and everything else in it may not.
+const words = new Set(['message']);
+const promised = (body: unknown): unknown => JSON.parse(JSON.stringify(body, (key, value: unknown) => (words.has(key) ? undefined : value)));
+
+test('there is a file from the first release', () => assert.ok(releases.includes('0.1.0')));
+
+for (const release of releases) {
+  test(`a file from ${release} opens, and a script that read it reads the same`, async (t) => {
+    const { dal, gone, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; said: Said[] };
+    const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-release-')), 'data.sqlite');
+    copyFileSync(join(FIXTURES, `${release}.db`), path);
+    // What was deleted is kept for 30 days, and this file gets older than that.
+    const raw = new DatabaseSync(path);
+    raw.prepare('UPDATE past SET gone = ?').run(new Date().toISOString());
+    const before = (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    raw.close();
+
+    const store = openStore(path);
+    const app = buildApp({ store, password: 'pw' });
+    t.after(async () => {
+      await app.close();
+      store.close();
+    });
+    assert.equal(store.layoutBefore, before === SCHEMA_VERSION ? undefined : before);
+
+    assert.ok(said.length > 0);
+    for (const { url, token, status, body } of said) {
+      const res = await app.inject({ url, headers: { authorization: `Bearer ${token}` } });
+      assert.equal(res.statusCode, status, `${url} with ${token}`);
+      stillSays(res.json(), promised(body), url);
+    }
+
+    // The removed field's value is still under there.
+    const entry = store.getEntry('recipe', dal)!;
+    assert.equal(entry.data.old_note, 'from before');
+    assert.deepEqual(store.listSaves('recipe', dal).map((save) => save.data.cook_time), [0.1]);
+
+    // And it can be worked on: saved, added to, and what was deleted comes back.
+    const changed = updateEntry(store, 'recipe', dal, entry.version, { title: 'Dal' });
+    assert.ok(changed.ok);
+    assert.equal(changed.entry.data.old_note, 'from before');
+    assert.ok(createEntry(store, 'recipe', { title: 'New' }).ok);
+    const deleted = store.getDeleted('recipe', gone)!;
+    assert.ok(restoreEntry(store, 'recipe', gone, deleted.entry.version, deleted.entry.data).ok);
+  });
+}
+
+test('the list of changes starts with what is in this version, and says which layout its files have', () => {
+  const changes = readFileSync(new URL('../CHANGES.md', import.meta.url), 'utf8');
+  const newest = changes.split(/^## /m)[1]!;
+  const heading = newest.split('\n')[0]!;
+  assert.ok(heading === VERSION || heading === 'Not released yet', `"${heading}" is neither ${VERSION} nor "Not released yet"`);
+  assert.match(newest, new RegExp(`^File layout: ${SCHEMA_VERSION}[.,]`, 'm'), `say "File layout: ${SCHEMA_VERSION}." under "${heading}"`);
+});

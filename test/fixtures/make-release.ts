@@ -1,0 +1,85 @@
+// Makes the file a release leaves behind, and what its API said about it. Run it once, on the commit that gets the tag:
+//   node test/fixtures/make-release.ts
+// It writes test/fixtures/<version>.db and <version>.json. Both are never made again: they stand for files people have.
+// When a new kind of field or thing to keep comes along, put one in here for the next release.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { buildApp } from '../../src/app.ts';
+import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
+import { openStore, type Entry, type Data } from '../../src/store.ts';
+import { changeType, createType } from '../../src/types.ts';
+import { VERSION } from '../../src/version.ts';
+
+const at = (name: string): string => fileURLToPath(new URL(name, import.meta.url));
+const file = at(`${VERSION}.db`);
+assert.ok(!existsSync(file), `${file} is there already, and a release's file is never made again`);
+
+const store = openStore(file);
+const made = (result: { ok: boolean }): void => assert.ok(result.ok, JSON.stringify(result));
+made(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }, { label: 'Boss', kind: 'reference', target: 'person', required: false }] }));
+made(
+  createType(store, {
+    label: 'Recipe',
+    fields: [
+      { label: 'Title', kind: 'text', required: true },
+      { label: 'Method', kind: 'long_text', required: false },
+      { label: 'Cook time', kind: 'number', required: false },
+      { label: 'Vegan', kind: 'yes_no', required: false },
+      { label: 'First made', kind: 'date', required: false },
+      { label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup' }, { label: 'Side' }] },
+      { label: 'Cook', kind: 'reference', target: 'person', required: false },
+      { label: 'Old note', kind: 'text', required: false },
+    ],
+  }),
+);
+const add = (type: string, data: Data): Entry => {
+  const result = createEntry(store, type, data);
+  assert.ok(result.ok, JSON.stringify(result));
+  return result.entry;
+};
+const ana = add('person', { name: 'Ana 안나' });
+const kim = add('person', { name: 'Kim', boss: ana.id });
+const full = { title: 'Dal "Tadka" & 밥', method: ' Rinse.\n\nBoil.\r\n', cook_time: 0.1, vegan: true, first_made: '2024-02-29', course: 'soup', cook: kim.id, old_note: 'from before' };
+const dal = add('recipe', full);
+add('recipe', { title: 'Only a title', vegan: false, cook_time: 0 });
+const gone = add('recipe', { title: 'Deleted', cook: ana.id });
+made(updateEntry(store, 'recipe', dal.id, dal.version, { ...full, cook_time: 25 }));
+made(deleteEntry(store, 'recipe', gone.id, gone.version, 'every'));
+const recipe = store.getType('recipe')!;
+made(
+  changeType(store, 'recipe', {
+    version: recipe.version,
+    label: 'Recipe',
+    // Not listed is removed.
+    fields: recipe.fields
+      .filter((field) => field.key !== 'old_note')
+      .map(({ key, label, kind, required }) => ({ from: key, label, kind, required })),
+  }),
+);
+// The secrets are written out in release.test.ts. They open nothing but these files.
+const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
+store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every' });
+store.createToken({ name: 'people', hash: hash('slm_release_people'), access: 'read', types: ['person'] });
+
+const app = buildApp({ store, password: 'pw' });
+const said = [];
+for (const url of [
+  '/api/types',
+  '/api/types/person/entries',
+  '/api/types/recipe/entries',
+  `/api/types/recipe/entries/${dal.id}`,
+  `/api/types/recipe/entries/${gone.id}`,
+  '/api/types/recipe/entries?data.course=soup',
+  '/api/types/recipe/entries?data.cook_time.from=0&sort=data.cook_time',
+]) {
+  for (const token of ['slm_release_every', 'slm_release_people']) {
+    const res = await app.inject({ url, headers: { authorization: `Bearer ${token}` } });
+    said.push({ url, token, status: res.statusCode, body: res.json() as unknown });
+  }
+}
+await app.close();
+assert.ok(store.close());
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, said }, null, 1)}\n`);
