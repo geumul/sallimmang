@@ -1219,14 +1219,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return linkMade(request, reply, added.person, secret);
   });
 
-  type PersonQuery = { saved?: string; out?: string; still?: string };
+  type PersonQuery = { saved?: string; out?: string; also?: string; still?: string };
   app.get<{ Params: { id: string }; Querystring: PersonQuery }>('/people/:id', OWNER, async (request, reply) => {
     const person = personAt(request.params.id);
     if (!person) return sendHtml(reply, 404, notFoundPage());
     const { query } = request;
     // The address only says who. Whether they're in is looked up.
+    const also = peopleIn(String(query.also ?? '').split(',')).filter((other) => other.out !== null);
     const still = peopleIn(String(query.still ?? '').split(',')).filter((other) => other.out === null);
-    const notes = { saved: query.saved === '1', out: query.out === '1', still };
+    const notes = { saved: query.saved === '1', out: query.out === '1', also, still };
     return sendHtml(reply, 200, personPage(personShown(request, person), notes));
   });
 
@@ -1295,8 +1296,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       for (const token of left.tokens) if (tokens.includes(tokenMark(token))) store.deleteToken(token.id);
       for (const other of left.people) if (people.includes(String(other.id))) store.takeOut(other.id);
     });
-    const still = peopleIn(people).filter((other) => other.out === null);
-    const names = still.length > 0 ? `&still=${still.map((other) => other.id).join(',')}` : '';
+    const ticked = peopleIn(people);
+    const ids = (name: string, them: Person[]) => (them.length > 0 ? `&${name}=${them.map((other) => other.id).join(',')}` : '');
+    const names = ids('also', ticked.filter((other) => other.out !== null)) + ids('still', ticked.filter((other) => other.out === null));
     return reply.redirect(`/admin/people/${person.id}?${out ? 'out' : 'saved'}=1${names}`, 303);
   });
 
