@@ -221,6 +221,7 @@ test('a reference to an entry with nothing in its text field is refused, since t
     refused.ok ? '' : refused.problem,
     /"Cook" points at a Person entry with nothing in "Name", so there's no name to write\. Fill it in, then download again\./,
   );
+  assert.equal(refused.ok ? '' : refused.blank, nameless);
 });
 
 test('a type with more rows than one paste takes exports them all, and one paste takes at most MAX_ROWS', (t) => {
@@ -244,6 +245,11 @@ async function setUp(t: TestContext) {
   const tagId = save(store, tag, { Count: 3 });
   const post = type(store, 'Post', [field('Title', 'text', { required: true }), field('Tag', 'reference', { target: 'tag' })]);
   save(store, post, { Title: 'Tagged', Tag: tagId });
+  const host = type(store, 'Host', [field('Name', 'text')]);
+  save(store, host, { Name: 'Bo' });
+  const nameless = save(store, host, {});
+  const supper = type(store, 'Supper', [field('Title', 'text'), field('Host', 'reference', { target: 'host' })]);
+  save(store, supper, { Title: 'Winter supper', Host: nameless });
   const app = buildApp({ store, password: 'pw', wrongGuessDelayMs: 0 });
   await app.ready();
   t.after(async () => {
@@ -253,7 +259,8 @@ async function setUp(t: TestContext) {
   const headers = { host: HOST, origin: `http://${HOST}`, 'content-type': 'application/x-www-form-urlencoded' };
   const login = await app.inject({ method: 'POST', url: '/admin/login', headers, payload: 'password=pw' });
   const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-  return (url: string) => app.inject({ method: 'GET', url, headers: { host: HOST, cookie } });
+  const get = (url: string) => app.inject({ method: 'GET', url, headers: { host: HOST, cookie } });
+  return Object.assign(get, { nameless });
 }
 
 test('the list page offers the download, and the download comes with its file name', async (t) => {
@@ -276,4 +283,12 @@ test('a type that is not there has no file, and a file that can not be written s
   assert.match(refused.body, /points at Tag entries, and Tag has no text field to name them by/);
   assert.match(refused.body, /href="\/admin\/types\/tag\/entries">Tag entries</);
   assert.match(refused.body, /href="\/admin\/types\/post\/entries">Back to Post entries</);
+});
+
+test('a refusal over one entry with no name links to that entry', async (t) => {
+  const get = await setUp(t);
+  const refused = await get('/admin/types/supper/export.csv');
+  assert.equal(refused.statusCode, 422);
+  assert.ok(refused.body.includes(`href="/admin/types/host/entries/${get.nameless}">Open that Host entry<`));
+  assert.equal((await get(`/admin/types/host/entries/${get.nameless}`)).statusCode, 200);
 });

@@ -54,11 +54,12 @@ function csvCell(text: string): string {
 
 // Why one cell can't be written: the reference points at something with no text field to name it by, or at an entry
 // whose name is empty. Either way the file would lose the link.
-type Unnamed = { unnamed: 'no-text' | 'blank' };
+type Unnamed = { unnamed: 'no-text' } | { unnamed: 'blank'; id: string };
 
 export type Exported =
   | { ok: true; text: string }
-  | { ok: false; problem: string; from: TypeRecord; target: TypeRecord };
+  // `blank` is the id of the entry to fill in, when one entry with no name is what's in the way.
+  | { ok: false; problem: string; from: TypeRecord; target: TypeRecord; blank?: string };
 
 // What a reference's cells say: the name of the entry, by the first text field of the type it points at.
 type Names = { target: TypeRecord; by: FieldDef | undefined; named: Map<string, string> };
@@ -76,7 +77,7 @@ export function entriesAsCsv(store: Store, type: TypeRecord): Exported {
   }
 
   // Refused, not written with the cells empty: a reference with no name to write would be lost in the file.
-  const unnamed = new Map<FieldDef, Unnamed['unnamed']>();
+  const unnamed = new Map<FieldDef, Unnamed>();
   const lines = [fields.map((field) => csvCell(field.label)).join(',')];
   for (const entry of store.allEntries(type.key)) {
     lines.push(
@@ -84,7 +85,7 @@ export function entriesAsCsv(store: Store, type: TypeRecord): Exported {
         .map((field) => {
           const cell = cellOf(field, entry.data, names.get(field.key));
           if (typeof cell !== 'string') {
-            if (!unnamed.has(field)) unnamed.set(field, cell.unnamed);
+            if (!unnamed.has(field)) unnamed.set(field, cell);
             return '';
           }
           return csvCell(cell);
@@ -93,15 +94,15 @@ export function entriesAsCsv(store: Store, type: TypeRecord): Exported {
     );
   }
   if (unnamed.size > 0) {
-    const [field, reason] = [...unnamed][0]!;
+    const [field, why] = [...unnamed][0]!;
     const { target, by } = names.get(field.key)!;
     const problem =
-      reason === 'no-text'
+      why.unnamed === 'no-text'
         ? `"${type.label}" can't be written to a file yet: "${field.label}" points at ${target.label} entries, and ${target.label} has no text field to name them by. ` +
           `Add one to ${target.label} and fill it in, then download again.`
         : `"${type.label}" can't be written to a file yet: "${field.label}" points at a ${target.label} entry with nothing in "${by!.label}", so there's no name to write. ` +
           'Fill it in, then download again.';
-    return { ok: false, problem, from: type, target };
+    return { ok: false, problem, from: type, target, ...(why.unnamed === 'blank' && { blank: why.id }) };
   }
   return { ok: true, text: `${BOM}${lines.join('\r\n')}\r\n` };
 }
@@ -129,7 +130,7 @@ function cellOf(field: FieldDef, data: Data, names: Names | undefined): string |
       if (!names?.by) return { unnamed: 'no-text' };
       const name = names.named.get(String(value));
       if (name === undefined) throw new Error(`entry points at "${String(value)}", which is not an entry of its type`);
-      if (name === '') return { unnamed: 'blank' };
+      if (name === '') return { unnamed: 'blank', id: String(value) };
       return guard(name);
     }
     default:
