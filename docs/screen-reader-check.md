@@ -1,9 +1,9 @@
 # Screen reader check for the admin
 
 A person runs this on a real screen reader, with the admin open in a browser, and writes down what they hear.
-Nothing here is automated. The tests check the markup; this checks what a person hears and finds. #36 asks for it.
+Nothing here is automated. The tests check the markup; this checks what a person hears and finds. It comes from #36.
 
-Run it once before the admin is called done.
+Nobody who relies on a screen reader has run it yet. We don't hold "done" for it, and we don't say the admin has been heard by a real user until one has.
 
 ## What you need
 
@@ -71,6 +71,6 @@ After a save or a refused type the keyboard starts on the message. After adding 
 
 ## Writing it up
 
-For each task, one line: **passed**, **passed with a gap**, or **failed**, then what you heard in your own words. Quote the words the page said if you can. Put it on the issue for #36, under a heading with the reader and its version.
+For each task, one line: **passed**, **passed with a gap**, or **failed**, then what you heard in your own words. Quote the words the page said if you can. Open a new issue with it, headed with the reader and its version.
 
 Do not fix things while you run this. Write them down, then open an issue for each one, with the page, the task number and what you expected to hear.
