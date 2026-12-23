@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { buildApp } from '../../src/app.ts';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
+import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Data } from '../../src/store.ts';
 import { changeType, createType } from '../../src/types.ts';
 import { VERSION } from '../../src/version.ts';
@@ -31,6 +33,7 @@ made(
       { label: 'First made', kind: 'date', required: false },
       { label: 'Course', kind: 'choice', required: false, choices: [{ label: 'Soup' }, { label: 'Side' }] },
       { label: 'Cook', kind: 'reference', target: 'person', required: false },
+      { label: 'Photo', kind: 'picture', required: false },
       { label: 'Old note', kind: 'text', required: false },
     ],
   }),
@@ -42,7 +45,10 @@ const add = (type: string, data: Data): Entry => {
 };
 const ana = add('person', { name: 'Ana 안나' });
 const kim = add('person', { name: 'Kim', boss: ana.id });
-const full = { title: 'Dal "Tadka" & 밥', method: ' Rinse.\n\nBoil.\r\n', cook_time: 0.1, vegan: true, first_made: '2024-02-29', course: 'soup', cook: kim.id, old_note: 'from before' };
+const photo = await shrink(await sharp({ create: { width: 60, height: 40, channels: 3, background: '#c84' } }).jpeg().toBuffer());
+assert.ok(photo.ok);
+const photoId = store.holdPicture('recipe', 'photo', photo);
+const full = { title: 'Dal "Tadka" & 밥', method: ' Rinse.\n\nBoil.\r\n', cook_time: 0.1, vegan: true, first_made: '2024-02-29', course: 'soup', cook: kim.id, photo: { id: photoId, description: 'Yellow dal' }, old_note: 'from before' };
 const dal = add('recipe', full);
 add('recipe', { title: 'Only a title', vegan: false, cook_time: 0 });
 const gone = add('recipe', { title: 'Deleted', cook: ana.id });
@@ -80,6 +86,10 @@ for (const url of [
     said.push({ url, token, status: res.statusCode, body: res.json() as unknown });
   }
 }
+// A picture has no token, its address is enough. Bytes are written down as what they add up to.
+const res = await app.inject({ url: `/pictures/${photoId}` });
+assert.equal(res.statusCode, 200);
+const picture = { url: `/pictures/${photoId}`, type: res.headers['content-type'], sha256: createHash('sha256').update(res.rawPayload).digest('hex') };
 await app.close();
-assert.ok(store.close());
-writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, said }, null, 1)}\n`);
+store.close();
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, said }, null, 1)}\n`);

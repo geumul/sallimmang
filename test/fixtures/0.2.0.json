@@ -1,0 +1,419 @@
+{
+ "dal": "0af7c543-b92c-4d68-8ec2-20cd3ea4b91b",
+ "gone": "79972818-c82c-49b5-a012-e99fefe54200",
+ "picture": {
+  "url": "/pictures/_apA1qpoQVjnd2GXdfuWpY5OhlXMVPSR",
+  "type": "image/jpeg",
+  "sha256": "fc5b22f2696977c2aa0ecbc6285ec0708037e5425ba205af8ae7f54fa800af78"
+ },
+ "said": [
+  {
+   "url": "/api/types",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "types": [
+     {
+      "key": "person",
+      "label": "Person",
+      "fields": [
+       {
+        "key": "name",
+        "label": "Name",
+        "kind": "text",
+        "required": true
+       },
+       {
+        "key": "boss",
+        "label": "Boss",
+        "kind": "reference",
+        "required": false,
+        "target": "person"
+       }
+      ]
+     },
+     {
+      "key": "recipe",
+      "label": "Recipe",
+      "fields": [
+       {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+       },
+       {
+        "key": "method",
+        "label": "Method",
+        "kind": "long_text",
+        "required": false
+       },
+       {
+        "key": "cook_time",
+        "label": "Cook time",
+        "kind": "number",
+        "required": false
+       },
+       {
+        "key": "vegan",
+        "label": "Vegan",
+        "kind": "yes_no",
+        "required": false
+       },
+       {
+        "key": "first_made",
+        "label": "First made",
+        "kind": "date",
+        "required": false
+       },
+       {
+        "key": "course",
+        "label": "Course",
+        "kind": "choice",
+        "required": false,
+        "choices": [
+         {
+          "key": "soup",
+          "label": "Soup"
+         },
+         {
+          "key": "side",
+          "label": "Side"
+         }
+        ]
+       },
+       {
+        "key": "cook",
+        "label": "Cook",
+        "kind": "reference",
+        "required": false,
+        "target": "person"
+       },
+       {
+        "key": "photo",
+        "label": "Photo",
+        "kind": "picture",
+        "required": false
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "url": "/api/types",
+   "token": "slm_release_people",
+   "status": 200,
+   "body": {
+    "types": [
+     {
+      "key": "person",
+      "label": "Person",
+      "fields": [
+       {
+        "key": "name",
+        "label": "Name",
+        "kind": "text",
+        "required": true
+       },
+       {
+        "key": "boss",
+        "label": "Boss",
+        "kind": "reference",
+        "required": false,
+        "target": "person"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "url": "/api/types/person/entries",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "72ab0065-5d1f-4369-96d2-65c00a429923",
+      "type": "person",
+      "version": 1,
+      "createdAt": "2026-12-23T08:13:44.157Z",
+      "updatedAt": "2026-12-23T08:13:44.157Z",
+      "data": {
+       "name": "Kim",
+       "boss": "6cf71165-905c-4273-b473-d53995713585"
+      }
+     },
+     {
+      "id": "6cf71165-905c-4273-b473-d53995713585",
+      "type": "person",
+      "version": 1,
+      "createdAt": "2026-12-23T08:13:44.155Z",
+      "updatedAt": "2026-12-23T08:13:44.155Z",
+      "data": {
+       "name": "Ana 안나",
+       "boss": null
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/person/entries",
+   "token": "slm_release_people",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "72ab0065-5d1f-4369-96d2-65c00a429923",
+      "type": "person",
+      "version": 1,
+      "createdAt": "2026-12-23T08:13:44.157Z",
+      "updatedAt": "2026-12-23T08:13:44.157Z",
+      "data": {
+       "name": "Kim",
+       "boss": "6cf71165-905c-4273-b473-d53995713585"
+      }
+     },
+     {
+      "id": "6cf71165-905c-4273-b473-d53995713585",
+      "type": "person",
+      "version": 1,
+      "createdAt": "2026-12-23T08:13:44.155Z",
+      "updatedAt": "2026-12-23T08:13:44.155Z",
+      "data": {
+       "name": "Ana 안나",
+       "boss": null
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "e63d2f8f-cc35-46bb-8c37-8b047569c81f",
+      "type": "recipe",
+      "version": 1,
+      "createdAt": "2026-12-23T08:13:44.173Z",
+      "updatedAt": "2026-12-23T08:13:44.173Z",
+      "data": {
+       "title": "Only a title",
+       "method": null,
+       "cook_time": 0,
+       "vegan": false,
+       "first_made": null,
+       "course": null,
+       "cook": null,
+       "photo": null
+      }
+     },
+     {
+      "id": "0af7c543-b92c-4d68-8ec2-20cd3ea4b91b",
+      "type": "recipe",
+      "version": 2,
+      "createdAt": "2026-12-23T08:13:44.171Z",
+      "updatedAt": "2026-12-23T08:13:44.179Z",
+      "data": {
+       "title": "Dal \"Tadka\" & 밥",
+       "method": " Rinse.\n\nBoil.\r\n",
+       "cook_time": 25,
+       "vegan": true,
+       "first_made": "2024-02-29",
+       "course": "soup",
+       "cook": "72ab0065-5d1f-4369-96d2-65c00a429923",
+       "photo": {
+        "url": "/pictures/_apA1qpoQVjnd2GXdfuWpY5OhlXMVPSR",
+        "description": "Yellow dal",
+        "width": 60,
+        "height": 40
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/0af7c543-b92c-4d68-8ec2-20cd3ea4b91b",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "id": "0af7c543-b92c-4d68-8ec2-20cd3ea4b91b",
+    "type": "recipe",
+    "version": 2,
+    "createdAt": "2026-12-23T08:13:44.171Z",
+    "updatedAt": "2026-12-23T08:13:44.179Z",
+    "data": {
+     "title": "Dal \"Tadka\" & 밥",
+     "method": " Rinse.\n\nBoil.\r\n",
+     "cook_time": 25,
+     "vegan": true,
+     "first_made": "2024-02-29",
+     "course": "soup",
+     "cook": "72ab0065-5d1f-4369-96d2-65c00a429923",
+     "photo": {
+      "url": "/pictures/_apA1qpoQVjnd2GXdfuWpY5OhlXMVPSR",
+      "description": "Yellow dal",
+      "width": 60,
+      "height": 40
+     }
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/0af7c543-b92c-4d68-8ec2-20cd3ea4b91b",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/79972818-c82c-49b5-a012-e99fefe54200",
+   "token": "slm_release_every",
+   "status": 404,
+   "body": {
+    "error": {
+     "message": "Not found: there is no \"recipe\" entry with id \"79972818-c82c-49b5-a012-e99fefe54200\". It may have been deleted.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/79972818-c82c-49b5-a012-e99fefe54200",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.course=soup",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "0af7c543-b92c-4d68-8ec2-20cd3ea4b91b",
+      "type": "recipe",
+      "version": 2,
+      "createdAt": "2026-12-23T08:13:44.171Z",
+      "updatedAt": "2026-12-23T08:13:44.179Z",
+      "data": {
+       "title": "Dal \"Tadka\" & 밥",
+       "method": " Rinse.\n\nBoil.\r\n",
+       "cook_time": 25,
+       "vegan": true,
+       "first_made": "2024-02-29",
+       "course": "soup",
+       "cook": "72ab0065-5d1f-4369-96d2-65c00a429923",
+       "photo": {
+        "url": "/pictures/_apA1qpoQVjnd2GXdfuWpY5OhlXMVPSR",
+        "description": "Yellow dal",
+        "width": 60,
+        "height": 40
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.course=soup",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.cook_time.from=0&sort=data.cook_time",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "e63d2f8f-cc35-46bb-8c37-8b047569c81f",
+      "type": "recipe",
+      "version": 1,
+      "createdAt": "2026-12-23T08:13:44.173Z",
+      "updatedAt": "2026-12-23T08:13:44.173Z",
+      "data": {
+       "title": "Only a title",
+       "method": null,
+       "cook_time": 0,
+       "vegan": false,
+       "first_made": null,
+       "course": null,
+       "cook": null,
+       "photo": null
+      }
+     },
+     {
+      "id": "0af7c543-b92c-4d68-8ec2-20cd3ea4b91b",
+      "type": "recipe",
+      "version": 2,
+      "createdAt": "2026-12-23T08:13:44.171Z",
+      "updatedAt": "2026-12-23T08:13:44.179Z",
+      "data": {
+       "title": "Dal \"Tadka\" & 밥",
+       "method": " Rinse.\n\nBoil.\r\n",
+       "cook_time": 25,
+       "vegan": true,
+       "first_made": "2024-02-29",
+       "course": "soup",
+       "cook": "72ab0065-5d1f-4369-96d2-65c00a429923",
+       "photo": {
+        "url": "/pictures/_apA1qpoQVjnd2GXdfuWpY5OhlXMVPSR",
+        "description": "Yellow dal",
+        "width": 60,
+        "height": 40
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.cook_time.from=0&sort=data.cook_time",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  }
+ ]
+}
