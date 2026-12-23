@@ -94,6 +94,22 @@ test('the pages of a search go on where the last one ended, each entry once', (t
   assert.deepEqual(seen, Array.from({ length: 48 }, (_, i) => `Soup ${94 - 2 * i}`));
 });
 
+test('entries far down the list are found by what they point at, and only what is pointed at is read', (t) => {
+  const { store, add } = world(t);
+  const [ana, ben] = ['Ana', 'Ben'].map((name) => add({ name }, 'person'));
+  store.transaction(() => {
+    for (let i = 0; i < 450; i++) add({ title: `Dish ${i}`, cook: i % 150 === 0 ? ana : i % 2 === 0 ? ben : null });
+  });
+  const everybody = t.mock.method(store, 'allEntries');
+  const page = (before?: number) => searchEntries(store, store.getType('recipe')!, ['ana'], { limit: 2, before });
+  const first = page();
+  assert.deepEqual(first.entries.map((e) => e.data.title), ['Dish 300', 'Dish 150']);
+  const second = page(first.next!);
+  assert.deepEqual(second.entries.map((e) => e.data.title), ['Dish 0']);
+  assert.equal(second.next, null);
+  assert.equal(everybody.mock.callCount(), 0);
+});
+
 test('the box is there once the entries take more than one page', async (t) => {
   const { store, add } = world(t);
   const list = await admin(t, store);

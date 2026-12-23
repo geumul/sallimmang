@@ -22,6 +22,10 @@ function folded(text: string): string {
   return text.normalize('NFC').toLowerCase();
 }
 
+// How many entries are read at a time. What they point at is read along with them, and only that: a search that's done
+// after twenty entries shouldn't read the hundred thousand people somebody could have booked.
+const TOGETHER = 200;
+
 // One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
 // word is quick; a word that's nowhere reads them all.
 export function searchEntries(
@@ -31,33 +35,49 @@ export function searchEntries(
   options: { limit: number; before?: number },
 ): EntryPage {
   const wanted = words.map(folded);
-  const read = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no').map((field) => readerOf(store, field));
+  const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   const entries: Entry[] = [];
   let last: number | undefined;
-  for (const { entry, seq } of store.entriesBySaved(type.key, options.before)) {
-    // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.
-    const text = folded(read.map((of) => of(entry)).join('\n'));
-    if (!wanted.every((word) => text.includes(word))) continue;
-    // One more than fits: there is a next page, and it starts after the last one shown.
-    if (entries.length === options.limit) return { entries, next: last! };
-    entries.push(entry);
-    last = seq;
+  for (const some of inGroups(store.entriesBySaved(type.key, options.before), TOGETHER)) {
+    const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, some.map(({ entry }) => entry)) : new Map<string, string>();
+    for (const { entry, seq } of some) {
+      // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.
+      const text = folded(fields.map((field) => readAs(field, entry, names)).join('\n'));
+      if (!wanted.every((word) => text.includes(word))) continue;
+      // One more than fits: there is a next page, and it starts after the last one shown.
+      if (entries.length === options.limit) return { entries, next: last! };
+      entries.push(entry);
+      last = seq;
+    }
   }
   return { entries, next: null };
 }
 
-function readerOf(store: Store, field: FieldDef): (entry: Entry) => string {
-  if (field.kind === 'choice') {
-    const labels = new Map((field.choices ?? []).map((choice) => [choice.key, choice.label]));
-    return ({ data }) => labels.get(textIn(data, field.key)) ?? '';
+// What a person reads in a field.
+function readAs(field: FieldDef, { data }: Entry, names: ReadonlyMap<string, string>): string {
+  const stored = textIn(data, field.key);
+  if (field.kind === 'choice') return field.choices?.find((choice) => choice.key === stored)?.label ?? '';
+  if (field.kind === 'reference') return names.get(stored) ?? '';
+  return stored;
+}
+
+// The name of everything these entries point at, by id.
+function pointedNames(store: Store, entries: readonly Entry[]): Map<string, string> {
+  const names = new Map<string, string>();
+  const byType = Map.groupBy(store.targetsOf(entries.map((entry) => entry.id)).values(), (target) => target.type);
+  for (const [key, targets] of byType) {
+    namesOf(store, store.getType(key)!, targets, 'every').forEach(([name], i) => names.set(targets[i]!.id, name ?? ''));
   }
-  if (field.kind === 'reference') {
-    // Every name at once, as for a dropdown: one at a time would be a query for each entry.
-    const target = store.getType(field.target!)!;
-    const pointed = Array.from(store.allEntries(target.key));
-    const names = namesOf(store, target, pointed, 'every');
-    const byId = new Map(pointed.map(({ id }, i) => [id, names[i]![0] ?? '']));
-    return ({ data }) => byId.get(textIn(data, field.key)) ?? '';
+  return names;
+}
+
+function* inGroups<T>(all: Iterable<T>, size: number): Generator<T[]> {
+  let group: T[] = [];
+  for (const one of all) {
+    group.push(one);
+    if (group.length < size) continue;
+    yield group;
+    group = [];
   }
-  return ({ data }) => textIn(data, field.key);
+  if (group.length > 0) yield group;
 }
