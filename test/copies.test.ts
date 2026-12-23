@@ -3,6 +3,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,15 +144,25 @@ test('a copy that never ends: after an hour the admin says so, no second one is 
   const tonight = copies.look(at(10, 3));
   while (waiting.length === 0) await new Promise((resolve) => setImmediate(resolve));
   await copies.look(at(10, 3, 59));
+  assert.equal(await copies.canExit(), true, 'only busy');
   assert.deepEqual(copies.notes, { on: true, last: at(9, 3) });
   for (const time of [at(10, 4), at(10, 4, 1), at(12, 9)]) await copies.look(time);
   assert.deepEqual(copies.notes, { on: true, last: at(9, 3), stuck: { since: at(10, 3), folder } });
-  assert.deepEqual(said, [`copying has been stuck for an hour. The disk with ${folder} may have stopped answering.`]);
+  assert.deepEqual(said, [`copying has been stuck for an hour. Check the disk that ${folder} is on, it may have stopped answering.`]);
   assert.equal(waiting.length, 1);
-  assert.equal(await copies.canExit(), true, 'the folder itself answers');
+  assert.equal(await copies.canExit(), false, 'the folder answers, and the old call may still never come back');
   waiting[0]!();
   await tonight;
   assert.deepEqual(copies.notes, { on: true, last: at(10, 3) });
+});
+
+test("stopping doesn't wait for a folder that gives no answer", async (t) => {
+  t.mock.method(fs, 'readdir', () => new Promise(() => {}));
+  syncBuiltinESMExports();
+  t.after(() => (t.mock.restoreAll(), syncBuiltinESMExports()));
+  const copies = new Copies({ folder: '/nowhere', hour: 3, beside: '/nowhere' }, async () => {}, () => {});
+  void copies.look();
+  assert.equal(await copies.canExit(), false);
 });
 
 test('a copy that was stuck and then fails is a failed one, tried again right away', async () => {
@@ -271,7 +283,7 @@ test('a copy that is stuck is an alert too, and does not promise to try again', 
   const stuck = { since: new Date(2025, 11, 10, 3), folder: '/mnt/<disk>' };
   say({ on: true, last: new Date(2025, 11, 9, 3), stuck });
   const page = await get('/admin/tokens');
-  assert.match(page, /<div role="alert">\n<p>Copying your data has been stuck since 10 Dec 2025, 03:00\. The disk with \/mnt\/&lt;disk&gt; may have stopped answering, so check that first\. Once it answers, copying goes on by itself\.<\/p>\n<p>The last good copy is from 9 Dec 2025, 03:00\.<\/p>/);
+  assert.match(page, /<div role="alert">\n<p>Copying your data has been stuck since 10 Dec 2025, 03:00\. Check the disk that \/mnt\/&lt;disk&gt; is on, it may have stopped answering\. Copying goes on by itself once it answers\. If the disk is fine and this stays, stop sallimmang and start it again\.<\/p>\n<p>The last good copy is from 9 Dec 2025, 03:00\.<\/p>/);
   assert.doesNotMatch(page, /every hour/);
   assert.match(await get(removal), /still have it\. They're only thrown away once new ones work\./);
   say({ on: true, stuck, unread: true });

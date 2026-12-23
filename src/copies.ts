@@ -81,9 +81,11 @@ export class Copies {
     clearInterval(this.#timer);
   }
 
-  // False when we're in the middle of something and the folder has stopped answering. Exiting would wait for it.
+  // False when we're in the middle of something and the folder has stopped answering. Exiting would wait for it. After an
+  // hour nobody asks the folder: a disk that's back may answer while the old call never does.
   async canExit(): Promise<boolean> {
     if (!this.#since) return true;
+    if (this.#notes.stuck) return false;
     const answered = readdir(this.#plan.folder).then(() => true, () => true);
     return Promise.race([answered, sleep(ANSWER, false)]);
   }
@@ -121,7 +123,7 @@ export class Copies {
     const { folder } = this.#plan;
     const { failed: _, ...notes } = this.#notes;
     this.#notes = { ...notes, stuck: { since, folder } };
-    this.#say(`copying has been stuck for an hour. The disk with ${folder} may have stopped answering.`);
+    this.#say(`copying has been stuck for an hour. Check the disk that ${folder} is on, it may have stopped answering.`);
   }
 
   async #make(now: Date): Promise<void> {

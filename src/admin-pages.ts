@@ -228,7 +228,7 @@ function copyFailed({ last, unread, failed, stuck }: CopyNotes): Html {
   if (!failed && !stuck) return html``;
   return html`<div role="alert">
 ${stuck
-    ? html`<p>Copying your data has been stuck since ${dayAndTime(stuck.since)}. The disk with ${stuck.folder} may have stopped answering, so check that first. Once it answers, copying goes on by itself.</p>`
+    ? html`<p>Copying your data has been stuck since ${dayAndTime(stuck.since)}. Check the disk that ${stuck.folder} is on, it may have stopped answering. Copying goes on by itself once it answers. If the disk is fine and this stays, stop sallimmang and start it again.</p>`
     : html`<p>Copying your data failed, ${dayAndTime(failed!.at)}. ${failed!.why} It's tried again every hour.</p>`}
 ${unread ? '' : html`<p>${last ? `The last good copy is from ${dayAndTime(last)}.` : "There's no good copy yet."}</p>`}
 </div>`;
