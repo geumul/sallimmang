@@ -382,6 +382,22 @@ async function collect(t: TestContext): Promise<string> {
     );
   }
 
+  section('Admin: ticking "No two the same" over values that are there');
+  {
+    const { store } = await world(t);
+    const fields: FieldChange[] = [{ label: 'Title', kind: 'text', required: true }, { label: 'Web address', kind: 'text', required: false }];
+    assert.ok(createType(store, { label: 'Article', fields }).ok);
+    assert.ok(createEntry(store, 'article', { title: 'One', web_address: 'budget ' }).ok);
+    assert.ok(createEntry(store, 'article', { title: 'Two', web_address: 'budget' }).ok);
+    const tick = changeType(store, 'article', {
+      version: 1,
+      label: 'Article',
+      fields: [{ ...fields[0]!, from: 'title' }, { ...fields[1]!, from: 'web_address', unique: true }],
+    });
+    assert.ok(!tick.ok);
+    say('Ticking it where two entries have the same value, once the ends are taken off', tick.ok ? '' : tick.message);
+  }
+
   section('Admin: turning long text into formatted text');
   {
     const { admin, store } = await world(t);

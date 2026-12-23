@@ -1110,6 +1110,33 @@ export class Store {
     return row && toEntry(row);
   }
 
+  // Every entry of this type that holds a text in this field, as it's stored, for ticking "No two the same" (#219). Most come
+  // from `field_item`. The rest (a text over 200 letters has no row) are read from their JSON here, the only place that
+  // reads it, and only those, so a type with short values is not parsed.
+  textValues(type: string, field: string): { id: string; value: string }[] {
+    const rows = this.#db
+      .prepare(
+        'SELECT e.id AS id, f.item AS value FROM field_item AS f CROSS JOIN entry AS e ON e.created_seq = f.created_seq AND e.type = f.type ' +
+          'WHERE f.type = ? AND f.field = ?',
+      )
+      .all(type, field) as { id: string; value: string }[];
+    const long = this.#db
+      .prepare(
+        'SELECT id, json_extract(data, ?) AS value FROM entry WHERE type = ? ' +
+          'AND created_seq NOT IN (SELECT created_seq FROM field_item WHERE type = ? AND field = ?) ' +
+          'AND json_type(data, ?) = \'text\'',
+      )
+      .all(`$."${field}"`, type, type, field, `$."${field}"`) as { id: string; value: string }[];
+    // SQLite keeps a half of an emoji as U+FFFD, both in `field_item` and in json_extract, so an entry with one is read
+    // from its JSON, which keeps it exactly (#219). Only those are read so.
+    const json = this.#db.prepare('SELECT data FROM entry WHERE id = ?');
+    return [...rows, ...long].map((row) => {
+      if (!row.value.includes('\ufffd')) return row;
+      const all = JSON.parse((json.get(row.id) as { data: string }).data) as Data;
+      return { id: row.id, value: typeof all[field] === 'string' ? all[field] : '' };
+    });
+  }
+
   // Stores the data it is given, as a whole. Merging with the saved values (so hidden fields survive)
   // is the caller's job, and so is validation. `wanted` is the new entry's id, unless an entry already has it, or a
   // deleted one with other data: that copy stays to be brought back. With the same data, this is it coming back: its

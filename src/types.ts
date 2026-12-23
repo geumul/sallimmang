@@ -7,7 +7,7 @@
 
 import { lookupIn } from './entries.ts';
 import { plainAsRich } from './rich-text.ts';
-import { FIELD_KINDS, validateEntry } from './validate.ts';
+import { FIELD_KINDS, UNIQUE_LETTERS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
 
 // A choice of a choice field, as listed. `from` is the key it has now, absent for a new choice.
@@ -201,6 +201,20 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
         // A new one has nothing to throw away but all of it, and that's Delete (#201).
         (waiting.some((id) => store.getNewEntry(key, id)) ? ' One that was never published has nothing to throw away: publish it or delete it.' : '');
       return { ok: false, message, entries: waiting, pointers: [], waiting: true };
+    }
+
+    // Ticking "No two the same" (#219) checks the values that are there, as a save would keep them (ends taken off). Nothing
+    // is written until every field passes, so a refusal leaves the entries as they were.
+    const ticking = planned.fields.filter((field) => {
+      const was = current.fields.find((f) => f.key === field.key);
+      return field.unique === true && !field.hidden && (was?.unique !== true || was.hidden === true);
+    });
+    for (const field of ticking) {
+      const doubled = doubledValues(store, key, field);
+      if (doubled) return doubled;
+    }
+    for (const field of ticking) {
+      store.rewriteValues(key, field.key, (value) => (typeof value === 'string' ? value.trim() : value));
     }
 
     if (newKey !== key) store.renameType(key, newKey);
@@ -428,7 +442,7 @@ function planFields(
     if (!planned.ok) return planned;
     const unique = change.unique ?? before?.unique === true;
     if (unique) {
-      const problem = uniqueProblem(label, change.kind, before?.unique === true);
+      const problem = uniqueProblem(label, change.kind);
       if (problem) return refuse(problem, at('kind'));
     }
     const field: FieldDef = {
@@ -473,7 +487,7 @@ function planFields(
     }
     const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: choice.hidden }));
     if (field.unique) {
-      const problem = uniqueProblem(field.label, field.kind, false);
+      const problem = uniqueProblem(field.label, field.kind);
       if (problem) return refuse(problem);
     }
     kept.push({
@@ -724,12 +738,58 @@ function entriesBlocking(
   return { ok: false, message: sentences.join(' '), entries: [...ids], pointers };
 }
 
-// "No two the same" is only for a text field. Turning it on needs the entries checked for doubles, which isn't built yet,
-// so for now it's refused unless it was already on.
-function uniqueProblem(label: string, kind: string, wasOn: boolean): string | undefined {
+// "No two the same" is only for a text field.
+function uniqueProblem(label: string, kind: string): string | undefined {
   if (kind !== 'text') return `"${label}" isn't a text field, so it can't be "No two the same". Take that off, or make it a text field.`;
-  if (!wasOn) return `"${label}" can't be "No two the same" yet: the entries can't be checked for doubles yet.`;
   return undefined;
+}
+
+// Ticking "No two the same" on a field with values (#219): each value is taken with its ends trimmed, as it will be kept.
+// Refused if one is over 200 letters or can't be read (those have no row to look up, or can't be looked up whole), or if
+// another entry holds the same one. Names up to 20 entries. Waiting changes aren't looked at here; publishing checks them.
+function doubledValues(store: Store, type: string, field: FieldDef): Refusal | undefined {
+  const groups = new Map<string, string[]>();
+  const long: string[] = [];
+  const unreadable: string[] = [];
+  for (const { id, value } of store.textValues(type, field.key)) {
+    const plain = value.trim();
+    if (!plain.isWellFormed()) unreadable.push(id);
+    else if ([...plain].length > UNIQUE_LETTERS) long.push(id);
+    else {
+      const ids = groups.get(plain);
+      if (ids) ids.push(id);
+      else groups.set(plain, [id]);
+    }
+  }
+  const shown = (ids: string[]) => ids.slice(0, 20);
+  for (const [ids, what] of [
+    [long, `more than ${UNIQUE_LETTERS} letters in it`],
+    [unreadable, `a character that can't be read`],
+  ] as const) {
+    if (ids.length === 0) continue;
+    const one = ids.length === 1;
+    return {
+      ok: false,
+      message:
+        `"${field.label}" can't be "No two the same" yet: ${one ? '1 entry has' : `${ids.length} entries have`} ${what}. ` +
+        `${one ? 'Change it' : 'Change them'}, then tick it.`,
+      entries: shown(ids),
+      pointers: [],
+    };
+  }
+  const doubled = [...groups].filter(([, ids]) => ids.length > 1);
+  if (doubled.length === 0) return undefined;
+  const count = doubled.reduce((sum, [, ids]) => sum + ids.length, 0);
+  const lines = doubled.slice(0, 20).map(([value, ids]) => `"${value}": ${ids.length} entries`);
+  const more = doubled.length > 20 ? ` and ${doubled.length - 20} more` : '';
+  return {
+    ok: false,
+    message:
+      `"${field.label}" can't be "No two the same" yet: ${count === 1 ? '1 entry has' : `${count} entries have`} a value that ` +
+      `another one has too. Change them, then tick it. ${lines.join('; ')}${more}`,
+    entries: shown(doubled.flatMap(([, ids]) => ids)),
+    pointers: [],
+  };
 }
 
 function refuse(message: string, pointers: Pointer[] = []): Refusal {

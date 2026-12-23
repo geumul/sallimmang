@@ -43,7 +43,7 @@ function refusedWith(result: RuleResult): string {
   return result.ok ? '' : result.message;
 }
 
-test('a text field can be ticked "No two the same" only once that is allowed, and never a number', async () => {
+test('a text field can be ticked "No two the same", and never a number', async () => {
   const store = fresh();
   makeWebsite(store);
   const version = latest(store, 'article');
@@ -53,13 +53,12 @@ test('a text field can be ticked "No two the same" only once that is allowed, an
   );
   assert.match(number, /isn't a text field, so it can't be "No two the same"/);
 
-  const text = refusedWith(
-    changeType(store, 'article', { version, label: 'Article', fields: [title, { ...address, unique: true }] }),
-  );
-  assert.match(text, /can't be "No two the same" yet/);
+  // A text field with no values yet can be ticked; nothing is there to be a double.
+  const text = changeType(store, 'article', { version, label: 'Article', fields: [title, { ...address, unique: true }] });
+  assert.equal(text.ok, true, text.ok ? '' : text.message);
 
-  // Nothing was saved by either refusal.
-  assert.equal(store.getType('article')?.fields.some((field) => field.unique === true), false);
+  // The refusal above wrote nothing: the number field is not ticked.
+  assert.equal(store.getType('article')?.fields.find((field) => field.key === 'cook_time')?.unique === true, false);
   store.close();
 });
 
@@ -180,5 +179,51 @@ test('a half of an emoji is refused, and so is a save pressed twice with a space
   const sent = new URLSearchParams({ f_web_address: 'budget ', m_web_address: '' });
   const [box] = sentBoxes(store.getType('article')!, sent);
   assert.equal(box!.value, 'budget');
+  store.close();
+});
+
+// Ticking over values that are already there (#219): what's refused names the entries, writes nothing, and a clean tick
+// trims the ends as a save would.
+function tickAddress(store: Store): RuleResult {
+  return changeType(store, 'article', { version: latest(store, 'article'), label: 'Article', fields: [title, { ...address, unique: true }] });
+}
+
+test('ticking refuses doubles already there, names them, and changes no entry', () => {
+  const store = fresh();
+  makeWebsite(store);
+  const one = createEntry(store, 'article', { title: 'One', web_address: 'budget ' });
+  const two = createEntry(store, 'article', { title: 'Two', web_address: 'budget' });
+  assert.ok(one.ok && two.ok);
+  const refusal = refusedWith(tickAddress(store));
+  assert.match(refusal, /2 entries have a value that another one has too\. Change them, then tick it\. "budget": 2 entries/);
+  assert.equal(store.getType('article')?.fields.some((field) => field.unique === true), false);
+  assert.equal(store.getEntry('article', one.entry.id)?.data.web_address, 'budget ');
+  store.close();
+});
+
+test('ticking refuses a value over 200 letters that is already there, without looking it up', () => {
+  const store = fresh();
+  makeWebsite(store);
+  assert.ok(createEntry(store, 'article', { title: 'Long', web_address: 'a'.repeat(201) }).ok);
+  assert.match(refusedWith(tickAddress(store)), /1 entry has more than 200 letters in it\. Change it, then tick it\./);
+  store.close();
+});
+
+test('ticking refuses a half of an emoji that is already there', () => {
+  const store = fresh();
+  makeWebsite(store);
+  assert.ok(createEntry(store, 'article', { title: 'Broken', web_address: '\ud800x' }).ok);
+  assert.match(refusedWith(tickAddress(store)), /1 entry has a character that can't be read/);
+  store.close();
+});
+
+test('ticking with no doubles takes the ends off the values it keeps', () => {
+  const store = fresh();
+  makeWebsite(store);
+  const kept = createEntry(store, 'article', { title: 'Kept', web_address: ' budget ' });
+  assert.ok(kept.ok);
+  const result = tickAddress(store);
+  assert.equal(result.ok, true, result.ok ? '' : result.message);
+  assert.equal(store.getEntry('article', kept.entry.id)?.data.web_address, 'budget');
   store.close();
 });
