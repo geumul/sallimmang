@@ -586,9 +586,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.post<{ Params: { id: string } }>('/tokens/:id/revoke', async (request, reply) => {
     const token = tokenAt(request.params.id);
     if (token) {
-      // Not sent from the page that asks about this token, so ask.
-      if (formOf(request).get('made') !== token.created) return sendHtml(reply, 409, tokenDeletePage(token, store.listTypes()));
-      store.deleteToken(token.id);
+      const made = formOf(request).get('made');
+      // Sent by a page that didn't ask, like a list left open from before there was a question: ask now.
+      if (made === null) return sendHtml(reply, 409, tokenDeletePage(token, store.listTypes()));
+      // Another `made` means the token that was asked about is gone and this one got its id. It stays.
+      if (made === token.created) store.deleteToken(token.id);
     }
     return reply.redirect('/admin/tokens?deleted=1', 303);
   });

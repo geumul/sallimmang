@@ -296,8 +296,8 @@ test('deleting a token asks first, then says it is gone', async (t) => {
   // The button on the list sends the question mark of an empty form.
   const ask = await send('GET', `${url}?`);
   assert.equal(ask.statusCode, 200);
-  assert.match(ask.body, /"website" will be gone for good\. A program that uses it stops working/);
-  assert.match(ask.body, /<p>Types: Recipe<\/p>/);
+  assert.match(ask.body, /"website" will be gone for good\. A program that uses it stops working\. This can't be undone\./);
+  assert.match(ask.body, /<dt>Access<\/dt><dd>Read only<\/dd><dt>Types<\/dt><dd>Recipe<\/dd><dt>Made<\/dt>/);
   assert.match(ask.body, /<a href="\/admin\/tokens">Cancel, keep it<\/a>/);
   assert.equal(store.listTokens().length, 1, 'asking deletes nothing');
 
@@ -324,10 +324,12 @@ test('a page left open cannot delete the token that got the old one\'s id', asyn
   assert.equal(next.id, old.id, 'SQLite hands the id out again');
 
   const sent = await send('POST', `/admin/tokens/${old.id}/revoke`, { form: { made: old.created } });
-  assert.equal(sent.statusCode, 409);
-  assert.match(sent.body, /"kitchen tablet" will be gone for good/);
-  // Nor can a POST that says nothing about which token it means.
-  assert.equal((await send('POST', `/admin/tokens/${old.id}/revoke`, {})).statusCode, 409);
+  // What they asked to delete is gone, so that's what it says, not a question about another one.
+  assert.equal(sent.headers.location, '/admin/tokens?deleted=1');
+  // A POST that says nothing about which token it means is asked.
+  const bare = await send('POST', `/admin/tokens/${old.id}/revoke`, {});
+  assert.equal(bare.statusCode, 409);
+  assert.match(bare.body, /"kitchen tablet" will be gone for good/);
   assert.equal(store.listTokens().length, 1);
 });
 
