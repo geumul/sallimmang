@@ -676,15 +676,25 @@ function boxFor(area: HTMLTextAreaElement): void {
       else if (caret) getSelection()!.collapse(caret.startContainer, caret.startOffset);
     }
   });
+  // Ctrl+Z stopped in the middle of a paste: on to where that started, or ended.
+  let going = false;
+  const goOn = (command: 'undo' | 'redo', later = false) => {
+    if (going) return;
+    going = true;
+    for (let i = 0; i < 5 && between.has(box.innerHTML); i++) run(command);
+    going = false;
+    // Safari doesn't take one back while it's telling about another.
+    if (between.has(box.innerHTML)) return void (later || setTimeout(() => goOn(command, true)));
+    if (!before || box.innerHTML !== before.html) return;
+    said.textContent = '';
+    const { from, start, to, end } = before;
+    if (box.contains(from) && box.contains(to)) getSelection()!.setBaseAndExtent(from, start, to, end);
+  };
   box.addEventListener('input', (event) => {
     const { inputType } = event as InputEvent;
     if (inputType === 'historyUndo' || inputType === 'historyRedo') {
-      for (let i = 0; i < 5 && between.has(box.innerHTML); i++) if (!run(inputType === 'historyUndo' ? 'undo' : 'redo')) break;
-      if (before && box.innerHTML === before.html) {
-        said.textContent = '';
-        const { from, start, to, end } = before;
-        if (box.contains(from) && box.contains(to)) getSelection()!.setBaseAndExtent(from, start, to, end);
-      }
+      goOn(inputType === 'historyUndo' ? 'undo' : 'redo');
+      if (between.has(box.innerHTML)) return;
     }
     // Everything was deleted: the paragraph too, or a heading is still there with nothing in it.
     const emptied = inputType?.startsWith('delete') && box.textContent === '' && box.children.length < 2;
