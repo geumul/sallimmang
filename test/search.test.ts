@@ -67,11 +67,14 @@ test('every word has to be in the entry, in any order, and none runs from one fi
   assert.deepEqual(find('_'), []);
 });
 
-test('quotes around the words are not looked for', (t) => {
+test('quotes, commas and brackets around the words are not looked for', (t) => {
   const { add, find } = world(t);
   add({ title: 'Lemon tart 12"' });
   add({ title: "O'Brien's soup" });
   for (const text of ['"lemon tart"', '“lemon” tart', "'Tart'", '12"']) assert.deepEqual(find(text), ['Lemon tart 12"'], text);
+  for (const text of ['tart, lemon', 'lemon (tart)', 'Lemon tart.', 'lemon; 12?']) assert.deepEqual(find(text), ['Lemon tart 12"'], text);
+  add({ title: 'Eggs', price: 12.5, made_on: '2026-12-24' });
+  assert.deepEqual(find('12.5, 2026-12-24'), ['Eggs']);
   assert.deepEqual(find("o'brien's"), ["O'Brien's soup"]);
   assert.deepEqual(wordsOf('"'), []);
 });

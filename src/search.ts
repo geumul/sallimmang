@@ -13,8 +13,9 @@ export const SEARCH_LONGEST = 200;
 
 // The words of a search as they were typed, each once. None means there's nothing to search for.
 export function wordsOf(text: string): string[] {
-  // People put quotes around things. Without them it's still in every entry it was in with them.
-  const bare = (word: string) => word.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
+  // People type "lemon tart" with the quotes, and onions, salt with the comma. Without what's around it a word is still in
+  // every entry it was in before.
+  const bare = (word: string) => word.replace(/^["'“”‘’(,;:.!?]+|["'“”‘’),;:.!?]+$/g, '');
   const words = text.slice(0, SEARCH_LONGEST).split(/\s+/).map(bare).filter((word) => word !== '');
   return [...new Map(words.map((word) => [folded(word), word])).values()];
 }
