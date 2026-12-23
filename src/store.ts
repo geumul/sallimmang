@@ -70,8 +70,9 @@ export type TokenAccess = 'read' | 'read+write';
 // the id that's stored, and the name is the one they have now.
 export type Writer = 'admin' | { person: number; name: string } | { token: string; made: string };
 
-// 'editor' is also what a kind we don't know counts as: less, never more.
-export type PersonKind = 'admin' | 'editor';
+// An editor adds and changes entries, an owner everything else too. Not 'admin', which is what `saved_by` calls whoever
+// has the server password. 'editor' is also what a kind we don't know counts as: less, never more.
+export type PersonKind = 'owner' | 'editor';
 
 // Somebody with a login of their own (#132). `out` is since when they can't log in any more. `password` is null until
 // they've set one. `from` is who made the link it was set with, null for the server password: somebody taken out may have
@@ -379,7 +380,7 @@ function toPerson(row: PersonRow): Person {
   return {
     id: row.id,
     name: row.name,
-    kind: row.kind === 'admin' ? 'admin' : 'editor',
+    kind: row.kind === 'owner' ? 'owner' : 'editor',
     made: row.made,
     out: row.out,
     password: row.password === null ? null : { set: row.password_set!, from: row.password_from },
@@ -1020,10 +1021,12 @@ export class Store {
   }
 
   // A link to set a password with, instead of the one there was. Changes nothing for the person until it's used. `by` is
-  // who made it, null for the server password. False when there's nobody to make it for.
+  // who made it, null for the server password. False when there's nobody to make it for, or `by` was taken out before the
+  // form they sent had arrived.
   invite(person: number, hash: string, by: number | null): boolean {
     return this.transaction(() => {
       if (!this.#personRow('id = ? AND out IS NULL', person)) return false;
+      if (by !== null && !this.#personRow('id = ? AND out IS NULL', by)) return false;
       this.#db
         .prepare(
           'INSERT INTO invite (person, hash, made_by, made) VALUES (?, ?, ?, ?) ' +
@@ -1040,13 +1043,18 @@ export class Store {
     return row && toPerson(row);
   }
 
-  // Uses a link up. The password there was and the logins made with it end here.
+  // Uses a link up. The password there was and the logins made with it end here. A link they made for themselves says
+  // nothing about who may have opened it, so whoever made the one before stays: or Ana, who set Bo's password, would get
+  // rid of that by making Bo a new link as Bo.
   acceptInvite(hash: string, password: string): Person | undefined {
     return this.transaction(() => {
       const person = this.invited(hash);
       if (!person) return undefined;
       this.#db
-        .prepare('UPDATE person SET password = ?, password_set = ?, password_from = (SELECT made_by FROM invite WHERE hash = ?) WHERE id = ?')
+        .prepare(
+          'UPDATE person SET password = ?, password_set = ?, password_from = ' +
+            '(SELECT CASE WHEN made_by IS person THEN password_from ELSE made_by END FROM invite WHERE hash = ?) WHERE id = ?',
+        )
         .run(password, now(), hash, person.id);
       this.#db.prepare('DELETE FROM invite WHERE hash = ?').run(hash);
       this.#db.prepare('DELETE FROM session WHERE person = ?').run(person.id);

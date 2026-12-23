@@ -9,7 +9,7 @@ import type { Person, PersonKind, Store } from './store.ts';
 import { hashOf } from './tokens.ts';
 
 export const PASSWORD_MIN = 12;
-export const NAME_MAX = 100;
+export const NAME_MAX = 60;
 
 export type Added = { ok: true; person: Person } | { ok: false; reason: 'blank' | 'long' | 'taken' };
 
@@ -25,13 +25,14 @@ export function addPerson(store: Store, options: { name: string; kind: PersonKin
 // The name as it's compared, so two people never read alike in a list, and a login doesn't care about capitals. Not left to
 // SQLite, which only knows A to Z. It's stored, so changing it means doing every name in the file again.
 export function foldName(name: string): string {
-  // Up and then down: `ß` and `SS`, or the two small sigmas, only meet that way. What can't be seen doesn't count.
+  // Down, up and down again: `ß` and `SS`, or the two small sigmas, only meet by going up, and the capital `ẞ` only gets
+  // there from the small one. What can't be seen doesn't count.
   const plain = name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
-  return plain.toUpperCase().toLowerCase().normalize('NFKC').trim().replace(/\s+/g, ' ');
+  return plain.toLowerCase().toUpperCase().toLowerCase().normalize('NFKC').trim().replace(/\s+/g, ' ');
 }
 
-// The secret for a link somebody sets a password with. Undefined for somebody who's out. `by` is who makes it, null for the
-// admin password. It must never be in an address we log.
+// The secret for a link somebody sets a password with. Undefined for somebody who's out, or when whoever makes it is. `by`
+// is who that is, null for the admin password. It must never be in an address we log.
 export function makeLink(store: Store, person: number, by: number | null): string | undefined {
   const secret = randomBytes(32).toString('base64url');
   return store.invite(person, hashOf(secret), by) ? secret : undefined;
