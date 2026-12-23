@@ -196,7 +196,7 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
         `${one ? `1 entry of "${current.label}" has a change that isn't` : `${waiting.length} entries of "${current.label}" have changes that aren't`} ` +
         `published. Publish ${one ? 'it' : 'them'} or throw ${one ? 'it' : 'them'} away first.` +
         // A new one has nothing to throw away but all of it, and that's Delete (#201).
-        (waiting.some((id) => store.getNewEntry(key, id)) ? ' An entry that was never published is deleted instead.' : '');
+        (waiting.some((id) => store.getNewEntry(key, id)) ? ' One that was never published has nothing to throw away: publish it or delete it.' : '');
       return { ok: false, message, entries: waiting, pointers: [], waiting: true };
     }
 

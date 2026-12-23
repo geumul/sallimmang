@@ -252,7 +252,7 @@ test('publishing can\'t be turned off while a new one waits, and the refusal nam
   const fields = dish.fields.map((f) => ({ from: f.key, label: f.label, kind: f.kind, required: f.required }));
   const done = changeType(store, 'dish', { version: dish.version, label: 'Dish', fields, publishing: false });
   assert.ok(!done.ok);
-  assert.match(done.message, /1 entry of "Dish" has a change that isn't published\..*never published is deleted instead\./);
+  assert.match(done.message, /1 entry of "Dish" has a change that isn't published\..*never published has nothing to throw away: publish it or delete it\./);
 });
 
 test('a pasted row is published, the page says so, and it can\'t point at one that isn\'t out', async (t) => {
