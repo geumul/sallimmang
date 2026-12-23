@@ -253,3 +253,7 @@ To put a copy back, stop it, delete that `-journal` file if there is one, then r
 left next to a copy scrambles it, and nothing warns you.
 
 Built by [geumul](https://github.com/geumul/byeori).
+
+## License
+
+[MIT](LICENSE).

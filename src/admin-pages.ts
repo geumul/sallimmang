@@ -205,7 +205,7 @@ ${signedIn ? footer() : ''}
 // Only for somebody who's logged in: a stranger doesn't need to know which version this is.
 function footer(): Html {
   return html`<footer>
-<p>sallimmang ${VERSION}. Something wrong or missing? <a href="https://github.com/geumul/sallimmang/issues" rel="noreferrer">Tell us on GitHub</a>.</p>
+<p>sallimmang ${VERSION}. Something wrong or missing? <a href="https://github.com/geumul/sallimmang/issues" rel="noreferrer">Tell us on GitHub</a>, where anyone can read it.</p>
 </footer>`;
 }
 
