@@ -14,8 +14,8 @@ open it afterwards.
   after the update makes a small table for this, about a second for 60,000 entries.
 - A field can be formatted text: headings, bold, italic, links, lists and quotes. A website gets it as HTML, in `html` next to
   `data`.
-- A type file can turn publishing on for a type. There's nothing to press yet: it's the groundwork for saving a change
-  without apps getting it.
+- A type file can turn publishing on for a type. The form of an entry that's already there then has `Save, don't publish`
+  and `Publish`: what's only saved, apps don't get. New entries, pasted rows and scripts still publish at once.
 
 ## 0.5.0
 
