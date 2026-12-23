@@ -722,6 +722,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   const differing = (type: TypeRecord, then: Data, now: Data): FieldDef[] =>
     visibleFieldsOf(type).filter((field) => lineEndings(textIn(then, field.key)) !== lineEndings(textIn(now, field.key)));
 
+  // What a save says each field held. One added since, with nothing in the save, reads as what the entry has now: it
+  // never differs, and putting back leaves it alone.
+  function thenData(type: TypeRecord, save: Save, now: Data): Data {
+    const later = type.fields.filter(
+      ({ key, since }) => since !== undefined && since > save.seq && !Object.hasOwn(save.data, key) && Object.hasOwn(now, key),
+    );
+    return { ...save.data, ...Object.fromEntries(later.map(({ key }) => [key, now[key]])) };
+  }
+
   // What a person reads for a field that differs, on both sides. Two entries picked by the same name are told apart.
   function changeOf(field: FieldDef, then: Data, now: Data): Change {
     const read = (data: Data) => filledAs(store, field, data) ?? '(empty)';
@@ -743,7 +752,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const saves = store.listSaves(type.key, entry.id);
     const save = saves.find((one) => String(one.version) === request.params.version);
     if (!save) return void sendHtml(reply, 404, saveGonePage(type.key, entry.id, saves.length > 0));
-    return { type, entry, save };
+    return { type, entry, save: { ...save, data: thenData(type, save, entry.data) } };
   }
 
   function shownSave(type: TypeRecord, entry: Entry, save: Save, stale = false): Html {
@@ -756,7 +765,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
-    const rows = store.listSaves(type.key, entry.id).map(({ version, data, at, by }) => {
+    const rows = store.listSaves(type.key, entry.id).map((save) => {
+      const { version, at, by } = save;
+      const data = thenData(type, save, entry.data);
       const changed = differing(type, data, entry.data);
       const changes = changed
         .slice(0, 3)

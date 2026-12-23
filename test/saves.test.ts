@@ -270,3 +270,50 @@ test('removing a field\'s values takes them out of earlier saves, and an entry t
   close();
   assert.doesNotMatch(readFileSync(path, 'latin1'), /phone-555-0100/);
 });
+
+test('a field added after a save is left as it is when that save is put back', async (t) => {
+  const { store, send, add, del, change } = await world(t);
+  const ana = add('person', { name: 'Ana' });
+  const soup = add('recipe', { title: 'Soup', cook: ana.id });
+  save(store, soup.id, { title: 'Sopu', cook: null });
+  change((now) => [...now, { label: 'Price', kind: 'text', required: false }]);
+  save(store, soup.id, { price: '4' });
+  const url = `${RECIPES}/${soup.id}/saves`;
+
+  // Version 2 is the typo, saved before there was a price. The one field that differs from it is the title.
+  const one = await send('GET', `${url}/2`);
+  assert.doesNotMatch(one.page, /Price/);
+  assert.doesNotMatch((await send('GET', url)).page, /Price/);
+
+  // Version 1 points at somebody who's gone, so it comes back as a form, with today's price in its box.
+  del(ana);
+  const version = String(store.getEntry('recipe', soup.id)!.version);
+  const form = await send('POST', `${url}/1`, { version });
+  assert.equal(form.status, 422);
+  assert.match(form.page, /name="f_price"[^>]*value="4"/);
+
+  assert.equal((await send('POST', `${url}/2`, { version })).status, 303);
+  assert.equal(store.getEntry('recipe', soup.id)!.data.price, '4');
+
+  // A save made once the field was there, and empty, does say it was empty.
+  save(store, soup.id, { price: null });
+  save(store, soup.id, { price: '5' });
+  const empty = store.listSaves('recipe', soup.id)[0]!;
+  const after = String(store.getEntry('recipe', soup.id)!.version);
+  assert.equal((await send('POST', `${url}/${empty.version}`, { version: after })).status, 303);
+  assert.equal(store.getEntry('recipe', soup.id)!.data.price ?? null, null);
+});
+
+test('a field back after its values were removed is left as it is too', async (t) => {
+  const { store, send, add, change } = await world(t);
+  const soup = add('recipe', { title: 'Soup', note: 'old' });
+  save(store, soup.id, { title: 'Stew' });
+  change((now) => now.filter((f) => f.from !== 'note'));
+  assert.ok(purgeField(store, 'recipe', 'note', store.getType('recipe')!.version).ok);
+  change((now) => [...now, { from: 'note', label: 'Note', kind: 'text', required: false }]);
+  save(store, soup.id, { note: 'new' });
+
+  const version = String(store.getEntry('recipe', soup.id)!.version);
+  assert.equal((await send('POST', `${RECIPES}/${soup.id}/saves/1`, { version })).status, 303);
+  assert.deepEqual(store.getEntry('recipe', soup.id)!.data, { title: 'Soup', note: 'new' });
+});

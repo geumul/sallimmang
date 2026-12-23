@@ -21,6 +21,9 @@ export type FieldDef = {
   hidden: boolean;
   // A removed field whose values were taken out of every entry. Bringing the field back drops the mark.
   purged?: boolean;
+  // On a field added to a type that had entries, or brought back after its values were removed: the save counter then.
+  // An earlier save from before it has nothing to say about this field, which is not the same as saying it was empty.
+  since?: number;
   // Kind `reference` only: the key of the type it points at.
   target?: string;
   // Only a choice field has these. Absent on every other kind, and on stored types from before choices.
@@ -93,7 +96,8 @@ export type Token = {
 };
 
 // A version of an entry that a save replaced: what it held, when it was saved and by whom.
-export type Save = { version: number; data: Data; at: string; by: Writer | null };
+// `seq` is the save counter when this version was saved, 0 if that isn't known.
+export type Save = { version: number; data: Data; at: string; by: Writer | null; seq: number };
 
 // A write either lands or says why not. Nothing is written in the refused cases.
 export type WriteResult =
@@ -213,6 +217,7 @@ CREATE INDEX past_gone ON past (gone);
 // keeps it. The indexes are for the sweep, which every write runs: it must not read all the saves there are.
 const SCHEMA_5 = `
 ALTER TABLE past ADD COLUMN daily INTEGER NOT NULL DEFAULT 0 CHECK (daily IN (0, 1));
+ALTER TABLE past ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
 DROP INDEX past_gone;
 CREATE INDEX past_expiring ON past (gone) WHERE deleted = 1;
 CREATE INDEX past_daily ON past (gone) WHERE daily = 1;
@@ -236,7 +241,7 @@ type EntryRow = {
   saved_by: string | null;
   saved_by_made: string | null;
 };
-type PastRow = Omit<EntryRow, 'seq' | 'id'> & {
+type PastRow = Omit<EntryRow, 'id'> & {
   n: number;
   entry: string;
   gone: string;
@@ -385,9 +390,11 @@ export class Store {
   // Replaces the label and the field list, and moves the type to its next version. The key is not changed
   // here. The version check is the caller's job, and it happens in the same transaction.
   updateType(key: string, patch: { label: string; fields: FieldDef[] }): TypeRecord {
+    const current = this.getType(key);
+    const fields = current?.hasEntries ? this.#stamped(current.fields, patch.fields) : patch.fields;
     const result = this.#db
       .prepare('UPDATE type SET label = ?, fields = ?, version = version + 1 WHERE key = ?')
-      .run(patch.label, JSON.stringify(patch.fields), key);
+      .run(patch.label, JSON.stringify(fields), key);
     if (result.changes !== 1) throw new StoreError(`no type "${key}"`);
     return this.getType(key)!;
   }
@@ -509,8 +516,8 @@ export class Store {
       this.#db
         .prepare(
           'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ' +
-            'gone, deleted, gone_by, gone_by_made) ' +
-            'SELECT id, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ?, 1, ?, ? ' +
+            'gone, deleted, gone_by, gone_by_made, seq) ' +
+            'SELECT id, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ?, 1, ?, ?, seq ' +
             'FROM entry WHERE type = ? AND id = ?',
         )
         .run(now(), ...columnsOf(by), type, id);
@@ -582,6 +589,7 @@ export class Store {
         data: JSON.parse(row.data) as Data,
         at: row.updated,
         by: writerOf(row.saved_by, row.saved_by_made),
+        seq: row.seq,
       }));
   }
 
@@ -809,8 +817,8 @@ export class Store {
     this.#db
       .prepare(
         'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ' +
-          'gone, deleted, gone_by, gone_by_made, daily) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ' +
+          'gone, deleted, gone_by, gone_by_made, seq, daily) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ' +
           'NOT EXISTS (SELECT 1 FROM past WHERE entry = ? AND deleted = 0 AND substr(gone, 1, 10) = substr(?, 1, 10)))',
       )
       .run(
@@ -825,6 +833,7 @@ export class Store {
         row.saved_by_made,
         stamp,
         ...columnsOf(by),
+        row.seq,
         row.id,
         stamp,
       );
@@ -839,6 +848,17 @@ export class Store {
           '(SELECT n FROM past WHERE entry = ? AND deleted = 0 ORDER BY version DESC LIMIT ?)',
       )
       .run(id, id, SAVES_KEPT);
+  }
+
+  // Marks the fields that are new, or back with nothing in them, and keeps the marks there were.
+  #stamped(before: FieldDef[], after: FieldDef[]): FieldDef[] {
+    const was = new Map(before.map((field) => [field.key, field]));
+    return after.map((field) => {
+      const old = was.get(field.key);
+      const fresh = !old || (old.purged === true && !field.purged);
+      const since = fresh ? this.#nextSeq() : old.since;
+      return since === undefined ? field : { ...field, since };
+    });
   }
 
   #versionOf(type: string, id: string): number | undefined {

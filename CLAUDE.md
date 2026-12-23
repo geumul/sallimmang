@@ -40,7 +40,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     saves with it. Of an entry that's there: the newest 20 versions that saves replaced, however old, and for 30 days the
     first one replaced on each UTC day. A save that changes nothing keeps nothing. Nothing goes into `past` that no page
     can show and drop. It holds nobody back: type changes and deletes don't look at it, so what comes back goes through
-    the validator, and its version goes on from the last one. Removing a field's values takes them out of `past` too.
+    the validator, and its version goes on from the last one. Removing a field's values takes them out of `past` too. A save says nothing
+    about a field added after it, so putting it back leaves that field as it is.
 
 ## Rules for the code
 

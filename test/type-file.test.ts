@@ -138,7 +138,9 @@ test('a later file changes the type, says how, and leaves the entries alone', as
   assert.match(preview.body, new RegExp(`<a href="/admin/types/recipe/entries/${soup.id}" target="_blank" rel="noopener">Soup</a>`));
   assert.equal(prod.store.getType('recipe')?.version, 1);
   await prod.load(preview.body);
-  assert.deepEqual(prod.store.getType('recipe')?.fields, staging.store.getType('recipe')?.fields);
+  // `since` is about one box's own saves: the field is new on prod, which has entries, and wasn't on staging.
+  const fields = (store: Store) => store.getType('recipe')?.fields.map(({ since, ...field }) => field);
+  assert.deepEqual(fields(prod.store), fields(staging.store));
   assert.deepEqual(prod.store.getEntry('recipe', soup.id)?.data, { title: 'Soup', cook_time: 20 });
 });
 
