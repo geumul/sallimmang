@@ -21,6 +21,8 @@ File layout: 7.
   most of a second for each search, one after the other.
 - **Download all as CSV** no longer needs memory for the whole file, and nobody waits while it's made. Somebody may save while it
   runs: an entry is in the file as it was when its turn came.
+- A reference to a type with more than 200 entries has no dropdown any more. You type words from the name and press Find.
+  A dropdown of 60,000 made a form of megabytes, and everybody else waited while it was made.
 
 ## 0.3.0
 

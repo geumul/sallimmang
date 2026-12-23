@@ -59,7 +59,8 @@ export function tellingApart(names: readonly string[][]): (string | undefined)[]
 // choices last.
 //
 // `opens` is who is being told. What they can't open counts as having no name: a name is borrowed here and nowhere else.
-export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[], opens: Opens): string[][] {
+// `most` is where a name is cut off. Finding an entry by its name reads all of it.
+export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[], opens: Opens, most = 80): string[][] {
   const references = type.fields.filter((f) => !f.hidden && f.kind === 'reference');
   // Read from the data, not from the `ref` table: a deleted entry has a name too, and no rows there.
   const pointedIds = entries.flatMap((entry) => references.map((field) => textIn(entry.data, field.key)));
@@ -71,10 +72,10 @@ export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[
     let targetType = types.get(target.type);
     if (!targetType) types.set(target.type, (targetType = store.getType(target.type)!));
     // Its own name only, never from what it points at in turn: one level, and no going round in circles.
-    return ownNames(targetType, target)[0]?.text;
+    return ownNames(targetType, target, most)[0]?.text;
   };
   return entries.map((entry) => {
-    const own = ownNames(type, entry);
+    const own = ownNames(type, entry, most);
     const filled = references.filter((field) => textIn(entry.data, field.key) !== '');
     if (filled.length === 0) return own.map((name) => name.text);
     // The first two that have a name. Not a comma between: a refusal puts commas between entries.
@@ -91,7 +92,7 @@ export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[
 }
 
 // The text of every filled field of its own that could name an entry, in field order, choices last.
-function ownNames(type: TypeRecord, entry: Entry): { kind: string; text: string }[] {
+function ownNames(type: TypeRecord, entry: Entry, most: number): { kind: string; text: string }[] {
   // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything. A reference is an id, and
   // a picture isn't words.
   const named = type.fields.filter((f) => !f.hidden && f.kind !== 'yes_no' && f.kind !== 'reference' && f.kind !== 'picture');
@@ -101,7 +102,7 @@ function ownNames(type: TypeRecord, entry: Entry): { kind: string; text: string 
     const stored = textIn(entry.data, field.key).trim();
     const text = field.kind === 'choice' ? (field.choices?.find((choice) => choice.key === stored)?.label ?? stored) : field.kind === 'date_time' ? dayTimeShown(stored) : stored;
     if (text === '') return [];
-    return [{ kind: field.kind, text: cut(text, 80) }];
+    return [{ kind: field.kind, text: cut(text, most) }];
   });
 }
 

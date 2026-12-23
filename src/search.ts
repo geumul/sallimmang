@@ -23,7 +23,7 @@ export function wordsOf(text: string): string[] {
 }
 
 // Korean can be stored as whole syllables or as their letters. They look the same, so they're found the same.
-function folded(text: string): string {
+export function folded(text: string): string {
   return text.normalize('NFC').toLowerCase();
 }
 
