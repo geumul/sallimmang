@@ -92,6 +92,7 @@ import {
   renamePerson,
   secretFor,
   setPassword,
+  wasLink,
   whoIs,
   type Named,
 } from './people.ts';
@@ -1206,6 +1207,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // This very form was sent before: the same link again, not a refusal of the name it took.
     const before = linkFor(store, secret);
     if (before?.kind === kind) return linkMade(request, reply, before, secret);
+    // Sent before, and since then the link was used or the person got another name.
+    if (wasLink(secret) && !store.personNamed(foldName(typed))) {
+      return refuse('This form was sent before, so nobody was added. If they still have to be, press the button again.');
+    }
     const added = addPerson(store, { name: typed, kind });
     if (!added.ok) return refuse(nameRefused(added, typed));
     makeLink(store, added.person.id, byWhom(request), secret);
@@ -1241,10 +1246,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const secret = secretFor(form.get('form') ?? '', `person ${person.id}`);
     // Sent twice, or the page with the link loaded again.
     if (linkFor(store, secret)?.id === person.id) return linkMade(request, reply, person, secret);
-    if (form.get('seen') !== linkMark(store, person)) {
+    if (form.get('seen') !== linkMark(store, person) || makeLink(store, person.id, byWhom(request), secret) === undefined) {
       return refuse(`No new link was made. Since this page was opened, ${person.name} set a password or got another link. If a new one is still needed, press the button again.`);
     }
-    makeLink(store, person.id, byWhom(request), secret);
     return linkMade(request, reply, person, secret);
   });
 

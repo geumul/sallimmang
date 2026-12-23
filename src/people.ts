@@ -44,10 +44,20 @@ export function foldName(name: string): string {
   return plain.toLowerCase().toUpperCase().toLowerCase().normalize('NFKC').trim().replace(/\s+/g, ' ');
 }
 
-// The secret for a link somebody sets a password with. Undefined for somebody who's out, or when whoever makes it is. `by`
+// The secret for a link somebody sets a password with. Undefined for somebody who's out, or when whoever makes it is, or
+// when it was a link before. `by`
 // is who that is, null for the admin password. It must never be in an address we log.
 export function makeLink(store: Store, person: number, by: number | null, secret = randomBytes(32).toString('base64url')): string | undefined {
-  return store.invite(person, hashOf(secret), by) ? secret : undefined;
+  if (wasLink(secret) || !store.invite(person, hashOf(secret), by)) return undefined;
+  handedOut.add(hashOf(secret));
+  return secret;
+}
+
+// Every link made since the start. One that was used, replaced or ran out is never made again, whatever became of the
+// person and the name it was for: whoever has it would set somebody's password.
+const handedOut = new Set<string>();
+export function wasLink(secret: string): boolean {
+  return handedOut.has(hashOf(secret));
 }
 
 // The same form sent twice, or its answer loaded again, is the same link: a second one would end the first, and that one may

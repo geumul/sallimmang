@@ -91,6 +91,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > There's already someone called Bo. Add something to tell them apart.
 
+**The form for somebody new, sent a second time when they have another name by now**
+
+> This form was sent before, so nobody was added. If they still have to be, press the button again.
+
 **A new link from a page that is too old**
 
 > No new link was made. Since this page was opened, Bo set a password or got another link. If a new one is still needed, press the button again.

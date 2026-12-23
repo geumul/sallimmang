@@ -105,6 +105,42 @@ test('the same form twice is the same link, and never a second person', async (t
   assert.equal(linkFor(store, secretIn(first.link)), undefined);
 });
 
+test('a form from before never makes the same link twice, whatever became of the person since', async (t) => {
+  const { store, server } = await setUp(t);
+  const bo = { form: 'sent before', name: 'Bo', kind: 'editor' };
+  const first = await server.post('/admin/people', bo);
+  const { id } = store.listPeople()[0]!;
+  await server.post(`/admin/people/${id}`, { name: 'Bo Kim' });
+  // The link still works, and it's still the same person's.
+  assert.equal((await server.post('/admin/people', bo)).link, first.link);
+  // The other kind picked, and then the link used: there's no Bo now, and the old Bo has this link.
+  const refused = /This form was sent before, so nobody was added\. If they still have to be, press the button again\./;
+  assert.match(says((await server.post('/admin/people', { ...bo, kind: 'owner' })).html), refused);
+  assert.ok((await setPassword(store, secretIn(first.link), GOOD)).ok);
+  const late = await server.post('/admin/people', bo);
+  assert.equal(late.status, 422);
+  assert.match(says(late.html), refused);
+  assert.equal(store.listPeople().length, 1);
+  const again = await server.post('/admin/people', { ...bo, form: hidden(late.html, 'form') });
+  assert.equal(again.status, 200);
+  assert.notEqual(again.link, first.link);
+
+  // The same for a new link, once nothing about the person tells the two moments apart: no password and no link.
+  const cleo = addPerson(store, { name: 'Cleo', kind: 'editor' });
+  assert.ok(cleo.ok);
+  const dee = addPerson(store, { name: 'Dee', kind: 'owner' });
+  assert.ok(dee.ok);
+  const at = `/admin/people/${cleo.person.id}`;
+  const page = await server.get(at);
+  const form = { form: hidden(page.html, 'form'), seen: hidden(page.html, 'seen') };
+  const one = await server.post(at, form);
+  makeLink(store, cleo.person.id, dee.person.id);
+  store.changeKind(dee.person.id, 'editor');
+  assert.equal(hidden((await server.get(at)).html, 'seen'), form.seen);
+  assert.equal((await server.post(at, form)).status, 422);
+  assert.equal(linkFor(store, secretIn(one.link)), undefined);
+});
+
 test('names that are refused, with what was typed still there', async (t) => {
   const { store, server } = await setUp(t);
   const gone = addPerson(store, { name: 'Dee', kind: 'editor' });
