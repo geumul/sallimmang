@@ -3,6 +3,13 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 7.
+
+It makes room for people with a login of their own, who can't be added yet, and changes nothing that's in your file. A
+token made from now on remembers that it was made with the admin password.
+
 ## 0.2.1
 
 File layout: 6.

@@ -982,7 +982,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return refuse('The types changed after you opened this page, so no token was made. Check the ticks under Types, then press Make token again.');
     }
     if (types.length === 0) return refuse('Tick at least one type for this token.');
-    const { secret, token } = issueToken(store, { name, access, types });
+    const { secret, token } = issueToken(store, { name, access, types, by: 'admin' });
     return sendHtml(reply, 200, tokens({ created: { name, secret, types: token.types } }));
   });
 
