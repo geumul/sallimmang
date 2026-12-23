@@ -243,8 +243,8 @@ The last line says where the copy is. Start another sallimmang on it and everyth
 disk say, name the file: `npm run copy /media/usb/monday.sqlite`. If you start sallimmang with `SALLIMMANG_DB`, set that
 here too.
 
-sallimmang can keep running while you do this, also after a crash. If scripts save so often that the copy never gets through, it
-tells you to stop sallimmang first.
+sallimmang can keep running while you do this. With a big file and saves coming in all the time it may not get through, and then
+it tells you to stop sallimmang first.
 
 **Don't copy `sallimmang.sqlite` by hand while sallimmang runs,** or when there's a `sallimmang.sqlite-journal` next to it. That
 copy can be broken, and you'd find out the day you need it.

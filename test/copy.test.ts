@@ -138,17 +138,36 @@ test("what's saved over or deleted, and then removed for good, isn't in the file
   assert.equal(found(/deleted-words-\d+/g), 0);
 });
 
-// Anouk's mix from #54: SQLite moves rows between pages as they come and go, and the old spot isn't a deleted one.
+// Anouk's mix from #54: SQLite moves rows between pages as they come and go, and the old spot isn't a deleted one. Not
+// every run leaves something in the file, so this looks for some that do.
 test("a copy doesn't have what's deleted for good, not even where SQLite moved it from", async () => {
-  const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-moved-')), 'data.sqlite');
-  let seed = 77;
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-moved-'));
+  let left = 0;
+  for (let run = 1; run <= 40 && left < 2; run++) {
+    const file = join(dir, `${run}.sqlite`);
+    const { live, dead } = shuffle(file, run);
+    const inIt = (path: string) => {
+      const bytes = readFileSync(path).toString('latin1');
+      return (mark: string) => bytes.includes(`${mark};`);
+    };
+    if (!dead.some(inIt(file))) continue;
+    left++;
+    await copyFileOf(file, `${file}.copy`);
+    const inCopy = inIt(`${file}.copy`);
+    assert.deepEqual(live.filter((mark) => !inCopy(mark)), []);
+    assert.deepEqual(dead.filter(inCopy), []);
+  }
+  assert.ok(left > 0, "SQLite left nothing behind in any of these files, so this test shows nothing: try a longer mix");
+});
+
+function shuffle(file: string, seed: number): { live: string[]; dead: string[] } {
   const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   const value = (mark: string) => `${mark};`.repeat(Math.floor([80, 200, 400, 900][rnd(4)]! / (mark.length + 1)));
   const live: { id: string; version: number; mark: string }[] = [];
   const dead: string[] = [];
   withStore(file, (store) => {
     store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       const what = rnd(10);
       const mark = `m${i}z`;
       if (what < 5 || live.length === 0) {
@@ -169,11 +188,8 @@ test("a copy doesn't have what's deleted for good, not even where SQLite moved i
       }
     }
   });
-  await copyFileOf(file, `${file}.copy`);
-  const bytes = readFileSync(`${file}.copy`).toString('latin1');
-  assert.deepEqual(live.filter(({ mark }) => !bytes.includes(`${mark};`)), []);
-  assert.deepEqual(dead.filter((mark) => bytes.includes(`${mark};`)), []);
-});
+  return { live: live.map((entry) => entry.mark), dead };
+}
 
 const main = fileURLToPath(new URL('../src/copy.ts', import.meta.url));
 
