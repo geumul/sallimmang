@@ -6,11 +6,13 @@
 // of its own. The copy gets its name last: half a copy never looks like one, and an empty file would open as a brand
 // new sallimmang.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, fdatasync, openSync, closeSync, renameSync, rmSync } from 'node:fs';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { APPLICATION_ID } from './store.ts';
+
+// "SLMG" in ASCII.
+export const APPLICATION_ID = 0x534c4d47;
 
 export class CopyError extends Error {}
 
@@ -74,6 +76,18 @@ export async function copyFileOf(path: string, to: string): Promise<void> {
   }
 }
 
+// Before anybody's connected, so nobody waits for it and one step is enough. `path` isn't written to.
+export function copyBeforeStart(path: string, to: string): void {
+  dropParts(to);
+  try {
+    const run = spawnSync(process.execPath, [cleaner, path, cleanOf(to)], { encoding: 'utf8' });
+    if (run.status !== 0) throw new CopyError(run.stderr.trim() || 'it was stopped halfway');
+    renameSync(cleanOf(to), to);
+  } finally {
+    dropParts(to);
+  }
+}
+
 async function roughCopy(db: DatabaseSync, to: string): Promise<void> {
   // Pushed to the disk as it grows. Left to the end, that's one long push with the database held.
   let file: number | undefined;
@@ -118,6 +132,6 @@ async function clean(from: string, to: string): Promise<void> {
   if (code !== 0) throw new Error(said.trim() || 'it was stopped halfway');
 }
 
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

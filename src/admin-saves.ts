@@ -3,7 +3,7 @@
 // entry form (see admin-entries.ts).
 
 import { html, type Html } from './html.ts';
-import { layout } from './admin-pages.ts';
+import { inCopiesToo, layout } from './admin-pages.ts';
 import { who } from './admin-deleted.ts';
 import { DAYS_KEPT, SAVES_KEPT, type Entry, type TypeRecord, type Writer } from './store.ts';
 import { personTime } from './person-time.ts';
@@ -92,7 +92,7 @@ export function removeSavesPage(type: TypeRecord, entry: Entry, name: string, co
   const all = count === 1 ? 'The earlier save' : `All ${count} earlier saves`;
   return layout(
     'Delete earlier saves?',
-    html`<h1>Delete earlier saves?</h1>
+    (copies) => html`<h1>Delete earlier saves?</h1>
 ${
   stale
     ? html`<div role="alert" tabindex="-1" autofocus>
@@ -100,6 +100,7 @@ ${
 <p><a href="${list}">Look at the earlier saves again</a>, then decide.</p>
 </div>`
     : html`<p>${all} of "${name}" will be gone. The entry stays as it is now. This can't be undone.</p>
+${inCopiesToo(copies)}
 <form method="post" action="${list}/remove">
 <input type="hidden" name="version" value="${entry.version}">
 <p><button>Delete earlier saves</button></p>

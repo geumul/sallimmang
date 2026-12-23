@@ -21,6 +21,7 @@ test('defaults: this machine only, port 3000 and a database file in the working 
     host: '127.0.0.1',
     port: 3000,
     dbPath: 'sallimmang.sqlite',
+    copies: undefined,
   });
 });
 
@@ -30,6 +31,7 @@ test('port and database path come from the environment', () => {
     host: '127.0.0.1',
     port: 8080,
     dbPath: '/data/x.sqlite',
+    copies: undefined,
   });
 });
 
@@ -52,4 +54,14 @@ test('the host comes from SALLIMMANG_HOST, and blank counts as not set', () => {
 
 test('a HOST the shell set on its own does not open the server to the network', () => {
   assert.equal(loadConfig({ SALLIMMANG_PASSWORD: 'pw', HOST: 'my-laptop.local' }).host, '127.0.0.1');
+});
+
+test('a folder for the copies, at 3 unless it says another hour', () => {
+  const copies = (env: Record<string, string>) => loadConfig({ SALLIMMANG_PASSWORD: 'pw', ...env }).copies;
+  assert.deepEqual(copies({ SALLIMMANG_COPY_TO: '/mnt/backup' }), { folder: '/mnt/backup', hour: 3 });
+  assert.deepEqual(copies({ SALLIMMANG_COPY_TO: '/mnt/backup', SALLIMMANG_COPY_HOUR: '0' }), { folder: '/mnt/backup', hour: 0 });
+  assert.equal(copies({ SALLIMMANG_COPY_TO: ' ' }), undefined);
+  for (const bad of ['24', '3:30', 'night', '-1']) {
+    assert.throws(() => copies({ SALLIMMANG_COPY_TO: '/mnt', SALLIMMANG_COPY_HOUR: bad }), ConfigError, bad);
+  }
 });

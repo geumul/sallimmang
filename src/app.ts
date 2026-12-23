@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { admin } from './admin.ts';
 import { api } from './api.ts';
 import { pictures } from './pictures.ts';
+import type { CopyNotes } from './copies.ts';
 import type { Store } from './store.ts';
 
 export type AppOptions = {
@@ -9,6 +10,8 @@ export type AppOptions = {
   // The admin password, from config. The admin is the only way to make types and tokens in the browser.
   password: string;
   logger?: boolean;
+  // What the admin says about the nightly copies.
+  copies?: () => CopyNotes;
   // Test-only: how long a wrong admin password waits. See admin.ts.
   wrongGuessDelayMs?: number;
 };
@@ -25,6 +28,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     prefix: '/admin',
     store: options.store,
     password: options.password,
+    copies: options.copies,
     wrongGuessDelayMs: options.wrongGuessDelayMs,
   });
 

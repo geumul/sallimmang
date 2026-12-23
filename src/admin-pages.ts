@@ -1,13 +1,15 @@
 // The admin's pages. Every one is server-rendered through the html helper, so nothing typed by a person
 // reaches the page unescaped. Works without JavaScript; nothing here needs it.
 
-import { html, type Html } from './html.ts';
+import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
 import type { FieldDef, Opens, Token, TypeRecord } from './store.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
 import { VERSION } from './version.ts';
+import { COPIES_KEPT, type CopyNotes } from './copies.ts';
+import { MONTHS } from './person-time.ts';
 
 // One row of the type form: an existing field (visible or removed) or a new one.
 export type FieldRow = {
@@ -178,8 +180,9 @@ const KIND_NAMES: Record<string, string> = {
   reference: 'Reference',
 };
 
-export function layout(title: string, body: Html, signedIn: boolean): Html {
-  return html`<!doctype html>
+// `body` can say something about the nightly copies. They're only known when the page is sent, see sendHtml.
+export function layout(title: string, body: Html | ((copies: CopyNotes) => Html), signedIn: boolean): Html {
+  const write = (copies: CopyNotes) => html`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -195,18 +198,51 @@ ${signedIn ? nav() : ''}
 </div>
 </header>
 <main>
-${body}
+${signedIn ? copyFailed(copies) : ''}
+${typeof body === 'function' ? body(copies) : body}
 </main>
-${signedIn ? footer() : ''}
+${signedIn ? footer(copies) : ''}
 </body>
 </html>`;
+  return new LatePage(write, { on: false });
 }
 
 // Only for somebody who's logged in: a stranger doesn't need to know which version this is.
-function footer(): Html {
+function footer(copies: CopyNotes): Html {
   return html`<footer>
+<p>${copyLine(copies)}</p>
 <p>sallimmang ${VERSION}. Something wrong or missing? <a href="https://github.com/geumul/sallimmang/issues" rel="noreferrer">Tell us on GitHub</a>, where anyone can read it.</p>
 </footer>`;
+}
+
+function copyLine({ on, last, failed }: CopyNotes): string {
+  if (!on) return 'No copies are being made.';
+  if (last) return `Last copy: ${dayAndTime(last)}.`;
+  return failed ? "There's no copy yet." : 'The first copy is being made.';
+}
+
+function copyFailed({ last, failed }: CopyNotes): Html {
+  if (!failed) return html``;
+  return html`<div role="alert">
+<p>The copy of ${dayAndTime(failed.at)} wasn't made. ${failed.why} It's tried again every hour.</p>
+<p>${last ? `The last good copy is from ${dayAndTime(last)}.` : "There's no good copy yet."}</p>
+</div>`;
+}
+
+// For the pages that take something out for good.
+export function inCopiesToo({ on }: CopyNotes): Html {
+  return on ? html`<p>The copies made before now still have it, for up to ${COPIES_KEPT} days more.</p>` : html``;
+}
+
+// On the server's clock, like the hour they set for it.
+function dayAndTime(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const time = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  const now = new Date();
+  const daysAgo = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n).toDateString();
+  if (at.toDateString() === daysAgo(0)) return `today ${time}`;
+  if (at.toDateString() === daysAgo(1)) return `yesterday ${time}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}, ${time}`;
 }
 
 function nav(): Html {
@@ -476,9 +512,10 @@ export function purgePage(type: TypeRecord, field: FieldDef, count: number, refu
   const back = `/admin/types/${type.key}`;
   return layout(
     title,
-    refusal === undefined
+    (copies) => refusal === undefined
       ? html`<h1>${title} from ${count === 1 ? '1 entry' : `${count} entries`}?</h1>
 <p>This can't be undone. The field stays removed. Nothing else in the entries changes.</p>
+${inCopiesToo(copies)}
 ${
   deleted === 0
     ? ''

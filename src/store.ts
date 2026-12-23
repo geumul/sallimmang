@@ -11,6 +11,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import { APPLICATION_ID, copyBeforeStart, copyDatabase, messageOf } from './store-copy.ts';
 
 export class StoreError extends Error {}
 
@@ -352,6 +353,11 @@ export class Store {
   // see store-copy.ts.
   close(): void {
     this.#db.close();
+  }
+
+  // A whole copy, while everything goes on. See store-copy.ts.
+  copyTo(file: string): Promise<void> {
+    return copyDatabase(this.#db, file);
   }
 
   // Runs fn in one transaction. Nested calls join the outer transaction, so a rule check and the
@@ -962,13 +968,12 @@ function now(): string {
 }
 
 // Identifies our files, so a SQLite file that belongs to something else is never given our tables.
-// "SLMG" in ASCII.
-export const APPLICATION_ID = 0x534c4d47;
-
 // Opens the file, or creates it in an empty file. Refuses a file written by a newer release, so an old
 // release never writes to a layout it does not understand, and refuses any file that is not ours
 // before it writes anything to it.
-export function openStore(path: string): Store {
+//
+// `copyTo` says where a copy goes before an older file gets a new layout. If that can't be made, the file is left alone.
+export function openStore(path: string, copyTo?: (layout: number) => string): Store {
   let db: DatabaseSync;
   try {
     // Waits out a reader (a backup script, a SQLite viewer) instead of failing with "database is locked".
@@ -1009,6 +1014,7 @@ export function openStore(path: string): Store {
       throw new StoreError(`could not switch ${path} to rollback-journal mode (it is ${mode.journal_mode})`);
     }
     if (version < SCHEMA_VERSION) {
+      if (version > 0 && copyTo) copyFirst(path, copyTo(version));
       // One transaction, so a start that dies halfway leaves the file as it was.
       db.exec(
         `BEGIN IMMEDIATE;${MIGRATIONS.slice(version).join('')}` +
@@ -1022,6 +1028,18 @@ export function openStore(path: string): Store {
     db.close();
     if (error instanceof StoreError) throw error;
     throw cannotOpen(path, error);
+  }
+}
+
+function copyFirst(path: string, to: string): void {
+  try {
+    copyBeforeStart(path, to);
+  } catch (error) {
+    throw new StoreError(
+      `this version changes the layout of ${path}, and the copy that comes first couldn't be made at ${to}: ${messageOf(error)}. ` +
+        'Nothing was changed. Check that the folder is there and the disk has room, then start again. ' +
+        'To go on without a copy, start once without SALLIMMANG_COPY_TO.',
+    );
   }
 }
 
@@ -1052,8 +1070,4 @@ function nextStep(error: unknown): string {
 function scalar(db: DatabaseSync, sql: string): number {
   const row = db.prepare(sql).get() as Record<string, number>;
   return Object.values(row)[0]!;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

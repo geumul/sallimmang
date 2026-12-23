@@ -9,6 +9,8 @@ File layout: 6.
 
 It adds a table for pictures and changes nothing that's in your file. There's nowhere to put a picture yet.
 
+- A copy every night: put a folder in `SALLIMMANG_COPY_TO`. It keeps the last seven, and the admin says when the last one was
+  made or why it failed. Before a new version changes your file's layout, it puts a copy there first.
 - `npm run copy` makes a copy of your file, also while sallimmang is running. That's the copy to keep, and the one to give
   to somebody.
 - Stopping is quick now, also with a big file. It used to write the whole file new, to wipe the last bits of what you

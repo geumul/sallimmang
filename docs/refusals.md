@@ -901,6 +901,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > sallimmang: PORT must be a whole number from 0 to 65535. It is set to "http".
 
+**An hour for the copies that is not one**
+
+> sallimmang: SALLIMMANG\_COPY\_HOUR must be a whole number from 0 to 23, like 3 for three at night. It is set to "3:30".
+
 **The port is taken**
 
 > sallimmang: port 3000 is already in use. Set PORT to another one and start again, for example PORT=3001.
@@ -932,6 +936,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **The database file is cut short**
 
 > sallimmang: could not open /home/you/cut.sqlite: database disk image is malformed. If your data is in this file, it is damaged: put a copy you saved earlier in its place. If not, point SALLIMMANG\_DB at a different file.
+
+**The copy before a new layout cannot be made**
+
+> sallimmang: this version changes the layout of /home/you/older.sqlite, and the copy that comes first couldn't be made at /home/you/missing/sallimmang-before-layout-5-2026-12-24-0300.sqlite: unable to open database: /home/you/missing/sallimmang-before-layout-5-2026-12-24-0300.sqlite.2.part. Nothing was changed. Check that the folder is there and the disk has room, then start again. To go on without a copy, start once without SALLIMMANG\_COPY\_TO.
 
 **Another program is holding the database**
 

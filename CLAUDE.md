@@ -62,6 +62,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   the main file alone misses them without a word.
 - **Stop it first, or use the copy sallimmang makes. Never `cp` a running one** (#135). Nor one with a `-journal` next to
   it: killed in the middle of a 30,000-row write, 12 of 12 such copies were corrupt. A copy gets its real name last.
+- The nightly copies (`copies.ts`) are told by the files in the folder, not by a note that one was made. Nothing in there is
+  thrown away that we didn't name.
 - Stopping is quick, whatever the size of the file: `docker stop` kills after 10 seconds. What `secure_delete` misses is
   left out of the copies, not wiped at the stop.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
