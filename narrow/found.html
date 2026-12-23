@@ -1,0 +1,157 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+:root { color-scheme: light dark; --ground: #f5f4ef; --surface: #fff; --ink: #1c2324; --muted: #556062; --line: #d8dcd7; --edge: #737e80; --accent: #0d5c63; --on-accent: #fff; --danger: #a40000; --ok: #1c6b1c; }
+@media (prefers-color-scheme: dark) {
+:root { --ground: #121718; --surface: #1b2223; --ink: #e7ecea; --muted: #a6b1b1; --line: #333e3f; --edge: #758486; --accent: #7fcfcf; --on-accent: #062628; --danger: #ff8f85; --ok: #85d18f; }
+}
+body { overflow-wrap: anywhere; font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; background: var(--ground); color: var(--ink); }
+header { background: var(--surface); border-bottom: 1px solid var(--line); }
+header > div, main, footer { box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: 0.5rem 1rem; }
+header > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
+header p { margin: 0.5rem 0; font-weight: 700; }
+header p a { color: var(--ink); text-decoration: none; }
+header button { border-color: var(--edge); color: var(--ink); font-weight: 400; }
+main { padding-top: 1rem; padding-bottom: 3rem; }
+footer { color: var(--muted); font-size: 0.9rem; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.25rem; margin: 2rem 0 0.5rem; }
+a { color: var(--accent); text-underline-offset: 0.2em; }
+fieldset { margin: 1rem 0; min-width: 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+legend { font-weight: 700; padding: 0 0.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+nav ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
+nav form { margin: 0; }
+input, select, textarea, button { font: inherit; }
+/* Long text grows with what is in it, so nobody writes through a slot (#177). Where field-sizing is unknown it is rows. */
+textarea[name^=f_] { field-sizing: content; min-height: 8lh; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: 0.4rem 0.6rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
+[aria-invalid=true] { outline: 2px solid var(--danger); }
+button, .button { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 2.75rem; padding: 0.25rem 1rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer; }
+button.main, .button.main { background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+dt { color: var(--muted); }
+dd { margin: 0 0 0.75rem; white-space: pre-wrap; }
+img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
+.quiet { color: var(--muted); }
+.find { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: 1.5rem 0 1rem; }
+.find label { flex-basis: 100%; font-weight: 600; }
+.find input { flex: 1; width: auto; min-width: 0; }
+/* It has the keyboard only so that it's read out. There's nothing to press, and a ring makes it look like a second box. */
+#found:focus-visible { outline: none; }
+.formatted { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
+/* The box for formatted text, see box.ts. A browser writes the size and colour of a heading into words that come out of one,
+   and none of that is saved: so it doesn't show either. */
+.rich { margin: 1em 0; }
+.rich [hidden] { display: none !important; }
+.box { box-sizing: border-box; min-height: 8lh; padding: 0.4rem 0.6rem; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; white-space: pre-wrap; }
+.box > :first-child { margin-top: 0; }
+.box > :last-child { margin-bottom: 0; }
+.box * { color: inherit !important; background: none !important; font-family: inherit !important; }
+.box :is(span, b, strong, i, em, font, a) { font-size: inherit !important; line-height: inherit !important; }
+.box a { color: var(--accent) !important; }
+.box blockquote, .formatted blockquote { margin: 1rem 0; padding-left: 0.75rem; border-left: 4px solid var(--edge); }
+.box blockquote + blockquote { margin-top: -1rem; padding-top: 1rem; }
+.compared .box a::after { content: " (" attr(href) ")"; }
+.tools { position: sticky; top: 0; z-index: 1; padding: 0.5rem 0; background: var(--surface); }
+.tools [role=toolbar] { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.tools button { min-height: 2.25rem; padding: 0 0.4rem; border: 1px solid var(--edge); color: var(--ink); font-weight: 400; }
+.tools button[aria-pressed=true], .tools button[aria-expanded=true] { background: var(--ink); color: var(--surface); text-decoration: underline; }
+.tools button[aria-disabled=true] { color: var(--muted); border-style: dashed; cursor: default; }
+.tools .address { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; margin-top: 0.25rem; }
+.tools .address input { flex: 1; width: auto; min-width: 10rem; min-height: 2.25rem; }
+.tools .address [role=alert] { flex-basis: 100%; border: 0; padding: 0; margin: 0; color: var(--danger); }
+.rich .pasted { margin: 0; padding: 0; border: 0; }
+.rich .pasted:not(:empty) { margin-top: 0.25rem; }
+.sheet .rich span[id$=-error] { display: block; }
+.rich span[id$=-marks] { color: var(--muted); font-size: 0.9rem; }
+/* A white sheet for what a person fills in or reads through. */
+.sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+dl.sheet { padding-top: 0.75rem; }
+.sheet label { display: inline-block; margin-bottom: 0.25rem; font-weight: 600; }
+.sheet .picks label { font-weight: 400; }
+.sheet .picks label:has(> input[type=radio]) { display: flex; align-items: baseline; gap: 0.25rem; }
+.sheet .picks label[for] { font-weight: 600; }
+.sheet .picks span.find { margin: 0; }
+.sheet label span { color: var(--muted); font-weight: 400; }
+.sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
+.sheet span[id$=-error] { display: inline-block; margin-top: 0.25rem; color: var(--danger); }
+.sheet select ~ a { display: inline-block; margin-top: 0.35rem; }
+.sheet p:has(> button) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.rows { list-style: none; margin: 1rem 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.rows li { position: relative; padding: 0.75rem 1rem; border-top: 1px solid var(--line); }
+.rows li:first-child { border-top: 0; }
+/* Only a row that opens something lights up. */
+.rows li:has(> a):hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+/* Not flex: NVDA reads each flex item as a line of its own, so a row took two presses to get past. */
+.rows a { display: block; text-decoration: none; }
+.rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
+.rows li > a:first-child:focus-visible { outline: none; }
+.rows li > a:first-child:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 7px; }
+.rows b { margin-right: 1rem; font-size: 1.1rem; }
+.rows .when { display: inline-block; }
+.rows .when, .rows p { color: var(--muted); font-size: 0.9rem; }
+.rows p { margin: 0.15rem 0 0; }
+.rows form { margin: 0.5rem 0 0; }
+.types li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
+.types li > a:first-child { font-size: 1.1rem; font-weight: 700; }
+.types li > a + a { position: relative; padding: 0.25rem 0; text-decoration: underline; }
+.sheet h2 { margin-top: 0.75rem; }
+.field { margin: 0.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.field > summary { padding: 0.75rem 1rem; cursor: pointer; }
+.field > summary b { margin-right: 0.75rem; font-size: 1.1rem; }
+.field > fieldset { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
+.field:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked) > summary .if-unticked { display: none }
+.field:not(:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked)) > summary .if-ticked { display: none }
+.hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
+fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
+fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at) { display: none }
+[role=alert], [role=status] { border: 2px solid var(--danger); border-left-width: 6px; border-radius: 6px; background: var(--surface); padding: 0.25rem 1rem; margin: 1rem 0; }
+[role=status] { border-color: var(--ok); }
+/* A new token's secret: one click takes all of it. */
+[role=status] p > code { user-select: all; font-size: 1.1rem; }
+[role=status] details { margin: 1rem 0 0.75rem; }
+[tabindex]:focus { outline-offset: 2px; }
+
+:root { --water: #0d5c63; --on-water: #fff; }
+@media (prefers-color-scheme: dark) { :root { --water: #0f3438; --on-water: #e7ecea; } }
+header { background: var(--water); color: var(--on-water); border: 0; --behind: var(--water); }
+/* The net: a scalloped edge under the water band. */
+header { position: relative; }
+header::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 7px; background: radial-gradient(circle at 50% 0, var(--water) 6px, transparent 7px) 0 0 / 16px 7px repeat-x; pointer-events: none; }
+header p a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; color: var(--on-water); font: 700 1.3rem/1 ui-serif, Georgia, serif; }
+header a, header li { color: var(--on-water); }
+header nav a { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2.75rem; }
+header nav a[aria-current=page] { font-weight: 700; text-decoration-thickness: 3px; }
+header nav a:not([aria-current]) { text-decoration: none; }
+header button { gap: 0.35rem; background: transparent; border-color: color-mix(in srgb, var(--on-water) 60%, transparent); color: var(--on-water); }
+header :focus-visible { outline-color: var(--on-water); }
+h1, h2, .rows b { font-family: ui-serif, Georgia, serif; }
+.icon { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; }
+a.button, button { gap: 0.4rem; }
+.new { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+h2 .icon { margin-right: 0.35rem; }
+.setup li > a:first-child { font-size: 1.1rem; font-weight: 700; }
+
+details { margin: .75rem 0; } summary { min-height: 2.75rem; display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+summary::before { content: "▸"; } details[open] summary::before { content: "▾"; }
+.on { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+.on a { display: block; border: 1px solid currentColor; border-radius: 999px; padding: .5rem .9rem; text-decoration: none; }
+.days { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; } .days input { width: 100%; box-sizing: border-box; }
+input[type=text], select { width: 100%; box-sizing: border-box; font: inherit; min-height: 2.75rem; }
+</style><header><div><p><a href="#"><svg class="mark" width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><clipPath id="bag30"><path d="M5 7c0 14 2 22 11 22s11-8 11-22z"/></clipPath><path clip-path="url(#bag30)" stroke-width="0.8" opacity=".55" d="M0 10l24 24M8 10l24 24M32 10L8 34M24 10L0 34"/><ellipse cx="16" cy="7" rx="11" ry="3.5"/><path d="M5 7c0 14 2 22 11 22s11-8 11-22"/><path d="M9 19c3-4.5 8-4.5 10.5-.5l4-3v7l-4-3c-2.5 4-7.5 4-10.5-.5z" fill="currentColor" stroke="var(--behind, #f5f4ef)" stroke-width="1.2" stroke-linejoin="round"/></svg>sallimmang</a></p><nav aria-label="Admin"><ul role="list">
+<li><a href="#" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg>Writing</a></li>
+
+<li><span class="hush">Logged in as </span>Priya</li>
+<li><form><button><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9"/></svg>Log out</button></form></li></ul></nav></div></header><main><h1>Article entries</h1><p class="actions"><a class="button main" href="#">Add an entry</a></p><form role="search">
+<p><label>Find an entry by words in it<br><input type="text" value="storm"></label></p>
+<details><summary>Narrow by Writer, Section, Date</summary>
+<p><label>Writer<br><select><option>Priya Raman</option></select></label></p><p><label>Section<br><select><option>Any</option></select></label></p>
+<p>Date, like 2026-12-28</p>
+<div class="days"><label>From<input type="text" value="2026-12-01"></label><label>To<input type="text" value=""></label></div>
+</details>
+<p><button class="main">Find</button></p></form>
+<p>3 entries, soonest Date first.</p>
+<ul class="on" role="list"><li><a href="#">“storm” <span aria-hidden="true">×</span></a></li><li><a href="#">Writer: Priya Raman <span aria-hidden="true">×</span></a></li><li><a href="#">From 2026-12-01 <span aria-hidden="true">×</span></a></li></ul>
+<p><a href="#">Show all entries</a></p>
+<ul class="rows" role="list"><li><a href="#"><b>Storm Arwen: what reopened</b> <span class="when">Date Wednesday 2026-12-02</span></a></li><li><a href="#"><b>Ferries stay in as storms build</b> <span class="when">Date Monday 2026-12-14</span></a></li><li><a href="#"><b>After the storm, the sandbags</b> <span class="when">Date Tuesday 2026-12-22</span></a></li></ul></main>
