@@ -69,10 +69,10 @@ function hidden(body: string): Record<string, string> {
 
 test('the entry list links to the paste page, which names the fields', async (t) => {
   const { get, open } = await setUp(t);
-  assert.match((await get('/admin/types/recipe/entries')).body, /href="\/admin\/types\/recipe\/entries\/paste">Paste rows from a spreadsheet</);
+  assert.match((await get('/admin/types/recipe/entries')).body, /href="\/admin\/types\/recipe\/entries\/paste">Paste from a spreadsheet</);
   const id = await open();
   const page = await get(`${PASTE}?id=${id}`);
-  assert.match(page.body, /The fields of &quot;Recipe&quot; are: Title \(required\), Method, Price, Vegan, Cook\./);
+  assert.match(page.body, /The names to use: Title \(required\), Method, Price, Vegan, Cook\./);
 });
 
 test('pasted rows are shown as they will be saved, and nothing is written until the button', async (t) => {
@@ -80,11 +80,16 @@ test('pasted rows are shown as they will be saved, and nothing is written until 
   const text = 'Title\tPrice\tVegan\tCook\r\n"Soup" <b>\t₩12,000\tyes\tAna\r\nBread\t\t\t\r\n';
   const preview = await post(PASTE, { id: await open(), text });
   assert.equal(preview.statusCode, 200);
-  assert.match(preview.body, /2 entries ready to add\. Nothing is saved yet\./);
-  assert.match(preview.body, /<b>Row 2<\/b><p>Title: &quot;Soup&quot; &lt;b&gt; · Price: 12000 · Vegan: Yes · Cook: Ana<\/p>/);
-  assert.match(preview.body, /<b>Row 3<\/b><p>Title: Bread<\/p>/);
+  assert.match(preview.body, /<h1>Add 2 entries to Recipe\?<\/h1>/);
+  assert.match(preview.body, /Nothing has been added yet\./);
+  assert.match(
+    preview.body,
+    /<h2>Row 2<\/h2>\n<dl class="sheet"><dt>Title<\/dt><dd>&quot;Soup&quot; &lt;b&gt;<\/dd><dt>Price<\/dt><dd>12000<\/dd><dt>Vegan<\/dt><dd>Yes<\/dd><dt>Cook<\/dt><dd>Ana<\/dd><\/dl>/,
+  );
+  assert.match(preview.body, /<h2>Row 3<\/h2>\n<dl class="sheet"><dt>Title<\/dt><dd>Bread<\/dd><\/dl>/);
   assert.match(preview.body, /No column for Method, so it stays empty\./);
-  assert.match(preview.body, /<button class="main">Add 2 entries<\/button>/);
+  assert.ok(preview.body.indexOf('>Add 2 entries</button>') < preview.body.indexOf('<h2>Row 2'));
+  assert.match(preview.body, /entries">Cancel, add nothing<\/a>/);
   assert.equal(titles().length, 0);
 
   const done = await post(`${PASTE}/yes`, hidden(preview.body));
@@ -94,17 +99,39 @@ test('pasted rows are shown as they will be saved, and nothing is written until 
   assert.deepEqual(titles().sort(), ['"Soup" <b>', 'Bread']);
 });
 
+test('long text is shown whole with its lines, and one with no line break in its column is warned about', async (t) => {
+  const { store, post, open } = await setUp(t);
+  const long = `Boil.\n${'stir '.repeat(100)}`;
+  const kept = await post(PASTE, { id: await open(), text: `Title\tMethod\r\nSoup\t"${long.replace('\n', '\r\n')}"` });
+  assert.ok(kept.body.includes(`<dd>${long}</dd>`));
+  assert.doesNotMatch(kept.body, /as one line/);
+  // It comes through both steps as written.
+  assert.equal((await post(`${PASTE}/yes`, hidden(kept.body))).statusCode, 303);
+  assert.equal(Array.from(store.allEntries('recipe'))[0]!.data.method, long);
+
+  const flat = await post(PASTE, { id: await open(), text: 'Title\tMethod\nSoup\tBoil. Stir.' });
+  assert.match(flat.body, /copy a cell's lines as one line\. Look through the long ones below\./);
+  const none = await post(PASTE, { id: await open(), text: 'Title\nSoup' });
+  assert.doesNotMatch(none.body, /as one line/);
+});
+
+test('a type with no fields has no way in', async (t) => {
+  const { store, get } = await setUp(t);
+  store.createType({ key: 'empty', label: 'Empty', fields: [] });
+  assert.doesNotMatch((await get('/admin/types/empty/entries')).body, /Paste from a spreadsheet/);
+});
+
 test('the button pressed twice adds once, also from a preview the browser fetched again', async (t) => {
-  const { post, titles, open } = await setUp(t);
+  const { get, post, titles, open } = await setUp(t);
   const sent = { id: await open(), text: 'Title\r\nSoup\r\nBread' };
   const first = hidden((await post(PASTE, sent)).body);
   assert.equal((await post(`${PASTE}/yes`, first)).statusCode, 303);
   const again = await post(`${PASTE}/yes`, first);
-  assert.equal(again.statusCode, 409);
-  assert.match(again.body, /These rows were added before, so nothing was added twice\./);
+  assert.equal(again.headers.location, '/admin/types/recipe/entries?already=1');
+  assert.match((await get(String(again.headers.location))).body, /Those rows were already added\. Nothing was added twice\./);
   // Back to the preview sends the paste form again, and the page is made anew.
   const remade = hidden((await post(PASTE, sent)).body);
-  assert.equal((await post(`${PASTE}/yes`, remade)).statusCode, 409);
+  assert.equal((await post(`${PASTE}/yes`, remade)).headers.location, '/admin/types/recipe/entries?already=1');
   assert.equal(titles().length, 2);
 });
 
@@ -122,17 +149,19 @@ test('the same rows from a paste page opened anew are asked for again', async (t
   assert.equal(titles().length, 2);
 });
 
-test('a refused paste keeps what was pasted and lists what to put right', async (t) => {
+test('a refused paste lists what to put right and gives an empty box', async (t) => {
   const { post, titles, open } = await setUp(t);
-  const text = 'Title\tPrice\r\n</textarea>\tten';
-  const res = await post(PASTE, { id: await open(), text });
+  const res = await post(PASTE, { id: await open(), text: 'Title\tPrice\r\n</textarea>\tten' });
   assert.equal(res.statusCode, 422);
+  assert.match(res.body, /Nothing was added\. 1 thing to put right, then copy and paste again\. Row 1 is the row of names\./);
   assert.match(res.body, /<li>Row 2, &quot;Price&quot;: it says &quot;ten&quot;\. /);
-  assert.match(res.body, /<textarea id="rows"[^>]*>\n[^<]*&lt;\/textarea&gt;\tten<\/textarea>/);
+  assert.match(res.body, /<textarea id="cells"[^>]*><\/textarea>/);
+  const two = await post(PASTE, { id: await open(), text: 'Title\tPrice\nSoup\tten\n\t1' });
+  assert.match(two.body, /2 things to put right/);
   assert.equal(titles().length, 0);
 });
 
-test('a type that changed between the preview and the button refuses with the rows kept', async (t) => {
+test('a type that changed between the preview and the button refuses, and adds nothing', async (t) => {
   const { store, post, titles, open } = await setUp(t);
   const preview = await post(PASTE, { id: await open(), text: 'Title\tCook\nSoup\tAna' });
   const [ana] = Array.from(store.allEntries('person'));
@@ -140,7 +169,6 @@ test('a type that changed between the preview and the button refuses with the ro
   const res = await post(`${PASTE}/yes`, hidden(preview.body));
   assert.equal(res.statusCode, 422);
   assert.match(res.body, /No &quot;Person&quot; has that/);
-  assert.match(res.body, /Soup\tAna<\/textarea>/);
   assert.equal(titles().length, 0);
 });
 
@@ -163,11 +191,14 @@ test('a paste is limited by its text, at 1 MB', async (t) => {
   // 9 bytes a syllable in the form: a megabyte of text is still read, and one byte more is not.
   const fits = `Title\n${'가'.repeat(349_523)}`;
   assert.ok(Buffer.byteLength(fits) <= 1024 * 1024);
-  assert.equal((await post(PASTE, { id, text: fits })).statusCode, 200);
+  const preview = await post(PASTE, { id, text: fits });
+  assert.equal(preview.statusCode, 200);
+  // What passed the check page is not too big to add.
+  assert.equal((await post(`${PASTE}/yes`, hidden(preview.body))).statusCode, 303);
   for (const text of [`${fits}가`, 'x'.repeat(5 * 1024 * 1024)]) {
     const res = await post(PASTE, { id, text });
     assert.equal(res.statusCode, 413);
-    assert.match(res.body, /too much to paste in one go/);
+    assert.match(res.body, /too much for one paste, so copy fewer rows/);
   }
 });
 

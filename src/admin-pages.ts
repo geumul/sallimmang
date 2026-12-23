@@ -113,7 +113,7 @@ button, .button { display: inline-flex; align-items: center; box-sizing: border-
 button.main, .button.main { background: var(--accent); color: var(--on-accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 dt { color: var(--muted); }
-dd { margin: 0 0 0.75rem; }
+dd { margin: 0 0 0.75rem; white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
 .quiet { color: var(--muted); }
 /* A white sheet for what a person fills in or reads through. */
@@ -762,7 +762,7 @@ export function pasteTooBigPage(signedIn: boolean): Html {
   return layout(
     'Not added',
     html`<h1>Not added</h1>
-${notice({ message: "That's too much to paste in one go, so nothing was added. It can be 1 MB of text at most. Go back, and paste fewer rows at a time, each time with the row of field names on top." })}`,
+${notice({ message: "Nothing was added. That's too much for one paste, so copy fewer rows at a time." })}`,
     signedIn,
   );
 }

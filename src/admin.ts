@@ -39,7 +39,6 @@ import {
   entryListPage,
   lineEndings,
   ourId,
-  pasteAlreadyPage,
   pastePage,
   pastePreviewPage,
   pickersOf,
@@ -378,7 +377,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, status, entryFormPage({ ...form, newId, pickers: pickersOf(store, form.type) }));
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; before?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string } }>(
     '/types/:key/entries',
     async (request, reply) => {
       const type = store.getType(request.params.key);
@@ -388,7 +387,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
       const page = store.listEntries(type.key, { limit: LIST_SHOWN, before: safe });
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
-      const notes = { deleted: request.query.deleted === '1', added };
+      const notes = { deleted: request.query.deleted === '1', added, already: request.query.already === '1' };
       const names = listNames(store, type, page.entries, 'every');
       const details = rowDetails(store, type, page.entries);
       return sendHtml(reply, 200, entryListPage(type, page, names, details, store.countEntries(type.key), notes));
@@ -462,7 +461,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!sent) return reply;
     const { type, id, text } = sent;
     const read = readPaste(store, type, text);
-    if (!read.ok) return sendHtml(reply, 422, pastePage(type, id, text, read.problems));
+    if (!read.ok) return sendHtml(reply, 422, pastePage(type, id, read.problems));
     return sendHtml(reply, 200, pastePreviewPage(store, type, id, text, read));
   });
 
@@ -475,8 +474,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const result = addPaste(store, type.key, text, paste);
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?added=${result.added}`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
-    if (result.reason === 'already') return sendHtml(reply, 409, pasteAlreadyPage(type));
-    return sendHtml(reply, 422, pastePage(type, id, text, result.problems));
+    // Not an error: what was asked for is there.
+    if (result.reason === 'already') return reply.redirect(`/admin/types/${type.key}/entries?already=1`, 303);
+    return sendHtml(reply, 422, pastePage(type, id, result.problems));
   });
 
   app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string } }>(

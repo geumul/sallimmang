@@ -160,7 +160,7 @@ everything on to `http://127.0.0.1:3000`. There's nothing to set here for that. 
 
 ## Bring in a spreadsheet
 
-Make the type first, with a field for each column you want. Then open its entries, choose **Paste rows from a
+Make the type first, with a field for each column you want. Then open its entries, choose **Paste from a
 spreadsheet**, and paste the cells with the row of field names on top. You see what will be added before anything is
 saved, and it's all of the rows or none. It only adds: it doesn't update what's there.
 
