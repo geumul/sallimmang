@@ -25,14 +25,18 @@ export const FILE_VERSION = 8;
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
 const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4, reference: 5, picture: 6, date_time: 7, rich_text: 8 };
 
-// And what can hold a type with publishing on. Absent is off, as in every older file.
+// And what can hold a type with publishing on, or a text field that is "No two the same". Absent is off, as in every older file.
 const VERSION_OF_PUBLISHING = 8;
+const VERSION_OF_UNIQUE = 8;
 
 function versionFor(types: readonly TypeRecord[]): number {
   let version = 1;
   for (const type of types) {
     if (type.publishing) version = Math.max(version, VERSION_OF_PUBLISHING);
-    for (const field of type.fields) version = Math.max(version, VERSION_OF_KIND[field.kind] ?? FILE_VERSION);
+    for (const field of type.fields) {
+      version = Math.max(version, VERSION_OF_KIND[field.kind] ?? FILE_VERSION);
+      if (field.unique) version = Math.max(version, VERSION_OF_UNIQUE);
+    }
   }
   return version;
 }
@@ -48,6 +52,8 @@ export type FileField = {
   target?: string;
   // Only a choice field has choices. Removed ones are in the file too, so their keys stay taken.
   choices?: FileChoice[];
+  // Only a text field. Absent is off, as in every older file.
+  unique?: boolean;
 };
 export type FileType = { key: string; label: string; fields: FileField[]; publishing?: boolean };
 
@@ -89,6 +95,7 @@ export function writeTypeFile(types: readonly TypeRecord[]): string {
         kind: field.kind,
         required: field.required,
         ...(field.hidden ? { removed: true } : {}),
+        ...(field.unique ? { unique: true } : {}),
         ...(field.target === undefined ? {} : { target: field.target }),
         ...(field.choices === undefined
           ? {}
@@ -181,7 +188,7 @@ function readType(value: unknown, i: number): FileType {
   const fields = value.fields.map((field: unknown, n): FileField => {
     const spot = `Field ${n + 1} of "${key}"`;
     if (!isObject(field)) throw new NotReadable(`${spot} has to be an object, in { }.`);
-    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed', 'target', 'choices'], spot);
+    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed', 'target', 'choices', 'unique'], spot);
     const choices = 'choices' in field ? readChoices(field.choices, spot) : undefined;
     return {
       key: textIn(field, 'key', spot),
@@ -189,6 +196,7 @@ function readType(value: unknown, i: number): FileType {
       kind: textIn(field, 'kind', spot),
       required: yesNoIn(field, 'required', spot),
       removed: yesNoIn(field, 'removed', spot),
+      ...(yesNoIn(field, 'unique', spot) ? { unique: true } : {}),
       ...('target' in field ? { target: textIn(field, 'target', spot) } : {}),
       ...(choices === undefined ? {} : { choices }),
     };
@@ -320,6 +328,7 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
         required: field.required,
         ...(has.has(field.key) ? { from: field.key } : {}),
         ...(field.target === undefined ? {} : { target: field.target }),
+        ...(field.unique ? { unique: true } : {}),
       };
       if (field.choices !== undefined) {
         const had = new Set(before?.fields.find((f) => f.key === field.key)?.choices?.map((choice) => choice.key));
@@ -332,11 +341,12 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
     });
   const removed = type.fields
     .filter((field) => field.removed)
-    .map(({ key, label, kind, required, target, choices }) => ({
+    .map(({ key, label, kind, required, target, choices, unique }) => ({
       key,
       label,
       kind,
       required,
+      ...(unique ? { unique: true } : {}),
       ...(target === undefined ? {} : { target }),
       ...(choices === undefined ? {} : { choices: choices.map(({ key, label, removed }) => ({ key, label, hidden: removed })) }),
     }));
@@ -355,8 +365,8 @@ function visible(fields: readonly FieldDef[]): FieldDef[] {
 // only here stays removed, and doesn't count as a difference.
 function isSame(here: TypeRecord, there: FileType): boolean {
   // Choices are part of a field's shape: the visible ones, in order.
-  const shape = (field: { key: string; label: string; kind: string; required: boolean; target?: string; choices?: { key: string; label: string }[] }) =>
-    JSON.stringify([field.key, field.label, field.kind, field.required, field.target, (field.choices ?? []).map((c) => [c.key, c.label])]);
+  const shape = (field: { key: string; label: string; kind: string; required: boolean; unique?: boolean; target?: string; choices?: { key: string; label: string }[] }) =>
+    JSON.stringify([field.key, field.label, field.kind, field.required, field.unique === true, field.target, (field.choices ?? []).map((c) => [c.key, c.label])]);
   const mine = visible(here.fields).map((field) => shape({ ...field, choices: field.choices?.filter((c) => !c.hidden) }));
   const theirs = there.fields
     .filter((field) => !field.removed)
