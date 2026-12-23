@@ -19,11 +19,13 @@ JavaScript, nothing fetched from elsewhere, and the computer's own font.
 - **A saved field** on the type form is folded to one line (`.field`): its name, its kind, and whether it's required,
   removed or about to be. A refusal about it opens it; one that points at no box opens them all. New fields aren't folded.
 - **A red border** (`role="alert"`) is a refusal. **A green one** (`role="status"`) says something happened.
+- **What a person fills in or reads through** sits on a sheet (`class="sheet"`). In a form there, the label is bold, how
+  to write something is muted, and what's wrong with a box is under it in the refusal's colour.
 - **Words** are for somebody who doesn't code. What only a program needs (a key) goes in a closed `<details>` whose
   summary shows the value, open when a refusal is about it (`keyBox`).
 - **Check a change** at 375px wide, in light and dark, and with the keyboard alone.
 
 ## Done so far
 
-The header, colours, buttons, boxes and messages are on every page. The types page, the entry list and the type form are
-laid out. The entry form, tokens and the file pages still have their old layout.
+The header, colours, buttons, boxes and messages are on every page. The types page, the entry list, the type form, the
+entry form and the delete page are laid out. Tokens and the file pages still have their old layout.
