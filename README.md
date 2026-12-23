@@ -3,8 +3,8 @@
 살림망, the keepnet you hang off the boat so the catch stays alive. 살림 is also housekeeping.
 
 A home for structured data that you run yourself. Describe a kind of thing in the browser, fill it in, read and
-write it from any app with a token. One process, one file on disk. To leave, stop it and
-copy the file.
+write it from any app with a token. One process, one file on disk. To leave, take a
+copy of the file.
 
 ## Quickstart
 
@@ -232,18 +232,32 @@ The file is plain JSON, so it can live in git next to the app that uses it.
 
 ## Your data is one file
 
-Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and the entries deleted in the last 30 days. To back it up or move it, **stop sallimmang first**
-(Ctrl+C), then copy the file. Start another sallimmang on the copy and it's all there.
+Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and the entries deleted in the last 30 days. To back
+it up, move it or give it to somebody, make a copy. Open a terminal in the `sallimmang` folder and type:
 
-Giving the file to somebody else? **Deleted entries are in it for 30 days.** To leave one out, open it under Deleted
-entries and choose **Delete for good**.
+```
+npm run copy
+```
+
+The last line says where the copy is. Start another sallimmang on it and everything's there. To put it somewhere else, on another
+disk say, name the file: `npm run copy /media/usb/monday.sqlite`. If you start sallimmang with `SALLIMMANG_DB`, set that
+here too.
+
+sallimmang can keep running while you do this, also after a crash. If scripts save so often that the copy never gets through, it
+tells you to stop sallimmang first.
+
+**Don't copy `sallimmang.sqlite` by hand while sallimmang runs,** or when there's a `sallimmang.sqlite-journal` next to it. That
+copy can be broken, and you'd find out the day you need it.
+
+Giving the copy to somebody else? **Deleted entries are in it for 30 days.** To leave one out, open it under Deleted
+entries and choose **Delete for good** before you copy.
 
 **What was saved over is in it too,** and the last 20 saves of an entry don't run out. A phone number you replaced is
-still there: open the entry, then **Earlier saves**, and choose **Delete earlier saves**. After either one, stop
-sallimmang: that's when the last of it gets wiped from the file. What was in a field you removed from a type stays until you choose **Remove its values** on that type's page.
+still there: open the entry, then **Earlier saves**, and choose **Delete earlier saves**. What was in a field you removed
+from a type stays until you choose **Remove its values** on that type's page.
 
-If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
-the copy can be broken.
+After any of these, give them what `npm run copy` makes and not `sallimmang.sqlite` itself: a little of what you deleted can stay
+behind in there, and the copy leaves it out.
 
 **Before you update sallimmang,** stop it and copy the file. A newer version may change how the file is laid out when it
 first starts, and after that the older one won't open it. [CHANGES.md](CHANGES.md) says when that

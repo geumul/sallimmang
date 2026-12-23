@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.ts';
 import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
+import { BUSY } from '../src/store-copy.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
@@ -24,6 +25,7 @@ import { FILE_VERSION } from '../src/type-file.ts';
 
 const file = fileURLToPath(new URL('../docs/refusals.md', import.meta.url));
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
+const copier = fileURLToPath(new URL('../src/copy.ts', import.meta.url));
 
 const PASSWORD = 'correct horse';
 const PASTE_ID = '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d';
@@ -675,6 +677,30 @@ async function collect(t: TestContext): Promise<string> {
       'The database is from a newer sallimmang',
       start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 9') }),
     );
+  }
+
+  section('Copying the file');
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'sallimmang-refusals-'));
+    const copy = (from: string, to: string): string => {
+      const env = { PATH: process.env.PATH, SALLIMMANG_DB: join(dir, from) };
+      const run = spawnSync(process.execPath, [copier, join(dir, to)], { env, encoding: 'utf8', timeout: 10_000 });
+      assert.equal(run.status, 1, run.stderr);
+      return run.stderr.trim().replaceAll(dir, '/home/you');
+    };
+    openStore(join(dir, 'sallimmang.sqlite')).close();
+    writeFileSync(join(dir, 'monday.sqlite'), '');
+    writeFileSync(join(dir, 'notes.txt'), 'buy more rope\n'.repeat(100));
+    const other = new DatabaseSync(join(dir, 'other.sqlite'));
+    other.exec('CREATE TABLE a (b)');
+    other.close();
+    say('There is a file with that name', copy('sallimmang.sqlite', 'monday.sqlite'));
+    say('A folder that does not exist', copy('sallimmang.sqlite', 'missing/tuesday.sqlite'));
+    say('There is nothing to copy', copy('nothing.sqlite', 'tuesday.sqlite'));
+    say('The file is something else', copy('notes.txt', 'tuesday.sqlite'));
+    say('The file belongs to another program', copy('other.sqlite', 'tuesday.sqlite'));
+    // Takes half a minute of saves from another process, so it is asked for directly.
+    say('Saves come in faster than it can copy', `sallimmang: ${BUSY}`);
   }
 
   // Ids differ on every run.

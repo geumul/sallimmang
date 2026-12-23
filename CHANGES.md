@@ -3,6 +3,15 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 5, same as before.
+
+- `npm run copy` makes a copy of your file, also while sallimmang is running. That's the copy to keep, and the one to give
+  to somebody.
+- Stopping is quick now, also with a big file. It used to write the whole file new, to wipe the last bits of what you
+  deleted. The copies leave those out instead.
+
 ## 0.1.0
 
 File layout: 5.

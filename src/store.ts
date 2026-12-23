@@ -1,4 +1,5 @@
-// The only module that knows SQLite exists. Everything else talks to the database through this file.
+// The only module that knows SQLite exists, with store-copy.ts next to it. Everything else talks to the database through
+// this file.
 //
 // The database file is the export, so it is kept in rollback-journal mode (`delete`), not WAL: after a
 // commit the main file holds everything, so stop the server, then copy that one file: that is a full backup.
@@ -310,18 +311,11 @@ export class Store {
     this.layoutBefore = layoutBefore;
   }
 
-  // `secure_delete` misses what SQLite moved from one page to another, a few values in a thousand. Writing the whole
-  // file new gets those too, and anything deleted before it was on. False when that couldn't be done, because
-  // something else holds the file or the disk is full: everything's saved, only the leftovers are still there.
-  close(): boolean {
-    try {
-      this.#db.exec('VACUUM');
-      return true;
-    } catch {
-      return false;
-    } finally {
-      this.#db.close();
-    }
+  // Quick, however big the file: whoever stops us may not wait (docker kills after 10 seconds). `secure_delete` misses
+  // what SQLite moved from one page to another, a few values in a thousand, and those stay in here. A copy never has them,
+  // see store-copy.ts.
+  close(): void {
+    this.#db.close();
   }
 
   // Runs fn in one transaction. Nested calls join the outer transaction, so a rule check and the
@@ -878,7 +872,7 @@ function now(): string {
 
 // Identifies our files, so a SQLite file that belongs to something else is never given our tables.
 // "SLMG" in ASCII.
-const APPLICATION_ID = 0x534c4d47;
+export const APPLICATION_ID = 0x534c4d47;
 
 // Opens the file, or creates it in an empty file. Refuses a file written by a newer release, so an old
 // release never writes to a layout it does not understand, and refuses any file that is not ours
@@ -894,7 +888,7 @@ export function openStore(path: string): Store {
   try {
     db.exec('PRAGMA foreign_keys = ON');
     // SQLite leaves what's deleted or saved over lying in the file until something else needs the space. People hand
-    // this file around, so it gets wiped instead. close() does the rest.
+    // this file around, so it gets wiped instead. A copy we make (store-copy.ts) leaves the rest behind.
     db.exec('PRAGMA secure_delete = ON');
     const version = scalar(db, 'PRAGMA user_version');
 

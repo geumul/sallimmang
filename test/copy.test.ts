@@ -3,10 +3,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { copyFileOf } from '../src/store-copy.ts';
 import { openStore, type FieldDef } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { start, withStore } from './server.ts';
@@ -135,7 +139,7 @@ test("what's saved over or deleted, and then removed for good, isn't in the file
 });
 
 // Anouk's mix from #54: SQLite moves rows between pages as they come and go, and the old spot isn't a deleted one.
-test("what's deleted for good isn't left behind where SQLite moved it from, either", () => {
+test("a copy doesn't have what's deleted for good, not even where SQLite moved it from", async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-moved-')), 'data.sqlite');
   let seed = 77;
   const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
@@ -165,12 +169,81 @@ test("what's deleted for good isn't left behind where SQLite moved it from, eith
       }
     }
   });
-  const bytes = readFileSync(file).toString('latin1');
+  await copyFileOf(file, `${file}.copy`);
+  const bytes = readFileSync(`${file}.copy`).toString('latin1');
   assert.deepEqual(live.filter(({ mark }) => !bytes.includes(`${mark};`)), []);
   assert.deepEqual(dead.filter((mark) => bytes.includes(`${mark};`)), []);
 });
 
-test('stopping while something else reads the file still stops, loses nothing, and says the wipe is not done', () => {
+const main = fileURLToPath(new URL('../src/copy.ts', import.meta.url));
+
+function runCopy(db: string, ...args: string[]) {
+  const env = { ...process.env, SALLIMMANG_DB: db, SALLIMMANG_PASSWORD: '' };
+  return spawnSync(process.execPath, [main, ...args], { env, encoding: 'utf8', cwd: dirname(db), timeout: 60_000 });
+}
+
+test('npm run copy while the server is saving: everything saved before it is in there, and nothing half-made is left', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-live-'));
+  const file = join(dir, 'data.sqlite');
+  const secret = withStore(file, (store) => {
+    store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
+    store.transaction(() => {
+      for (let i = 0; i < 2000; i++) store.createEntry('recipe', { name: `${i} ${'x'.repeat(1000)}` });
+    });
+    return issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret;
+  });
+  const server = await start(t, file);
+  const save = async () => {
+    const res = await server.call(secret, 'POST', '/api/types/recipe/entries', { data: { name: 'during' } });
+    assert.equal(res.status, 201);
+    return res.body.id as string;
+  };
+  const before = [await save(), await save()];
+
+  const child = spawn(process.execPath, [main, join(dir, 'copy.sqlite')], { env: { ...process.env, SALLIMMANG_DB: file } });
+  let ended = false;
+  const exit = once(child, 'exit').then(([code]) => ((ended = true), code));
+  while (!ended) {
+    await save();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(await exit, 0);
+  await server.stop();
+
+  assert.deepEqual(readdirSync(dir).sort(), ['copy.sqlite', 'data.sqlite']);
+  withStore(join(dir, 'copy.sqlite'), (store) => {
+    for (const id of before) assert.ok(store.getEntry('recipe', id), id);
+    assert.equal(store.countEntries('recipe') >= 2002, true);
+  });
+});
+
+test('a copy keeps the layout the file has, also one this version would change', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sallimmang-layout-'));
+  const file = join(dir, 'old.sqlite');
+  const old = new DatabaseSync(file);
+  old.exec('PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 3; CREATE TABLE entry (id TEXT)');
+  old.close();
+  const run = runCopy(file, 'copy.sqlite');
+  assert.equal(run.status, 0, run.stderr);
+  for (const path of [file, join(dir, 'copy.sqlite')]) {
+    const db = new DatabaseSync(path);
+    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, 3);
+    db.close();
+  }
+});
+
+test('without a name the copy lands where you are, and says so', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sallimmang-named-')));
+  const file = join(dir, 'data.sqlite');
+  openStore(file).close();
+  const run = runCopy(file);
+  assert.equal(run.status, 0, run.stderr);
+  const [copy] = readdirSync(dir).filter((name) => name !== 'data.sqlite');
+  assert.match(copy!, /^sallimmang-copy-\d{4}-\d\d-\d\d-\d{6}\.sqlite$/);
+  assert.ok(run.stdout.includes(join(dir, copy!)), run.stdout);
+});
+
+test('stopping while something else reads the file still stops, and loses nothing', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'sallimmang-held-')), 'data.sqlite');
   const store = openStore(file);
   store.createType({ key: 'recipe', label: 'Recipe', fields: [text('name', 'Name')] });
@@ -178,9 +251,7 @@ test('stopping while something else reads the file still stops, loses nothing, a
   const viewer = new DatabaseSync(file);
   viewer.exec('BEGIN');
   viewer.prepare('SELECT * FROM entry').all();
-  assert.equal(store.close(), false);
+  store.close();
   viewer.close();
-  const again = openStore(file);
-  assert.equal(again.listEntries('recipe').entries[0]!.data.name, 'Dal');
-  assert.equal(again.close(), true);
+  withStore(file, (again) => assert.equal(again.listEntries('recipe').entries[0]!.data.name, 'Dal'));
 });

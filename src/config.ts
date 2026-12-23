@@ -36,7 +36,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
   // network for somebody who never asked.
   const host = env.SALLIMMANG_HOST?.trim() || DEFAULT_HOST;
 
-  const dbPath = env.SALLIMMANG_DB?.trim() ? env.SALLIMMANG_DB : DEFAULT_DB_PATH;
+  return { password, host, port, dbPath: dbPathOf(env) };
+}
 
-  return { password, host, port, dbPath };
+export function dbPathOf(env: Readonly<Record<string, string | undefined>>): string {
+  return env.SALLIMMANG_DB?.trim() ? env.SALLIMMANG_DB : DEFAULT_DB_PATH;
 }

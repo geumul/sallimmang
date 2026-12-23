@@ -160,7 +160,7 @@ test('a transaction that throws writes nothing', () => {
 test('nothing outside the store module imports node:sqlite', () => {
   const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
   for (const file of readdirSync(src)) {
-    if (file === 'store.ts') continue;
+    if (/^store(-|\.)/.test(file)) continue;
     assert.doesNotMatch(readFileSync(join(src, file), 'utf8'), /node:sqlite/, file);
   }
 });
