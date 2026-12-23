@@ -209,3 +209,76 @@ test('a long theirs is read in a box above the answers, and the answer says so',
   assert.match(res.body, /Theirs: the text above/);
   assert.match(res.body, /readonly[^>]*>\n?Simmer it slowly\./);
 });
+
+test('an answered clash stays on the screen with its pick while another is still open', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5, steps: 'Fry' });
+  const form = await formOf(send, id);
+  store.updateEntry('recipe', id, 1, { title: 'Daal', cook_time: 5, steps: 'Boil' });
+  const boxes = { title: 'Dhal', steps: 'Roast', cook_time: '5' };
+  const shown = shownOf((await send('POST', `${URL}${id}`, save(form, boxes))).body);
+
+  const res = await send('POST', `${URL}${id}`, save(form, boxes, { ...shown, pick_title: 'yours' }));
+
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /name="pick_title" value="yours" checked/, 'the answer to Title is still there');
+  assert.match(res.body, /name="pick_steps" value="yours"/, 'Steps is still asked about');
+  assert.match(res.body, /name="t_title"/);
+  assert.doesNotMatch(res.body, /<a href="#field-0">Title<\/a> was/, 'the alert names only what is still open');
+});
+
+test('a pick is what counts, even when theirs goes back to what I opened on', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await formOf(send, id);
+  store.updateEntry('recipe', id, 1, { title: 'Daal', cook_time: 5 });
+  const boxes = { title: 'Dhal', steps: '', cook_time: '5' };
+  const shown = shownOf((await send('POST', `${URL}${id}`, save(form, boxes))).body);
+  const picked = await send('POST', `${URL}${id}`, save(form, boxes, { ...shown, pick_title: 'theirs' }));
+  assert.equal(picked.statusCode, 303, 'a pick of theirs is kept, and the other change saved');
+  assert.equal(store.getEntry('recipe', id)!.data['title'], 'Daal');
+
+  // Somebody puts it back to what I opened on, after I picked theirs: my typing is not saved without another question.
+  store.updateEntry('recipe', id, 2, { title: 'Monza', cook_time: 5 });
+  const res = await send('POST', `${URL}${id}`, save(form, { ...boxes, cook_time: '5' }, { ...shown, pick_title: 'theirs' }));
+
+  assert.equal(res.statusCode, 422);
+  assert.equal(store.getEntry('recipe', id)!.data['title'], 'Monza');
+});
+
+test('what only they changed stays marked as theirs: the line survives a re-show, and the saved page names it', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await formOf(send, id);
+  store.updateEntry('recipe', id, 1, { title: 'Daal', cook_time: 9 }, 'admin');
+  const boxes = { title: 'Dhal', steps: '', cook_time: '5' };
+  const first = await send('POST', `${URL}${id}`, save(form, boxes));
+  const shown = shownOf(first.body);
+  const kept = Object.fromEntries([...first.body.matchAll(/name="k_(\w+)" value="([^"]+)"/g)].map((m) => [`k_${m[1]}`, m[2]!]));
+  assert.ok(kept['k_cook_time'], 'the price box says what it showed');
+
+  // The box now shows what's saved, so that is what the browser sends back.
+  const shownBoxes = { ...boxes, cook_time: '9' };
+  const again = await send('POST', `${URL}${id}`, save(form, shownBoxes, { ...shown, ...kept }));
+  assert.equal(again.statusCode, 422);
+  assert.match(again.body, /Changed by the admin while you had this open\./, 'the line is still there');
+
+  const done = await send('POST', `${URL}${id}`, save(form, shownBoxes, { ...shown, ...kept, pick_title: 'theirs' }));
+  assert.equal(done.statusCode, 303);
+  assert.match(done.headers['location'] as string, /moved=/, 'the saved page is told what was kept');
+  assert.equal(store.getEntry('recipe', id)!.data['cook_time'], 9);
+  assert.equal(store.getEntry('recipe', id)!.version, 2);
+});
+
+test('three clashes are named in a list, and the screen asks for one pick each', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5, steps: 'Fry' });
+  const form = await formOf(send, id);
+  store.updateEntry('recipe', id, 1, { title: 'Daal', cook_time: 9, steps: 'Boil' });
+
+  const res = await send('POST', `${URL}${id}`, save(form, { title: 'Dhal', steps: 'Roast', cook_time: '7' }));
+
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /<a href="#field-0">Title<\/a>, <a href="#field-1">Steps<\/a> and <a href="#field-2">Cook time<\/a> were changed/);
+  assert.match(res.body, /Pick one for each\./);
+});

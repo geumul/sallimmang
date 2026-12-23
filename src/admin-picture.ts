@@ -161,9 +161,13 @@ export function pictureBox(
   shot: Shot | undefined,
   error: string | undefined,
   line: string | undefined,
+  // A line under the box that says something about it (the other person's change, kept). Tied to the box.
+  note?: Html,
 ): Html {
   const { id, description, remove } = boxIn(value);
-  const described = [line ?? '', `${box}-format`, error === undefined ? '' : `${box}-error`].filter((s) => s !== '').join(' ');
+  const noteId = `${box}-kept`;
+  const noted = note === undefined ? html`` : html`<p id="${noteId}">${note}</p>`;
+  const described = [line ?? '', `${box}-format`, error === undefined ? '' : `${box}-error`, note === undefined ? '' : noteId].filter((s) => s !== '').join(' ');
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
   const start = line === undefined ? html`` : html` autofocus`;
   const file = html`<input id="${box}" name="file_${field.key}" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="${described}"${invalid}${start}>`;
@@ -188,5 +192,6 @@ ${about}
     : html`<p><label for="${box}">Pick a picture</label><br>${hint}<br>${file}${wrong}</p>
 ${about}`
 }
+${noted}
 </fieldset>`;
 }

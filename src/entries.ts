@@ -119,7 +119,9 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
 // form sent none), and the value the validator reads.
 // `pick` is what the clash screen was answered with, and `shown` the mark of what's saved then (`shown` absent when the screen wasn't
 // shown). A pick counts only while what's saved is still `shown`: if it has moved on, the question is asked again.
-export type SentBox = { key: string; text: string; value: unknown; opened?: string; pick?: 'yours' | 'theirs'; shown?: string };
+// `kept` is the mark of what the clash screen showed as theirs, when it kept theirs for this box (`k_<key>`): a box still
+// holding that is theirs, and the save says so.
+export type SentBox = { key: string; text: string; value: unknown; opened?: string; pick?: 'yours' | 'theirs'; shown?: string; kept?: string };
 
 // A plain Save from a form that was opened on an older version (#127). Each box is compared by mark with what it was
 // opened on and with what's saved now, in the same transaction as the write:
@@ -159,6 +161,17 @@ export function mergeEntry(
       if (box.opened === undefined) return { ok: false, reason: 'stale', currentVersion: current.version };
       const there = markOf(shown.get(box.key) ?? '');
       const mine = markOf(box.text);
+      // The clash screen asked about this one, so its answer decides, whatever the box was opened on. Nothing picked, or theirs
+      // has moved on since it was shown: asked again.
+      if (box.shown !== undefined && mine !== there) {
+        if (box.shown !== there || box.pick === undefined) clashes.push(box.key);
+        else if (box.pick === 'theirs') keys.push(box.key);
+        else {
+          pairs.push([box.key, box.value]);
+          ours = true;
+        }
+        continue;
+      }
       if (box.opened === there) {
         if (mine !== box.opened) {
           pairs.push([box.key, box.value]);
@@ -171,18 +184,14 @@ export function mergeEntry(
         theirsOnly.push(box.key);
         continue;
       }
+      // Shown as theirs by the clash screen, and still that: theirs, and said so. Otherwise it's the same change made twice.
+      if (box.kept === there && mine === there) {
+        keys.push(box.key);
+        theirsOnly.push(box.key);
+        continue;
+      }
       if (mine === there) {
         ours = true;
-        continue;
-      }
-      // Both changed it, to different things. Answered on the clash screen for what's saved now: yours is saved over it, theirs is kept.
-      if (box.shown === there && box.pick === 'yours') {
-        pairs.push([box.key, box.value]);
-        ours = true;
-        continue;
-      }
-      if (box.shown === there && box.pick === 'theirs') {
-        keys.push(box.key);
         continue;
       }
       clashes.push(box.key);

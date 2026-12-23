@@ -382,7 +382,7 @@ export function sentBoxes(type: TypeRecord, sent: URLSearchParams): SentBox[] {
     // twice isn't two people.
     const value = box ? boxValue(box) : valueOf(field.kind, sent.get(name) ?? '');
     const text = box ? boxText(box.remove ? { id: '', description: '' } : box) : storedText(field, { [field.key]: value });
-    return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined, ...clashAnswer(sent, field.key) }];
+    return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined, kept: sent.get(`k_${field.key}`) ?? undefined, ...clashAnswer(sent, field.key) }];
   });
 }
 
@@ -745,9 +745,11 @@ ${
         const note = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
         const box =
           field.kind === 'picture'
-            ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at)
+            ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
             : fieldBox(field, i, value, error, at, form.pickers.get(field.key), note);
-        return clashed === undefined ? box : html`${box}${clashPicks(store, form.pickers, field, i, clashed, entry)}`;
+        // The mark of what's saved now, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
+        const keptMark = form.clash?.kept?.includes(field.key) && entry ? html`<input type="hidden" name="k_${field.key}" value="${markOf(valuesOf(form.type, entry).get(field.key) ?? '')}">` : '';
+        return html`${box}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, entry)}${keptMark}`;
       })
 }
 <p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : entry ? 'Save entry' : 'Add entry'}</button>${
@@ -941,26 +943,43 @@ function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef
   const id = `field-${i}`;
   const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
   const long = typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n'));
+  const picture = field.kind === 'picture';
+  // Each answer's words sit in one span, so the radio stays beside them (a flex label would split a picture into columns).
+  const yours = picture ? 'Yours' : "Yours, what's in the box";
+  const theirsWords = long
+    ? 'Theirs: the text above'
+    : picture && typeof theirs !== 'string'
+      ? html`Theirs<br>${theirs}`
+      : html`Theirs: ${theirs}`;
   return html`<fieldset class="picks"><legend>Which ${field.label} should be saved?</legend>
 <input type="hidden" name="t_${field.key}" value="${clashed.shown}">
-${long ? html`<p><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea></p>` : ''}
-<p><label><input type="radio" name="pick_${field.key}" value="yours"${clashed.pick === 'yours' ? html` checked` : ''}> Yours, what's in the box</label><br>
-<label><input type="radio" name="pick_${field.key}" value="theirs"${clashed.pick === 'theirs' ? html` checked` : ''}> ${long ? 'Theirs: the text above' : html`Theirs: ${theirs}`}</label></p>
+${
+  long
+    ? html`<p><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea><br>To keep both, copy what you need into your box above, then pick Yours.</p>`
+    : ''
+}
+<p><label><input type="radio" name="pick_${field.key}" value="yours"${clashed.pick === 'yours' ? html` checked` : ''}> <span>${yours}</span></label><br>
+<label><input type="radio" name="pick_${field.key}" value="theirs"${clashed.pick === 'theirs' ? html` checked` : ''}> <span>${theirsWords}</span></label></p>
 </fieldset>`;
 }
 
-// The alert at the top of the clash screen: each field's name links to its box.
+// The alert at the top of the clash screen: each field still to answer is named, and links to its box.
 function clashAlert(type: TypeRecord, clash: ClashShown): Html {
   const fields = visibleFieldsOf(type);
-  const named = [...clash.fields.keys()].flatMap((key) => {
+  const open = [...clash.fields].flatMap(([key, { pick }]) => {
+    if (pick !== undefined) return [];
     const i = fields.findIndex((field) => field.key === key);
     return i < 0 ? [] : [html`<a href="#field-${i}">${fields[i]!.label}</a>`];
   });
   const by = clash.by;
   const who = by === undefined || by === 'you' ? 'in another window' : `by ${by.name}`;
-  const single = named.length === 1;
+  const single = open.length === 1;
+  // Steps, Meal and Photo: a comma between, and "and" before the last one.
+  const names = open.map((name, i) => html`${i === 0 ? '' : i === open.length - 1 ? ' and ' : ', '}${name}`);
   return html`<div role="alert" tabindex="-1" autofocus>
-<p>Not saved. While you had this open, ${named.map((name, i) => html`${i > 0 ? ' and ' : ''}${name}`)} ${single ? 'was' : 'were'} changed ${who}, and you changed ${single ? 'it' : 'them'} too. Pick which one to save.</p>
+<p>Not saved. While you had this open, ${names} ${single ? 'was' : 'were'} changed ${who}, and you changed ${single ? 'it' : 'them'} too. ${
+    single ? 'Pick which one to save.' : 'Pick one for each.'
+  }</p>
 </div>`;
 }
 

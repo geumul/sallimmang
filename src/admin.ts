@@ -925,16 +925,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const now = store.getEntry(type.key, request.params.id);
       if (!now) return sendHtml(reply, 404, gone(type.key, request.params.id));
       const saved = valuesOf(type, now);
-      for (const key of result.kept) {
-        const field = visibleFieldsOf(type).find((one) => one.key === key);
-        if (field?.kind === 'picture') continue;
-        values.set(key, saved.get(key) ?? '');
-        marks.set(key, markOf(saved.get(key) ?? ''));
-      }
+      // Theirs is shown in the box, but its mark stays what the form was opened on: the save then sees it as theirs, and says so.
+      for (const key of result.kept) values.set(key, saved.get(key) ?? '');
       const login = loginOf(request);
       const you = login !== undefined && login !== 'server password' ? login.id : undefined;
       const by = result.currentVersion === version + 1 ? store.savedBy(type.key, now.id) : null;
-      const fields = new Map(result.clashes.map((key) => [key, { shown: markOf(saved.get(key) ?? '') }]));
+      // What was answered stays on the screen with its answer, until every clash is answered (#127 clause 7).
+      const fields = new Map(clashedIn(type, sent)?.fields);
+      for (const key of result.clashes) fields.set(key, { shown: markOf(saved.get(key) ?? '') });
       return sendForm(reply, 422, { type, entry: now, values, version, marks, clash: { fields, by: writtenBy(by, you), kept: result.kept } });
     }
     // The entry as it is now, so a stale form can show what someone else saved.
