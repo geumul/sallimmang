@@ -14,7 +14,7 @@ import { openStore, type Entry, type Store } from '../../src/store.ts';
 import { issueToken } from '../../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../../src/types.ts';
 import { withStore } from '../server.ts';
-import { back, logIn, open, press, until } from './chrome.ts';
+import { accessibilityProblems, back, logIn, open, press, until } from './chrome.ts';
 
 const newPath = () => join(mkdtempSync(join(tmpdir(), 'sallimmang-browser-')), 'data.sqlite');
 const jpeg = () => sharp({ create: { width: 1200, height: 800, channels: 3, background: { r: 200, g: 40, b: 40 } } }).jpeg().toBuffer();
@@ -78,9 +78,11 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const { page, output } = await open(t, path);
 
   const wide: string[] = [];
+  const a11y: string[] = [];
   async function look(name: string) {
     const width = (await page.evaluate('document.documentElement.scrollWidth')) as number;
     if (width > 375) wide.push(`${name} is ${width}px wide`);
+    a11y.push(...(await accessibilityProblems(page)));
   }
   async function visit(url: string) {
     const res = await page.goto(url);
@@ -120,6 +122,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   await press(page, 'Check these rows');
   await page.getByRole('button', { name: /^Add 1 entry/ }).waitFor();
   await look('the paste preview');
+  assert.deepEqual(a11y, [], output());
 
   // A new page in the admin goes on the list above. The ones left out send a file, not a page.
   const source = readFileSync(new URL('../../src/admin.ts', import.meta.url), 'utf8');
@@ -165,6 +168,7 @@ for (const backForwardCache of [true, false]) {
     await until(async () => (await page.inputValue('[name=f_title]')) === 'Daal');
     await press(page, 'Save entry');
     assert.deepEqual(titles(path), ['Daal']);
+    assert.deepEqual(await accessibilityProblems(page), []);
   });
 }
 
@@ -191,6 +195,7 @@ test('logged out with a photo picked, Back still has it', async (t) => {
   await press(page, 'Add entry');
   const added = withStore(path, (store) => store.listEntries('recipe', { limit: 10 }).entries[0]);
   assert.ok(added?.data.photo, 'saved without its photo');
+  assert.deepEqual(await accessibilityProblems(page), []);
 });
 
 // Presses the button twice, a moment apart, while the answer to the first is still on its way. Says how many of the two
@@ -221,6 +226,7 @@ test('Add pressed twice on a slow line adds one entry', async (t) => {
   await server.page.fill('[name=f_title]', 'Dal');
   await twice(server, 'Add entry');
   assert.deepEqual(titles(path), ['Dal']);
+  assert.deepEqual(await accessibilityProblems(server.page), []);
 });
 
 // Today it says "your change was not saved", and it was. The marks of #127 should put that right: take `todo` off then.
