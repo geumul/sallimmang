@@ -20,3 +20,17 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  # The walks in test/browser, on the Google Chrome the runner comes with (#138).
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run test:browser
