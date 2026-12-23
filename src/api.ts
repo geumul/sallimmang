@@ -1,5 +1,7 @@
-// The JSON API. Its shape is agreed in issue #6, and other people's scripts depend on it.
+// The JSON API. Its shape is agreed in issue #6, and other people's scripts depend on it, so it only grows (#126,
+// rule 13 in CLAUDE.md).
 // A refusal is { error: { message, fields } }, whether it comes from here or from Fastify reading the request.
+// Where a script would do something different for two refusals with one status, there's an error.code too.
 // The one exception is a URL so broken that Fastify can't route it.
 
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
@@ -14,16 +16,26 @@ import type { FieldError } from './validate.ts';
 const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 200;
 
+// A code is for good once it's sent. Add one only where a script would act on it.
+type Code = 'stale' | 'pointed_at';
+
 class ApiError extends Error {
   readonly statusCode: number;
   readonly fields: FieldError[];
+  // Not `code`: Fastify's own errors have one of those, and it stays ours to say which we send.
+  readonly refusalCode: Code | undefined;
 
-  constructor(statusCode: number, message: string, fields: FieldError[] = []) {
+  constructor(statusCode: number, message: string, fields: FieldError[] = [], refusalCode?: Code) {
     super(message);
     this.statusCode = statusCode;
     this.fields = fields;
+    this.refusalCode = refusalCode;
   }
 }
+
+// What a route takes after the "?", set in its config. Nothing, unless it says. 'its own' is a route that checks the
+// names itself.
+type Takes = { query?: readonly string[] | 'its own' };
 
 type TypeParams = { type: string };
 type EntryParams = { type: string; id: string };
@@ -110,11 +122,18 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
       if (!store.getType(type)) throw new ApiError(404, noType(type));
       throw new ApiError(403, `This token can't open "${type}". Make a token with that type ticked.`);
     }
+    // A name that was ignored could be given a meaning later, and ?dry_run=true would save for real. Routes added later
+    // are covered too. An address with nothing at it says that instead.
+    const takes = (request.routeOptions.config as Takes).query ?? [];
+    if (!request.is404 && takes !== 'its own') {
+      const unknown = Object.keys(request.query as object).find((name) => !takes.includes(name));
+      if (unknown !== undefined) throw unknownName(unknown, request.method);
+    }
   });
 
   app.setErrorHandler((error: FastifyError | ApiError, request, reply) => {
     const status = error.statusCode ?? 500;
-    if (error instanceof ApiError) return reply.code(status).send(refusal(error.message, error.fields));
+    if (error instanceof ApiError) return reply.code(status).send(refusal(error.message, error.fields, error.refusalCode));
     if (status >= 500) {
       request.log.error(error);
       return reply.code(500).send(refusal('Something went wrong on the server. Its log says what.'));
@@ -151,7 +170,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     })),
   }));
 
-  app.get<{ Params: TypeParams }>('/types/:type/entries', async (request) => {
+  app.get<{ Params: TypeParams }>('/types/:type/entries', { config: { query: 'its own' } }, async (request) => {
     const { limit, cursor } = pageOf(request);
     const type = typeNamed(store, request.params.type);
     const query = request.query as Record<string, unknown>;
@@ -211,7 +230,13 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     return present(result.type, result.entry);
   });
 
-  app.delete<{ Params: EntryParams }>('/types/:type/entries/:id', async (request, reply) => {
+  app.delete<{ Params: EntryParams }>('/types/:type/entries/:id', { config: { query: ['version'] } }, async (request, reply) => {
+    // A body that was ignored could be given a meaning later, as with a name after the "?". {} says nothing, and some
+    // clients send it without being asked.
+    const { body } = request;
+    if (body !== undefined && JSON.stringify(body) !== '{}') {
+      throw new ApiError(400, 'Not deleted: delete takes no body. Leave it out, and send the version in the address, like ?version=3.');
+    }
     const version = wholeNumber((request.query as Record<string, unknown>).version);
     if (version === undefined) {
       throw new ApiError(
@@ -225,8 +250,14 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   });
 }
 
-function refusal(message: string, fields: FieldError[] = []): { error: { message: string; fields: FieldError[] } } {
-  return { error: { message, fields } };
+function refusal(message: string, fields: FieldError[] = [], code?: Code): { error: { code?: Code; message: string; fields: FieldError[] } } {
+  return { error: { ...(code === undefined ? {} : { code }), message, fields } };
+}
+
+function unknownName(name: string, method: string): ApiError {
+  const what = method === 'DELETE' ? 'Not deleted: there' : method === 'GET' || method === 'HEAD' ? 'There' : 'Not saved: there';
+  const takes = method === 'DELETE' ? 'Delete takes ?version= and nothing else.' : 'Take it out of the address.';
+  return new ApiError(400, `${what} is no "?${name}=" here. ${takes}`);
 }
 
 function refused(result: Refusal | PointedAt, params: { type: string; id?: string }, what: string): ApiError {
@@ -240,12 +271,14 @@ function refused(result: Refusal | PointedAt, params: { type: string; id?: strin
         409,
         `${what}: this entry changed since you read it, and is at version ${result.currentVersion} now. ` +
           'Read it again, then send that version.',
+        [],
+        'stale',
       );
     case 'invalid':
       return new ApiError(422, result.message, result.fields);
     // 409, like stale: the request is fine, what's stored is in the way. `fields` is about what was sent, so it's empty.
     case 'pointed-at':
-      return new ApiError(409, pointedSentence(result));
+      return new ApiError(409, pointedSentence(result), [], 'pointed_at');
   }
 }
 
@@ -264,11 +297,12 @@ function visibleFields(type: TypeRecord): TypeRecord['fields'] {
 }
 
 // Every visible field, empty ones as null. Hidden ones stay in the file and never leave through here.
+// Named one by one: what goes out here can't be taken back, so a new property of Entry isn't sent until it's added.
 function present(type: TypeRecord, entry: Entry): Entry {
   const data = Object.fromEntries(
     visibleFields(type).map(({ key }) => [key, Object.hasOwn(entry.data, key) ? entry.data[key] : null]),
   );
-  return { ...entry, data };
+  return { id: entry.id, type: entry.type, version: entry.version, createdAt: entry.createdAt, updatedAt: entry.updatedAt, data };
 }
 
 // A body that isn't an object counts as empty, and is refused for what it lacks.
