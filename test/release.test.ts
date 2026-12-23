@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.ts';
 import { createEntry, restoreEntry, updateEntry } from '../src/entries.ts';
+import { logIn } from '../src/people.ts';
 import { openStore, SCHEMA_VERSION } from '../src/store.ts';
 import { VERSION } from '../src/version.ts';
 
@@ -19,6 +20,8 @@ const releases = readdirSync(FIXTURES).flatMap((name) => name.match(/^(\d+\.\d+\
 
 // Since 0.2.0.
 type Picture = { url: string; type: string; sha256: string };
+// Since the first release after 0.2.1.
+type Login = { name: string; password: string };
 type Said = { url: string; token: string; status: number; body: unknown };
 
 // Everything that was said is still said. There may be more: properties are what we add.
@@ -44,7 +47,7 @@ test('there is a file from the first release', () => assert.ok(releases.includes
 
 for (const release of releases) {
   test(`a file from ${release} opens, and a script that read it reads the same`, async (t) => {
-    const { dal, gone, picture, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; said: Said[] };
+    const { dal, gone, picture, person, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; said: Said[] };
     const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-release-')), 'data.sqlite');
     copyFileSync(join(FIXTURES, `${release}.db`), path);
     // What was deleted is kept for 30 days, and this file gets older than that.
@@ -60,6 +63,8 @@ for (const release of releases) {
       store.close();
     });
     assert.equal(store.layoutBefore, before === SCHEMA_VERSION ? undefined : before);
+
+    if (person) assert.ok(await logIn(store, person.name, person.password), 'a password that worked in it works');
 
     assert.ok(said.length > 0);
     for (const { url, token, status, body } of said) {

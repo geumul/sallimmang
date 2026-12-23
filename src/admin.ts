@@ -1,9 +1,9 @@
-// The admin: log in with the one password, describe types, make and revoke tokens. It's a set of HTML forms
-// that work without JavaScript. It writes through the same type rules and token code as the API, so the
-// admin gets no private door.
+// The admin: log in, describe types, make and revoke tokens. It's a set of HTML forms that work without JavaScript. It
+// writes through the same type rules and token code as the API, so the admin gets no private door.
 //
-// Sessions live in memory: a restart logs everyone out, which is fine for one admin on one machine. A form sent after
-// that isn't saved, but it isn't lost either: the answer holds what was sent (see loggedOutPage).
+// A person's login is in the file. The server password's are in memory, so a restart ends them, and with it whatever the
+// old password let in. A form sent after that isn't saved, but it isn't lost either: the answer holds what was sent (see
+// loggedOutPage).
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -15,7 +15,6 @@ import {
   loadTypesRefusedPage,
   loggedOutPage,
   exportRefusedPage,
-  loginPage,
   notFoundPage,
   pasteTooBigPage,
   loggedOutPicturePage,
@@ -30,6 +29,7 @@ import {
   type BoxPointer,
   type ChoiceRow,
   type FieldRow,
+  type Late,
   type Notice,
   type TypeDraft,
 } from './admin-pages.ts';
@@ -73,16 +73,18 @@ import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
+import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
 import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
-import type { Data, Deleted, Entry, FieldDef, Save, Store, TypeRecord } from './store.ts';
+import { foldName, linkFor, logIn, logOut, NAME_MAX, PASSWORD_MIN, passwordLength, setPassword, whoIs } from './people.ts';
+import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, TypeRecord, Writer } from './store.ts';
 import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
+import { Turns, WrongGuesses } from './turns.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { changeType, createType, purgeField, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
 const SESSION_COOKIE = 'sallimmang_admin';
-const LOGIN_PATH = '/admin/login';
 const LOGOUT_PATH = '/admin/logout';
 const LOAD_PATH = '/admin/load-types';
 const NOT_UTF8 = 'not_utf8';
@@ -122,19 +124,22 @@ export type AdminOptions = {
   password: string;
   // What every page says about the nightly copies.
   copies?: () => CopyNotes;
-  // After a wrong password, every login attempt is refused without being checked for this many milliseconds
-  // times how many wrong ones in a row there have been, up to ten. Tests set it to 0.
+  // After a wrong password, every login attempt under that name is refused without being checked for this many
+  // milliseconds times how many wrong ones in a row there have been, up to ten. Tests set it to 0.
   wrongGuessDelayMs?: number;
 };
 
 export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
   const { store } = options;
-  app.decorate('copies', options.copies ?? (() => ({ on: false })));
+  const copies = options.copies ?? (() => ({ on: false }));
+  const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request) });
+  app.decorate('late', late);
   const expected = digest(options.password);
-  const guessDelayMs = options.wrongGuessDelayMs ?? 1000;
+  const guesses = new WrongGuesses(options.wrongGuessDelayMs ?? 1000);
+  const turns = new Turns();
+  app.addHook('preClose', async () => turns.stop());
+  // The server password's logins.
   const sessions = new Set<string>();
-  let wrongInARow = 0;
-  let lockedUntil = 0;
 
   // Forms are plain URL-encoded text. It's kept as text here and only read into boxes where one is needed, so a
   // logged-out form is never parsed. One that was handed back and sent again is unwrapped first.
@@ -170,21 +175,23 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return sendHtml(reply, 403, refusedOriginPage());
     }
     // Megabytes of pictures aren't read from a stranger: answered before the body is.
-    if (request.method === 'POST' && takesPictures(request) && !sessionOf(request)) {
+    if (request.method === 'POST' && takesPictures(request) && !maybeLoggedIn(request)) {
       const small = Number(request.headers['content-length']) <= MAX_BODY_BYTES;
       if (isMultipart(request) || !small) return sendHtml(reply, 401, loggedOutPicturePage());
     }
-    if (pathOf(request) === LOGIN_PATH || request.method === 'POST') return;
-    if (!sessionOf(request)) return reply.redirect(LOGIN_PATH, 303);
+    if (isWayIn(request) || request.method === 'POST') return;
+    if (!loginOf(request)) return reply.redirect(LOGIN_PATH, 303);
   });
 
   // A POST is checked here and not above, because its body has been read by now and can be handed back.
   app.addHook('preHandler', async (request, reply) => {
     const path = pathOf(request);
-    if (path === LOGIN_PATH || sessionOf(request)) {
+    if (isWayIn(request) || loginOf(request)) {
       // Shrunk here, so that nothing in a handler waits between looking something up and saving it.
-      if (request.body instanceof FormBody) request.body.uploads = await shrinkAll(request.body.files);
-      return;
+      if (!(request.body instanceof FormBody) || request.body.files.size === 0) return;
+      request.body.uploads = await shrinkAll(request.body.files);
+      // That takes a moment, and they may be out by now.
+      if (loginOf(request)) return;
     }
     if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
     // Logged out while the form was on its way.
@@ -196,7 +203,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.setNotFoundHandler(async (_request, reply) => sendHtml(reply, 404, notFoundPage()));
 
   app.setErrorHandler<FastifyError>((error, request, reply) => {
-    const signedIn = sessionOf(request) !== undefined;
+    const signedIn = maybeLoggedIn(request);
     const status = error.statusCode ?? 500;
     if (status === 413) {
       // Too big to read at all, or read and found to be. The text of a form that's too long says its own.
@@ -211,52 +218,154 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // What was typed is handed back, except a password.
     const path = pathOf(request);
     const pictures = request.method === 'POST' && takesPictures(request) && isMultipart(request);
-    const again = request.method === 'POST' && path !== LOGIN_PATH && !pictures ? { action: path, sent: textOf(request) } : undefined;
+    const again = request.method === 'POST' && !isWayIn(request) && !pictures ? { action: path, sent: textOf(request) } : undefined;
     return sendHtml(reply, 500, brokenPage(signedIn, again, pictures));
   });
 
   // Login
 
+  const LOGIN_FORM = { bodyLimit: 16 * 1024 };
+  const TOO_MANY = 'Too many people are logging in right now. Wait a few seconds and try again.';
+
   app.get('/login', async (request, reply) => {
-    if (sessionOf(request)) return reply.redirect('/admin', 303);
-    return sendHtml(reply, 200, loginPage());
+    if (loginOf(request)) return reply.redirect('/admin', 303);
+    return sendHtml(reply, 200, loginPage(store.hasPeople()));
   });
 
-  app.post('/login', async (request, reply) => {
+  app.post('/login', LOGIN_FORM, async (request, reply) => {
+    const form = formOf(request);
+    const typed = form.get('name') ?? '';
+    const password = form.get('password') ?? '';
+    const people = store.hasPeople();
+    const refuse = (status: number, message: string) => sendHtml(reply, status, loginPage(people, message, typed));
+    const wait = () => refuse(429, 'Too many wrong passwords. Wait a few seconds and try again.');
+
+    // The empty name is the server password's. Nobody can have it. One this long is nobody's, and isn't folded: that can
+    // make it eighteen times as long.
+    const name = typed.length > 10 * NAME_MAX ? undefined : foldName(typed);
+    if (name === undefined) return refuse(401, "That name and password don't go together. Check both.");
     // While the wait after a wrong password runs, nothing is checked. A guesser gets one try per wait.
-    // Keep formOf below this: it's a stranger's form, and the worst megabyte takes most of a second to parse.
-    if (Date.now() < lockedUntil) {
-      return sendHtml(reply, 429, loginPage('Too many wrong passwords. Wait a few seconds and try again.'));
+    if (guesses.mustWait(name)) return wait();
+
+    if (name === '') {
+      if (!passwordMatches(password)) {
+        guesses.wrong(name);
+        const message = people
+          ? "That isn't the server password. If you have your own, put your name in too."
+          : "That password isn't right. Check it and try again.";
+        return refuse(401, message);
+      }
+      guesses.right(name);
+      const session = randomBytes(32).toString('base64url');
+      endLogin(request);
+      sessions.add(session);
+      reply.header('set-cookie', `${SESSION_COOKIE}=${session}; ${cookieRules(request)}`);
+      return reply.redirect('/admin', 303);
     }
-    const given = formOf(request).get('password') ?? '';
-    if (!passwordMatches(given)) {
-      wrongInARow++;
-      lockedUntil = Date.now() + guessDelayMs * Math.min(wrongInARow, 10);
-      return sendHtml(reply, 401, loginPage("That password isn't right. Check it and try again."));
-    }
-    wrongInARow = 0;
-    lockedUntil = 0;
-    const session = randomBytes(32).toString('base64url');
-    sessions.add(session);
-    reply.header('set-cookie', `${SESSION_COOKIE}=${session}; ${cookieRules(request)}`);
+
+    const checked = await turns.take(name, async () => {
+      // Asked again: one that was sent at the same moment may have been wrong.
+      if (guesses.mustWait(name)) return 'wait';
+      const session = await logIn(store, typed, password);
+      if (session === undefined) guesses.wrong(name);
+      else guesses.right(name);
+      return { session };
+    });
+    if (checked === undefined) return refuse(503, TOO_MANY);
+    if (checked === 'wait') return wait();
+    if (checked.session === undefined) return refuse(401, "That name and password don't go together. Check both.");
+    startLogin(request, reply, checked.session);
     return reply.redirect('/admin', 303);
   });
 
   app.post('/logout', async (request, reply) => {
-    const session = sessionOf(request);
-    if (session !== undefined) sessions.delete(session);
+    // First, so the browser forgets it even if the file can't be written to.
     reply.header('set-cookie', `${SESSION_COOKIE}=; ${cookieRules(request)}; Max-Age=0`);
+    endLogin(request);
     return reply.redirect(LOGIN_PATH, 303);
   });
 
-  function sessionOf(request: FastifyRequest): string | undefined {
-    for (const part of (request.headers.cookie ?? '').split(';')) {
-      const eq = part.indexOf('=');
-      if (eq === -1 || part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
-      const value = part.slice(eq + 1).trim();
-      return sessions.has(value) ? value : undefined;
+  // The page a link opens. Opening it changes nothing: chat apps do that to draw a preview.
+
+  app.get<{ Params: { secret: string } }>('/link/:secret', async (request, reply) => {
+    const person = linkFor(store, request.params.secret);
+    if (!person) return sendHtml(reply, 404, deadLinkPage());
+    return sendHtml(reply, 200, linkPage(linkShown(request, person)));
+  });
+
+  app.post<{ Params: { secret: string } }>('/link/:secret', LOGIN_FORM, async (request, reply) => {
+    const { secret } = request.params;
+    const person = linkFor(store, secret);
+    if (!person) return sendHtml(reply, 404, deadLinkPage());
+    const refuse = (status: number, message: string) => sendHtml(reply, status, linkPage(linkShown(request, person), message));
+    const form = formOf(request);
+    const password = form.get('password') ?? '';
+    const length = passwordLength(password);
+    if (length < PASSWORD_MIN) {
+      return refuse(422, `That's ${length} ${length === 1 ? 'character' : 'characters'}. It needs ${PASSWORD_MIN} or more.`);
     }
-    return undefined;
+    if (password !== form.get('same')) return refuse(422, "The two don't match. Type both again.");
+
+    const session = await turns.take(foldName(person.name), async () => {
+      const set = await setPassword(store, secret, password);
+      return set.ok ? logIn(store, set.person.name, password) : undefined;
+    });
+    // One wait for both: nobody gets their password set and then hears that there are too many people.
+    if (session === undefined) return linkFor(store, secret) ? refuse(503, TOO_MANY) : sendHtml(reply, 404, deadLinkPage());
+    guesses.right(foldName(person.name));
+    startLogin(request, reply, session);
+    return reply.redirect('/admin?password=set', 303);
+  });
+
+  function linkShown(request: FastifyRequest<{ Params: { secret: string } }>, { id, name }: Person) {
+    const login = loginOf(request);
+    const same = login !== undefined && login !== 'server password' && login.id === id;
+    const instead = login === undefined || same ? undefined : login === 'server password' ? login : { person: login.name };
+    return { secret: request.params.secret, name, instead };
+  }
+
+  // Whose login a request came with. Looked up each time, so being taken out counts from the next look.
+  function loginOf(request: FastifyRequest): Person | 'server password' | undefined {
+    const session = sessionIn(request);
+    if (session === undefined) return undefined;
+    return sessions.has(session) ? 'server password' : whoIs(store, session);
+  }
+
+  // For before anything's decided: when the file can't be read just now, a login counts, and what comes after finds out.
+  function maybeLoggedIn(request: FastifyRequest): boolean {
+    try {
+      return loginOf(request) !== undefined;
+    } catch {
+      return true;
+    }
+  }
+
+  function writerOf(request: FastifyRequest): Writer {
+    const login = loginOf(request);
+    if (login === undefined) throw new Error('a write without a login');
+    return login === 'server password' ? 'admin' : { person: login.id, name: login.name };
+  }
+
+  // Said beside Log out, once there are people to tell apart.
+  function whoFor(request: FastifyRequest): Late['who'] {
+    try {
+      const login = loginOf(request);
+      if (login === 'server password') return store.hasPeople() ? login : undefined;
+      return login && { person: login.name };
+    } catch {
+      return undefined;
+    }
+  }
+
+  // The cookie outlives the browser being closed, as long as any browser lets it: when the login ends is up to the file.
+  function startLogin(request: FastifyRequest, reply: FastifyReply, session: string): void {
+    endLogin(request);
+    reply.header('set-cookie', `${SESSION_COOKIE}=${session}; ${cookieRules(request)}; Max-Age=${400 * 24 * 60 * 60}`);
+  }
+
+  function endLogin(request: FastifyRequest): void {
+    const session = sessionIn(request);
+    if (session !== undefined && !sessions.delete(session) && whoIs(store, session)) logOut(store, session);
   }
 
   function passwordMatches(given: string): boolean {
@@ -265,8 +374,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // Home and types
 
-  app.get<{ Querystring: { loaded?: string } }>('/', async (request, reply) =>
-    sendHtml(reply, 200, homePage(store.listTypes(), request.query.loaded === '1')),
+  app.get<{ Querystring: { loaded?: string; password?: string } }>('/', async (request, reply) =>
+    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' })),
   );
 
   app.get('/new-type', async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
@@ -553,7 +662,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
     if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
     if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
-    const result = createEntry(store, type.key, data, newId, 'admin');
+    const result = createEntry(store, type.key, data, newId, writerOf(request));
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
     if (result.ok) return reply.redirect(blankForm(type.key, result.entry.id), 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
@@ -600,7 +709,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const { type, id, text } = sent;
     // One paste page adds once, whatever is in the box by then. Back, one cell fixed and Add would otherwise add every
     // row a second time, and they can only be taken out one by one.
-    const result = addPaste(store, type.key, text, id, 'admin');
+    const result = addPaste(store, type.key, text, id, writerOf(request));
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?added=${result.added}`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     // Back to the list, not to a refusal: mostly it's the button pressed twice, and what was asked for is there.
@@ -655,7 +764,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     // The version stays the one the form was opened at, so saving after this is still refused if someone saved first.
     if (sent.has('lists')) return sendForm(reply, 200, { type, entry: stored, values, version, updated: true });
-    const result = updateEntry(store, type.key, request.params.id, version, data, 'admin');
+    const result = updateEntry(store, type.key, request.params.id, version, data, writerOf(request));
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}?saved=1`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
@@ -681,7 +790,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const version = versionSent(formOf(request));
-    const result = deleteEntry(store, type.key, request.params.id, version, 'every', 'admin');
+    const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request));
     if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?deleted=1`, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
@@ -754,7 +863,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost, 'Save and bring back', 'bring back the rest') });
     if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
     if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
-    const result = restoreEntry(store, type.key, id, version, data, 'admin');
+    const result = restoreEntry(store, type.key, id, version, data, writerOf(request));
     if (result.ok) return reply.redirect(`${there}now`, 303);
     if (result.reason !== 'invalid') return notDeleted(reply, type.key, id);
     const things = result.fields.length === 1 ? '1 thing' : `${result.fields.length} things`;
@@ -913,7 +1022,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       }
       if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
       if (sent.has('lists')) return sendForm(reply, 200, { ...form, updated: true });
-      const result = updateEntry(store, type.key, entry.id, version, data, 'admin');
+      const result = updateEntry(store, type.key, entry.id, version, data, writerOf(request));
       if (result.ok) return reply.redirect(done, 303);
       if (result.reason !== 'invalid') return sendHtml(reply, 404, gone(type.key, entry.id));
       const things = result.fields.length === 1 ? '1 thing' : `${result.fields.length} things`;
@@ -982,7 +1091,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return refuse('The types changed after you opened this page, so no token was made. Check the ticks under Types, then press Make token again.');
     }
     if (types.length === 0) return refuse('Tick at least one type for this token.');
-    const { secret, token } = issueToken(store, { name, access, types, by: 'admin' });
+    const { secret, token } = issueToken(store, { name, access, types, by: writerOf(request) });
     return sendHtml(reply, 200, tokens({ created: { name, secret, types: token.types } }));
   });
 
@@ -1040,6 +1149,20 @@ async function pictureForm(contentType: string, body: Buffer): Promise<FormBody>
   return new FormBody(sent, files);
 }
 
+// The pages for somebody who isn't logged in. Their forms have passwords in them, which are never handed back.
+function isWayIn(request: FastifyRequest): boolean {
+  const path = pathOf(request);
+  return path === LOGIN_PATH || path.startsWith(LINK_PATH);
+}
+
+function sessionIn(request: FastifyRequest): string | undefined {
+  for (const part of (request.headers.cookie ?? '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq !== -1 && part.slice(0, eq).trim() === SESSION_COOKIE) return part.slice(eq + 1).trim();
+  }
+  return undefined;
+}
+
 function pathOf(request: FastifyRequest): string {
   return request.url.split('?')[0] ?? '';
 }
@@ -1092,8 +1215,8 @@ function seenIn(text: string | null): Seen {
 }
 
 function sendHtml(reply: FastifyReply, status: number, page: Html) {
-  const { copies } = reply.server as unknown as { copies: () => CopyNotes };
-  const written = page instanceof LatePage ? (page as LatePage<CopyNotes>).with(copies()) : page;
+  const { late } = reply.server as unknown as { late: (request: FastifyRequest) => Late };
+  const written = page instanceof LatePage ? (page as LatePage<Late>).with(late(reply.request)) : page;
   return reply.code(status).type('text/html; charset=utf-8').send(written.value);
 }
 

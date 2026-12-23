@@ -38,13 +38,13 @@ test('two names that read alike are one, and it stays taken by somebody who is o
   const { store } = opened(t);
   for (const [one, same] of [['Émile', 'émile'], ['Straße', 'STRASSE'], ['ΟΔΟΣ', 'οδοσ'], ['김 안나', ' 김  안나 '.normalize('NFD')], ['Ana', 'A​NA'], ['Bo', 'Ｂｏ']] as const) {
     const first = add(store, one);
-    assert.deepEqual(addPerson(store, { name: same, kind: 'admin' }), { ok: false, reason: 'taken' }, same);
+    assert.deepEqual(addPerson(store, { name: same, kind: 'owner' }), { ok: false, reason: 'taken' }, same);
     store.takeOut(first.id);
-    assert.deepEqual(addPerson(store, { name: same, kind: 'admin' }), { ok: false, reason: 'taken' }, `${same}, out`);
+    assert.deepEqual(addPerson(store, { name: same, kind: 'owner' }), { ok: false, reason: 'taken' }, `${same}, out`);
   }
   assert.equal(foldName(foldName('İpek Ǆ ﬁ')), foldName('İpek Ǆ ﬁ'));
   assert.deepEqual(addPerson(store, { name: ' ​ㅤ ', kind: 'editor' }), { ok: false, reason: 'blank' });
-  assert.deepEqual(addPerson(store, { name: 'x'.repeat(101), kind: 'editor' }), { ok: false, reason: 'long' });
+  assert.deepEqual(addPerson(store, { name: 'x'.repeat(61), kind: 'editor' }), { ok: false, reason: 'long' });
   assert.equal(add(store, ' Kim   Lee ').name, 'Kim Lee');
 });
 

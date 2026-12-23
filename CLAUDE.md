@@ -58,6 +58,7 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     file again. Passwords, links and logins are in the file as hashes, passwords slow ones with their settings. A copy
     sallimmang makes has no links and no logins in it, or putting one back lets somebody in who was taken out. Whether a
     login still counts is looked up on every click. The admin password isn't a person and is never in the file.
+    A link's secret is in its address, so `app.ts` keeps it out of the log.
 
 ## Rules for the code
 
@@ -71,6 +72,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   thrown away that we didn't name.
 - Stopping is quick, whatever the size of the file: `docker stop` kills after 10 seconds. What `secure_delete` misses is
   left out of the copies, not wiped at the stop.
+- Checking or setting a password goes through `Turns` (`turns.ts`): each takes 32 MB and one of the four threads that
+  pictures and copies need too.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
 - `test/browser` walks the admin in the installed Google Chrome (`npm run test:browser`), only for what a browser
   alone can break (#138). One that goes red for nothing twice comes out until somebody knows why. No retries. A new

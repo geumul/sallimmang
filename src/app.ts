@@ -1,5 +1,6 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { admin } from './admin.ts';
+import { LINK_PATH } from './admin-login.ts';
 import { api } from './api.ts';
 import { pictures } from './pictures.ts';
 import type { CopyNotes } from './copies.ts';
@@ -17,7 +18,7 @@ export type AppOptions = {
 };
 
 export function buildApp(options: AppOptions): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({ logger: options.logger === true && { serializers: { req: loggedRequest } } });
 
   app.get('/health', async () => ({ ok: true }));
   // The address in the log is the one people open first, and there's nothing at it but the way in.
@@ -33,4 +34,17 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   return app;
+}
+
+// What Fastify logs of a request, but without the secret of a link to set a password with: whoever reads the log could use
+// it first. Whatever comes after the path goes, however it was mangled on the way.
+function loggedRequest(request: FastifyRequest) {
+  const at = request.url.toLowerCase().indexOf(LINK_PATH);
+  return {
+    method: request.method,
+    url: at === -1 ? request.url : `${request.url.slice(0, at + LINK_PATH.length)}[left out]`,
+    host: request.host,
+    remoteAddress: request.ip,
+    remotePort: request.socket?.remotePort,
+  };
 }

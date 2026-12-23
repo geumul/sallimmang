@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { buildApp } from '../../src/app.ts';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
+import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Data } from '../../src/store.ts';
 import { changeType, createType } from '../../src/types.ts';
@@ -65,6 +66,12 @@ made(
       .map(({ key, label, kind, required }) => ({ from: key, label, kind, required })),
   }),
 );
+// Somebody with a login of their own, and something they saved.
+const lee = addPerson(store, { name: 'Lee Émile', kind: 'owner' });
+assert.ok(lee.ok);
+const person = { name: lee.person.name, password: 'opens only this file' };
+made(await setPassword(store, makeLink(store, lee.person.id, null)!, person.password));
+made(updateEntry(store, 'person', kim.id, kim.version, { name: 'Kim Lee', boss: ana.id }, { person: lee.person.id, name: lee.person.name }));
 // The secrets are written out in release.test.ts. They open nothing but these files.
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every' });
@@ -92,4 +99,4 @@ assert.equal(res.statusCode, 200);
 const picture = { url: `/pictures/${photoId}`, type: res.headers['content-type'], sha256: createHash('sha256').update(res.rawPayload).digest('hex') };
 await app.close();
 store.close();
-writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, said }, null, 1)}\n`);
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, said }, null, 1)}\n`);

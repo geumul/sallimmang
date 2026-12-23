@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import sharp from 'sharp';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
+import { addPerson, makeLink } from '../../src/people.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Store } from '../../src/store.ts';
 import { issueToken } from '../../src/tokens.ts';
@@ -74,6 +75,9 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const seeded = openStore(path);
   const { entry, gone, token } = await fill(seeded);
   const save = seeded.listSaves('recipe', entry.id)[0]!;
+  // As long as a name can be, and its link is looked at twice: by a stranger, and by who made it.
+  const person = must(addPerson(seeded, { name: LONG.slice(0, 60), kind: 'owner' })).person;
+  const link = `/admin/link/${makeLink(seeded, person.id, null)}`;
   seeded.close();
   const { page, output } = await open(t, path);
 
@@ -92,6 +96,11 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   }
 
   await visit('/admin/login');
+  await page.fill('[name=name]', LONG.slice(0, 60));
+  await page.fill('[name=password]', 'wrong');
+  await press(page, 'Log in');
+  await look('a wrong password');
+  await visit(link);
   await logIn(page);
   const list = '/admin/types/recipe/entries';
   const pages = [
@@ -113,6 +122,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `${list}/deleted/${gone.id}/remove`,
     '/admin/tokens',
     `/admin/tokens/${token.id}/revoke`,
+    link,
   ];
   for (const url of pages) await visit(url);
 
@@ -122,6 +132,16 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   await press(page, 'Check these rows');
   await page.getByRole('button', { name: /^Add 1 entry/ }).waitFor();
   await look('the paste preview');
+
+  // Last, because from here on it's that person who's logged in, with their name at the top.
+  await page.goto(link);
+  await page.fill('[name=password]', 'a long password');
+  await page.fill('[name=same]', 'a long password');
+  await press(page, 'Set password');
+  assert.match((await page.textContent('header'))!, new RegExp(LONG.slice(0, 60)));
+  await look('the first page of somebody new');
+  await page.goto(link);
+  await look('a dead link');
   assert.deepEqual(a11y, [], output());
 
   // A new page in the admin goes on the list above. The ones left out send a file, not a page.

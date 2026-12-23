@@ -8,7 +8,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 7.
 
 It makes room for people with a login of their own, who can't be added yet, and changes nothing that's in your file. A
-token made from now on remembers that it was made with the admin password.
+token made from now on remembers that it was made with the admin password. The login page is ready for them, and looks the
+same as before until there's somebody.
 
 ## 0.2.1
 
