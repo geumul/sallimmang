@@ -488,7 +488,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - Body, line 1: there are 4 \* in a row, and that says nothing. A real \* is written \\\*.
+> - Body, line 1: there are 4 \* in a row, which doesn't mean anything. A real \* is written \\\*.
 
 **Formatted text with a list written with stars**
 
@@ -524,7 +524,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - Body, line 2: an item of a list holds only words and links. A real mark at the start gets a \\ in front.
+> - Body, line 2: a list item can't be a heading, a quote or another list. If the words really start that way, put a \\ in front.
 
 **Formatted text with an empty item**
 
@@ -536,13 +536,13 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - Body, line 1: a numbered list counts 1, 2, 3, so this would be 1. A line that only starts with a number is written 1986\\.
+> - Body, line 1: a numbered list counts 1, 2, 3, so this would have to be 1. If it isn't a list, write 1986\\.
 
 **Formatted text with a list in a quote**
 
 > Not saved: 1 field needs fixing.
 >
-> - Body, line 2: a quote holds only words and links, no headings or lists. A real mark at the start gets a \\ in front.
+> - Body, line 2: a quote can't hold a heading, a list or another quote. If the words really start that way, put a \\ in front.
 
 **Formatted text with a \ that does nothing**
 

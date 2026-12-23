@@ -42,19 +42,21 @@ test('what it cannot hold is refused, with the line and what to write instead', 
   for (const [source, line, problem] of [
     ['ok\n\n5 * 3', 3, 'a * is never closed. A real * is written \\*.'],
     ['ok\n**a\nb', 2, 'a ** is never closed. A real * is written \\*.'],
-    ['a ****b****', 1, 'there are 4 * in a row, and that says nothing. A real * is written \\*.'],
+    ['a ****b****', 1, "there are 4 * in a row, which doesn't mean anything. A real * is written \\*."],
     ['* a\n* b', 1, 'a list is written with - and not with *. A real * is written \\*.'],
     ['a\n| b | c |', 2, "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|."],
     ['![pier](https://a.example/a.jpg)', 1, "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!."],
     ['# Big', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
     ['#hashtag', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
     ['- a\n  - b', 2, "there's a list inside a list, and lists only go one deep."],
-    ['- a\n  ## b', 2, 'an item of a list holds only words and links. A real mark at the start gets a \\ in front.'],
-    ['- - a', 1, 'an item of a list holds only words and links. A real mark at the start gets a \\ in front.'],
+    ['- a\n  ## b', 2, "a list item can't be a heading, a quote or another list. If the words really start that way, put a \\ in front."],
+    ['- - a', 1, "a list item can't be a heading, a quote or another list. If the words really start that way, put a \\ in front."],
     ['- a\n- \n- b', 2, "there's an item here with nothing in it. A line that's only - is written \\-."],
     ['1.', 1, "there's an item here with nothing in it. A line that's only 1. is written 1\\."],
-    ['1986. A good year', 1, 'a numbered list counts 1, 2, 3, so this would be 1. A line that only starts with a number is written 1986\\.'],
-    ['> a\n> - b', 2, 'a quote holds only words and links, no headings or lists. A real mark at the start gets a \\ in front.'],
+    ['1986. A good year', 1, "a numbered list counts 1, 2, 3, so this would have to be 1. If it isn't a list, write 1986\\."],
+    ['> a\n> - b', 2, "a quote can't hold a heading, a list or another quote. If the words really start that way, put a \\ in front."],
+    ['- 1986. A good year', 1, "a list item can't be a heading, a quote or another list. If it isn't a list, write 1986\\."],
+    ['> 1986. A good year', 1, "a quote can't hold a heading, a list or another quote. If it isn't a list, write 1986\\."],
     ['C:\\temp', 1, "there's a \\ in front of something that needs none. A real \\ is written \\\\."],
     ['[note]', 1, 'a link is written [words](https://example.com). A real ] is written \\].'],
     ['a\n[note', 2, 'a [ is never closed. A link is written [words](https://example.com), a real [ is written \\[.'],
@@ -66,6 +68,21 @@ test('what it cannot hold is refused, with the line and what to write instead', 
       'a link can\'t go to "javascript:alert(1". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.',
     ],
   ] as const) assert.deepEqual(readRich(source), { ok: false, line, problem }, source);
+});
+
+test('what the refusal says to write is taken, and comes out as it was meant', () => {
+  for (const [refused, written, shown] of [
+    ['- 1986. A good year', '- 1986\\. A good year', '<ul><li>1986. A good year</li></ul>'],
+    ['> 1986. A good year', '> 1986\\. A good year', '<blockquote><p>1986. A good year</p></blockquote>'],
+    ['1986. A good year', '1986\\. A good year', '<p>1986. A good year</p>'],
+    ['- # one', '- \\# one', '<ul><li># one</li></ul>'],
+    ['- * a', '- \\* a', '<ul><li>* a</li></ul>'],
+    ['- | a', '- \\| a', '<ul><li>| a</li></ul>'],
+    ['> - b', '> \\- b', '<blockquote><p>- b</p></blockquote>'],
+  ] as const) {
+    assert.equal(readRich(refused).ok, false, refused);
+    assert.equal(page(written), shown);
+  }
 });
 
 test('a link goes to the web or to a mail address, and nowhere else', () => {

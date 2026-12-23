@@ -229,6 +229,7 @@ To change it, send the text in `data`. It looks like Markdown, but it isn't, so 
 - at the start of a line, `## ` is a heading, `### ` a smaller one, `- ` or `1. ` an item in a list, `> ` a quote
 - an empty line starts a new paragraph, a single line break stays one
 - a real `*`, `[`, `]` or `\` has a `\` in front, and so does a real `#`, `>`, `|`, `-` or `1.` at the start of a line: `5 \* 3`, `1986\. A good year`
+- a line can't start with `* `, or it would look like a list. If you turn HTML into this, move a space at the start of an `<em>` in front of it
 
 What can't be read is refused, with the line. Empty lines and spaces that do nothing are tidied, so `data` may come back spelled a
 little differently from what you sent.

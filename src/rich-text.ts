@@ -32,7 +32,13 @@ class Problem extends Error {
 
 const MARK = /^(?:(#+)|(>)|(-)(?=[ \t]|$)|(\d+)\.(?=[ \t]|$)|(\|)|(!)(?=\[))/;
 
-const IN_ITEM = 'an item of a list holds only words and links. A real mark at the start gets a \\ in front.';
+// A line in a list item or a quote that starts like something else. A number has its \ behind it and not in front.
+function notIn(what: string, text: string): string {
+  const number = MARK.exec(text)?.[4];
+  return `${what}. ${number ? `If it isn't a list, write ${number}\\.` : 'If the words really start that way, put a \\ in front.'}`;
+}
+const IN_ITEM = "a list item can't be a heading, a quote or another list";
+const IN_QUOTE = "a quote can't hold a heading, a list or another quote";
 
 export function readRich(source: string): Read {
   try {
@@ -72,17 +78,17 @@ function blocksOf(lines: readonly string[]): Block[] {
       }
       const next = list.block.items.length + 1;
       if (numbered && Number(number) !== next) {
-        throw new Problem(line, `a numbered list counts 1, 2, 3, so this would be ${next}. A line that only starts with a number is written ${number}\\.`);
+        throw new Problem(line, `a numbered list counts 1, 2, 3, so this would have to be ${next}. If it isn't a list, write ${number}\\.`);
       }
       list.empty = false;
       const own = [text.slice(mark![0].length)];
       if (own[0]!.trim() === '') throw new Problem(line, `there's an item here with nothing in it. A line that's only ${mark![0]} is written ${numbered ? `${number}\\.` : '\\-.'}`);
-      if (!isPlain(own[0]!)) throw new Problem(line, IN_ITEM);
+      if (!isPlain(own[0]!)) throw new Problem(line, notIn(IN_ITEM, own[0]!.trim()));
       for (at++; at < lines.length && isMore(lines[at]!, list.indent); at++) own.push(lines[at]!);
       list.block.items.push(spansOf(own, line));
       continue;
     }
-    if (list && !list.empty && indent > list.indent) throw new Problem(line, IN_ITEM);
+    if (list && !list.empty && indent > list.indent) throw new Problem(line, notIn(IN_ITEM, text));
     list = undefined;
     if (hashes) {
       if (hashes.length === 1 || hashes.length > 3 || !/^#+[ \t]/.test(text)) {
@@ -104,7 +110,7 @@ function blocksOf(lines: readonly string[]): Block[] {
           end();
           continue;
         }
-        if (!isPlain(inside)) throw new Problem(at + 1, 'a quote holds only words and links, no headings or lists. A real mark at the start gets a \\ in front.');
+        if (!isPlain(inside)) throw new Problem(at + 1, notIn(IN_QUOTE, inside));
         if (own.length === 0) from = at + 1;
         own.push(inside);
       }
@@ -155,7 +161,7 @@ function spansOf(lines: readonly string[], firstLine: number): Span[] {
     } else if (letter === '*') {
       let stars = 1;
       while (source[i + 1] === '*') (stars++, i++);
-      if (stars > 3) throw new Problem(line, `there are ${stars} * in a row, and that says nothing. A real * is written \\*.`);
+      if (stars > 3) throw new Problem(line, `there are ${stars} * in a row, which doesn't mean anything. A real * is written \\*.`);
       end();
       if (stars !== 1) bold = bold ? undefined : line;
       if (stars !== 2) italic = italic ? undefined : line;
