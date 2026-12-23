@@ -220,7 +220,7 @@ test('logged out with a photo picked, Back still has it', async (t) => {
 
 // Presses the button twice, a moment apart, while the answer to the first is still on its way. Says how many of the two
 // reached the server: with one, the test would pass having tried nothing.
-async function twice(server: Awaited<ReturnType<typeof open>>, button: string): Promise<void> {
+async function twice(server: Awaited<ReturnType<typeof open>>, button: string, apartMs = 150): Promise<void> {
   const { page, context, output } = server;
   const posts = () => output().split('"method":"POST"').length - 1;
   const before = posts();
@@ -231,7 +231,7 @@ async function twice(server: Awaited<ReturnType<typeof open>>, button: string): 
   await slow(700);
   const loaded = page.waitForEvent('load');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await sleep(150);
+  await sleep(apartMs);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await loaded;
   await slow(0);
@@ -262,3 +262,17 @@ test('Save pressed twice on a slow line says it saved', { todo: '#127' }, async 
   assert.deepEqual(titles(path), ['Daal']);
   assert.doesNotMatch((await server.page.textContent('main'))!, /not saved/);
 });
+
+// Two hashes take about 0.3 s: the second press comes in the middle of the first, or when it's done but the page isn't here.
+for (const apart of [150, 500]) {
+  test(`Set password pressed twice on a slow line, ${apart} ms apart, logs in`, async (t) => {
+    const path = newPath();
+    const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Bo', kind: 'editor' })).person.id, null)!);
+    const server = await open(t, path);
+    await server.page.goto(`/admin/link/${link}`);
+    await server.page.fill('[name=password]', 'a long password');
+    await server.page.fill('[name=same]', 'a long password');
+    await twice(server, 'Set password', apart);
+    assert.match((await server.page.textContent('body'))!, /Logged in as Bo[^]*Your password is set\./);
+  });
+}

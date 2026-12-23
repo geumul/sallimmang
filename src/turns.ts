@@ -1,6 +1,8 @@
 // What stands between a flood of logins and the rest of the server (#132). Checking a password is slow on purpose: 32 MB
 // and one of Node's four helper threads, which shrinking pictures and the nightly copy need as well.
 
+import { hashOf } from './tokens.ts';
+
 // Two at a time leaves them the other half.
 const AT_ONCE = 2;
 // About 4 seconds of checking. Whoever comes after that is told to try again.
@@ -50,7 +52,8 @@ export class Turns {
   }
 }
 
-// Enough names that nobody gets rid of a wait by guessing at others, and no more memory than a picture.
+// Enough names that nobody gets rid of a wait by guessing at others. Kept as hashes, all the same size: a stranger picks
+// the names, and a few letters can fold into thousands. About 2 MB when it's full.
 const MOST_NAMES = 10_000;
 
 // After a wrong password, nothing is checked under that name for a while: longer each time in a row, up to ten times. The
@@ -64,18 +67,19 @@ export class WrongGuesses {
   }
 
   mustWait(name: string): boolean {
-    return Date.now() < (this.#names.get(name)?.until ?? 0);
+    return Date.now() < (this.#names.get(hashOf(name))?.until ?? 0);
   }
 
   wrong(name: string): void {
-    const inARow = (this.#names.get(name)?.inARow ?? 0) + 1;
+    const key = hashOf(name);
+    const inARow = (this.#names.get(key)?.inARow ?? 0) + 1;
     // Out and in again, so the first in the map is the one that was longest ago.
-    this.#names.delete(name);
-    this.#names.set(name, { inARow, until: Date.now() + this.#delayMs * Math.min(inARow, 10) });
+    this.#names.delete(key);
+    this.#names.set(key, { inARow, until: Date.now() + this.#delayMs * Math.min(inARow, 10) });
     if (this.#names.size > MOST_NAMES) this.#names.delete(this.#names.keys().next().value!);
   }
 
   right(name: string): void {
-    this.#names.delete(name);
+    this.#names.delete(hashOf(name));
   }
 }

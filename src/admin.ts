@@ -287,6 +287,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // The page a link opens. Opening it changes nothing: chat apps do that to draw a preview.
 
+  // Links used in the last minute, and by whom. Set password pressed twice sends the same password again, and the second
+  // one is the answer they see, so it logs them in with it.
+  const justUsed = new Map<string, Person>();
+
   app.get<{ Params: { secret: string } }>('/link/:secret', async (request, reply) => {
     const person = linkFor(store, request.params.secret);
     if (!person) return sendHtml(reply, 404, deadLinkPage());
@@ -295,7 +299,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   app.post<{ Params: { secret: string } }>('/link/:secret', LOGIN_FORM, async (request, reply) => {
     const { secret } = request.params;
-    const person = linkFor(store, secret);
+    const person = linkFor(store, secret) ?? justUsed.get(secret);
     if (!person) return sendHtml(reply, 404, deadLinkPage());
     const refuse = (status: number, message: string) => sendHtml(reply, status, linkPage(linkShown(request, person), message));
     const form = formOf(request);
@@ -306,13 +310,23 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     if (password !== form.get('same')) return refuse(422, "The two don't match. Type both again.");
 
-    const session = await turns.take(foldName(person.name), async () => {
+    const name = foldName(person.name);
+    const session = await turns.take(name, async () => {
       const set = await setPassword(store, secret, password);
-      return set.ok ? logIn(store, set.person.name, password) : undefined;
+      if (set.ok) {
+        justUsed.set(secret, set.person);
+        setTimeout(() => justUsed.delete(secret), 60_000).unref();
+      } else if (!justUsed.has(secret) || guesses.mustWait(name)) {
+        return undefined;
+      }
+      const session = await logIn(store, person.name, password);
+      // No way around the wait: with a used link this is a login like any other.
+      if (session === undefined) guesses.wrong(name);
+      return session;
     });
     // One wait for both: nobody gets their password set and then hears that there are too many people.
     if (session === undefined) return linkFor(store, secret) ? refuse(503, TOO_MANY) : sendHtml(reply, 404, deadLinkPage());
-    guesses.right(foldName(person.name));
+    guesses.right(name);
     startLogin(request, reply, session);
     return reply.redirect('/admin?password=set', 303);
   });

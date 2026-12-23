@@ -5,10 +5,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { request } from 'node:http';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import sharp from 'sharp';
 import { buildApp } from '../src/app.ts';
 import { createEntry } from '../src/entries.ts';
-import { addPerson, makeLink, setPassword } from '../src/people.ts';
+import { addPerson, foldName, makeLink, setPassword } from '../src/people.ts';
 import { openStore, type Person } from '../src/store.ts';
 import { createType } from '../src/types.ts';
 import { Turns, WrongGuesses } from '../src/turns.ts';
@@ -101,13 +104,38 @@ test('a link: looked at twice, a password chosen, logged in, and then it is dead
   assert.match(home, /Your password is set\./);
   assert.match(home, /Logged in as Bo &lt;3/);
 
+  const other = 'another long one';
   for (const dead of [link, '/admin/link/nothing', '/admin/link/']) {
-    for (const res of [await browser().get(dead), await browser().post(dead, { password: GOOD, same: GOOD })]) {
+    for (const res of [await browser().get(dead), await browser().post(dead, { password: other, same: other })]) {
       assert.equal(res.status, 404);
       assert.match(says(res.html), /This link doesn't work any more\s+If you've set your password, log in\. If not, ask an owner for a new link\./, dead);
     }
   }
   assert.equal((await browser().logIn('BO  <3', GOOD)).status, 303);
+});
+
+test('Set password pressed twice logs in both times, and a used link is no way around the password or the wait', async (t) => {
+  const { store, browser, add, linkOf } = await setUp(t, { wrongGuessDelayMs: 60_000 });
+  const ana = add('Ana');
+  const link = linkOf(ana);
+  const set = (password: string) => browser().post(link, { password, same: password });
+  // At the same moment, and again when the first answer is still on its way.
+  for (const res of [...(await Promise.all([set(GOOD), set(GOOD)])), await set(GOOD)]) {
+    assert.equal(res.to, '/admin?password=set');
+    assert.ok(res.set);
+  }
+  assert.equal((await browser().get(link)).status, 404);
+  const wrong = await set('another long one');
+  assert.equal(wrong.status, 404);
+  assert.equal(wrong.set, undefined);
+  // That was a wrong password, so now even the right one waits.
+  assert.equal((await set(GOOD)).status, 404);
+  assert.equal((await browser().logIn('Ana', GOOD)).status, 429);
+  const bo = add('Bo');
+  const his = linkOf(bo);
+  assert.equal((await browser().post(his, { password: GOOD, same: GOOD })).status, 303);
+  store.takeOut(bo.id);
+  assert.equal((await browser().post(his, { password: GOOD, same: GOOD })).status, 404);
 });
 
 test('a link opened while logged in as somebody else says so, and ends that login', async (t) => {
@@ -321,6 +349,20 @@ test('the wait grows, a right one clears it, and only so many names are remember
   assert.ok(guesses.mustWait('n0'));
 });
 
+test('names nobody has, as long as they get, do not fill the memory', () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const guesses = new WrongGuesses(1000);
+  gc();
+  const before = process.memoryUsage().heapUsed;
+  // This one letter folds into eighteen.
+  for (let i = 0; i < 1000; i++) guesses.wrong(foldName(`${i}${'\ufdfa'.repeat(590)}`));
+  gc();
+  const kept = process.memoryUsage().heapUsed - before;
+  assert.ok(kept < 5_000_000, `${kept} bytes for 1,000 names`);
+  assert.ok(guesses.mustWait(foldName(`0${'\ufdfa'.repeat(590)}`)));
+});
+
 test('something breaks while a password is being sent: it is not in the page that says so', async (t) => {
   const { store, browser, add, linkOf } = await setUp(t);
   const link = linkOf(add('Ana'));
@@ -347,6 +389,11 @@ test('on the real server: a login is still good after a restart, and no secret i
   const post = (base: string, path: string, form: Record<string, string>) =>
     fetch(base + path, { method: 'POST', headers: { origin: base }, body: new URLSearchParams(form), redirect: 'manual' });
   for (const path of [secret, `${secret}/more`, `${secret}?utm=1`, `%2e${secret}`]) await fetch(`${first.base}/admin/link/${path}`);
+  // Slightly off. None of them uses the link up.
+  const encoded = `${secret.slice(0, 20)}%${secret.charCodeAt(20).toString(16)}${secret.slice(21)}`;
+  const off = ['/Admin/link/', '//admin/link/', '/admin//link/', '/admin/%6Cink/', '/admin/link', '/link/', '/', '/api/', '/pictures/', '/?next=/admin/%6cink/'];
+  for (const path of off) await sendRaw(first.base, `${path}${secret}`);
+  await sendRaw(first.base, `/admin/%6Cink/${encoded}`);
   await post(first.base, `/admin/link/${secret}`, { password: 'short', same: 'short' });
   const set = await post(first.base, `/admin/link/${secret}`, { password: GOOD, same: GOOD });
   assert.equal(set.status, 303);
@@ -354,9 +401,17 @@ test('on the real server: a login is still good after a restart, and no secret i
   await first.stop();
   const said = first.output();
   assert.match(said, /"url":"\/admin\/link\/\[left out\]"/);
-  for (const hidden of [secret, GOOD, encodeURIComponent(GOOD), cookie.split('=')[1]!]) assert.ok(!said.includes(hidden), said);
+  for (const hidden of [secret, GOOD, encodeURIComponent(GOOD), cookie.split('=')[1]!, secret.slice(21)]) assert.ok(!said.includes(hidden), said);
 
   const second = await start(t, file);
   assert.equal((await fetch(`${second.base}/admin/types/tool/entries`, { headers: { cookie } })).status, 200);
   assert.match(second.output(), /"method":"GET","url":"\/admin\/types\/tool\/entries","host":"[^"]+","remoteAddress":"127\.0\.0\.1","remotePort":\d+/);
 });
+
+// The address as it's written here. `fetch` tidies some of them up first.
+function sendRaw(base: string, path: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const { hostname, port } = new URL(base);
+    request({ hostname, port, path }, (res) => res.resume().on('end', () => resolve(res.statusCode!))).on('error', reject).end();
+  });
+}
