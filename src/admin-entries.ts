@@ -76,6 +76,8 @@ export type Publishing = {
   apps: Data;
   // By key, the boxes that are waiting: the mark of what apps get there (sent back as l_<key>), and who changed it.
   boxes: ReadonlyMap<string, { live: string; by: Saver; own: boolean }>;
+  // Set for an entry that's saved and was never published: apps get nothing of it (#201). Who changed it last.
+  neverOut?: { by: string };
 };
 
 // The clash screen as a form sent it back, so a pick survives whatever hands the form back (clause 7). Undefined when no
@@ -164,6 +166,8 @@ export type EntryForm = {
   publishing?: Publishing;
   // Only on a page that puts an earlier save back, on such a type.
   apps?: Apps;
+  // Bringing back one that was never published, with publishing off now: it goes to apps, and the page says so.
+  sendsOut?: boolean;
   // The version of what was just thrown away, for the button that brings it back.
   bringable?: number;
   // This page was made from what's there now, not handed back, so what it was opened on is now.
@@ -188,7 +192,14 @@ export async function pickersOf(
   type: TypeRecord,
   // What each box holds, the words to find with, and the entry as someone else saved it. `gone` says nobody is waiting for
   // the page any more: then there's no point in finding, and there are no pickers.
-  { values, finding, current, gone }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry; gone?: () => boolean },
+  // `unpublished`: the form can be saved without publishing, so it can point at a new entry that isn't out either (#201).
+  {
+    values,
+    finding,
+    current,
+    gone,
+    unpublished = false,
+  }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry; gone?: () => boolean; unpublished?: boolean },
 ): Promise<Map<string, Picker> | undefined> {
   // Two fields may point at the same type, so each type's list is made once.
   const made = new Map<string, Picker>();
@@ -196,22 +207,24 @@ export async function pickersOf(
   for (const field of visibleFieldsOf(type)) {
     if (field.kind !== 'reference') continue;
     const target = store.getType(field.target!)!;
-    if (store.countEntries(target.key) <= DROPDOWN_MOST) {
+    const news = unpublished ? store.newEntries(target.key).map((one) => one.entry) : [];
+    const notOut = new Set(news.map((entry) => entry.id));
+    if (store.countEntries(target.key) + news.length <= DROPDOWN_MOST) {
       let picker = made.get(target.key);
       if (!picker) {
-        picker = { target, options: pickerOptions(store, target, store.allEntries(target.key)) };
+        picker = { target, options: pickerOptions(store, target, [...store.allEntries(target.key), ...news], notOut) };
         made.set(target.key, picker);
       }
       pickers.set(field.key, picker);
       continue;
     }
     const words = finding?.words.get(field.key);
-    const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words, gone);
+    const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words, gone, unpublished);
     if (!result) return undefined;
     const found = result.entries.map((entry) => entry.id);
     const named = [values.get(field.key)?.trim() ?? '', textIn(current?.data, field.key), ...found];
-    const shown = [...new Set(named)].flatMap((id) => store.getEntry(target.key, id) ?? []);
-    pickers.set(field.key, { target, options: pickerOptions(store, target, shown), find: { words, found, more: result.more } });
+    const shown = [...new Set(named)].flatMap((id) => store.getEntry(target.key, id) ?? (unpublished ? store.getNewEntry(target.key, id) : undefined) ?? []);
+    pickers.set(field.key, { target, options: pickerOptions(store, target, shown, notOut), find: { words, found, more: result.more } });
   }
   return pickers;
 }
@@ -221,7 +234,13 @@ const byName = new Intl.Collator('en', { numeric: true });
 // Every entry by name, A to Z. Only entries with the same name get more: the next field that isn't the same for all of
 // them, or if that doesn't tell them apart, when they were added. Those added in the same minute with nothing else to
 // go by are numbered, oldest first. No ids: they tell the person choosing nothing.
-export function pickerOptions(store: Store, type: TypeRecord, entries: Iterable<Entry>): { id: string; name: string }[] {
+export function pickerOptions(
+  store: Store,
+  type: TypeRecord,
+  entries: Iterable<Entry>,
+  // The new ones that aren't published, which each option says.
+  notOut: ReadonlySet<string> = new Set(),
+): { id: string; name: string }[] {
   const all = Array.from(entries);
   const names = namesOf(store, type, all, 'every');
   const more = tellingApart(names);
@@ -245,7 +264,9 @@ export function pickerOptions(store: Store, type: TypeRecord, entries: Iterable<
     numbered.set(row.name, n);
     row.name = `${row.name} (${n})`;
   }
-  return rows.map(({ id, name }) => ({ id, name })).sort((a, b) => byName.compare(a.name, b.name));
+  return rows
+    .sort((a, b) => byName.compare(a.name, b.name))
+    .map(({ id, name }) => ({ id, name: notOut.has(id) ? `${name} (not published)` : name }));
 }
 
 function countOf(texts: string[]): Map<string, number> {
@@ -333,7 +354,7 @@ export function filledAs(store: Store, field: FieldDef, data: Data): string | un
   if (field.kind === 'rich_text') return wordsOfRich(stored);
   if (field.kind !== 'reference') return shownAs(field, textIn(data, field.key));
   const type = store.getType(field.target!)!;
-  const target = store.getEntry(type.key, stored);
+  const target = store.getEntry(type.key, stored) ?? store.getNewEntry(type.key, stored);
   if (target) return entryName(store, type, target, 'every');
   // Only a deleted entry can point at what isn't there.
   const deleted = store.getDeleted(type.key, stored);
@@ -552,7 +573,8 @@ export function entryListPage(
   // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
   // `kept` is whether there are deleted entries to bring back.
   notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean },
-  // On a type with publishing on: how many entries have changes that aren't published, and which of these do.
+  // On a type with publishing on: how many entries have changes that aren't published, and which of these do. A new one
+  // that was never published has no version.
   waiting: { total: number; here: ReadonlySet<string> } = { total: 0, here: new Set() },
 ): Html {
   const list = `/admin/types/${type.key}/entries`;
@@ -602,7 +624,7 @@ ${
       ? ''
       : html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
     : html`<ul class="rows" role="list">${page.entries.map(
-        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>${waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
+        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>${entry.version === 0 ? ', not published' : waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
           details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
         }</li>`,
       )}</ul>`
@@ -679,7 +701,8 @@ ${
 export function pastePreviewPage(store: Store, type: TypeRecord, id: string, text: string, read: Extract<Pasted, { ok: true }>): Html {
   const list = `/admin/types/${type.key}/entries`;
   const n = read.rows.length;
-  const question = `Add ${entries(n)} to ${type.label}?`;
+  // Pasted rows are published at once, also where a form can save without publishing, so the page says so (#201).
+  const question = `Add ${type.publishing ? 'and publish ' : ''}${entries(n)} to ${type.label}?`;
   const without = visibleFieldsOf(type).filter((field) => !read.fields.some((f) => f.key === field.key));
   // A long text column without one line break in it may have lost them on the way.
   const flattened = read.fields.some(
@@ -694,7 +717,7 @@ ${without.length === 0 ? '' : html`<p>No column for ${without.map((field) => fie
 <form method="post" action="${list}/paste/yes">
 <input type="hidden" name="id" value="${id}">
 <input type="hidden" name="text" value="${text}">
-<p class="actions"><button class="main">Add ${entries(n)}</button> <a href="${list}">Cancel, add nothing</a></p>
+<p class="actions"><button class="main">${type.publishing ? 'Publish' : 'Add'} ${entries(n)}</button> <a href="${list}">Cancel, add nothing</a></p>
 </form>
 ${read.rows.map(
   ({ row, data }) => html`<h2>Row ${row}</h2>
@@ -784,6 +807,8 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   const line = form.updated ? 'updated' : sought === undefined ? 'added' : unseen.length > 0 ? 'notyet' : `field-${fields.indexOf(sought)}-found`;
   const { publishing } = form;
   const save = publishing ? "Save, don't publish" : 'Save';
+  // A new entry that's been saved and never published: apps have nothing of it.
+  const neverOut = entry && publishing?.neverOut;
   // Somebody else's waiting changes go out with Publish, so it says whose, and the button is tied to it.
   const theirs = new Map<string, string[]>();
   for (const field of publishing ? fields : []) {
@@ -795,6 +820,7 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
 ${notice(form)}
+${neverOut ? html`<p>Not published: apps don't have this entry yet. Last changed by ${neverOut.by}.</p>` : ''}
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
@@ -850,12 +876,13 @@ ${
 }
 ${others.length > 0 ? html`<p id="also">Publishing also sends out ${listed(others)}.</p>` : ''}
 ${form.apps ? appsLine(form.apps) : ''}
-<p><button class="main"${form.apps ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
+${form.sendsOut ? html`<p id="at-once">This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps.</p><input type="hidden" name="live" value="1">` : ''}
+<p><button class="main"${form.apps || form.sendsOut ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
       publishing ? html` <button name="publish" value="1"${others.length > 0 ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
     }${
       // After the main button, so that Enter in a box still saves.
       dropdowns.length === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
-    }${publishing && publishing.waiting > 0 ? html` <a href="${list}/${entry!.id}/throw-away">Throw away waiting changes</a>` : ''}</p>
+    }${publishing && publishing.waiting > 0 && !publishing.neverOut ? html` <a href="${list}/${entry!.id}/throw-away">Throw away waiting changes</a>` : ''}</p>
 </form>
 ${
   bringing
@@ -871,9 +898,14 @@ ${
   );
 }
 
-function addedLine(type: TypeRecord, entry: { id: string; name: string }, count: number): Html {
+// On a type with publishing on it says which of the two buttons was pressed, never only that it's saved (#201).
+function addedLine(type: TypeRecord, entry: { id: string; name: string; neverOut?: boolean }, count: number): Html {
   const total = `${type.label} has ${count} ${count === 1 ? 'entry' : 'entries'} now.`;
-  return html`<div role="status" id="added"><p>Added ${entry.name}${/[.!?…]$/.test(entry.name) ? '' : '.'} ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
+  const stop = /[.!?…]$/.test(entry.name) ? '' : '.';
+  const said = entry.neverOut
+    ? `Saved ${entry.name}, not published.`
+    : `${type.publishing ? 'Published' : 'Added'} ${entry.name}${stop}`;
+  return html`<div role="status" id="added"><p>${said} ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
 
 // Words were typed to find something with, and Save or Enter pressed instead of Find.
@@ -1145,7 +1177,7 @@ export function entryDeletePage(
   version: number,
   // What to ask about, or why nothing was deleted.
   state:
-    | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean }
+    | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean; neverOut?: boolean }
     | { stale: true }
     | { pointed: readonly PointingGroup[] },
 ): Html {
@@ -1169,9 +1201,10 @@ ${
   'name' in state
     ? html`<p>"${state.name}" will be kept for ${DAYS_KEPT} days under Deleted entries, then deleted for good.</p>
 ${state.waiting ? html`<p>Changes that aren't published are deleted with it, and come back if it does.</p>` : ''}
+${state.neverOut ? html`<p>It was never published. Brought back, it still isn't.</p>` : ''}
 <dl class="sheet">${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
-<input type="hidden" name="version" value="${version}">
+<input type="hidden" name="${state.neverOut ? 'w' : 'version'}" value="${version}">
 <p><button>Delete entry</button></p>
 </form>`
     : ''

@@ -2,7 +2,7 @@
 // in there: what's waiting holds only the boxes that were changed, and publishing puts those on the entry as it is by
 // then. A box that was published as something else meanwhile is refused, never overwritten.
 //
-// The form for an entry that's out calls this (#200). New entries are #201.
+// The entry forms call this (#200, #201). A new entry that isn't published is only what's waiting for it.
 
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -80,12 +80,32 @@ export function addWaiting(store: Store, typeKey: string, sent: Data, id?: strin
     const data = Object.fromEntries(Object.entries(valid.data).filter(([, value]) => value !== null));
     const there = id === undefined ? undefined : store.getWaiting(typeKey, id);
     if (there?.isNew && same(there.data, data)) return { ok: true, id: there.id, waiting: there };
+    // Published from this form already, and then sent again from a page that Back brought up.
+    const out = id === undefined ? undefined : store.getEntry(typeKey, id);
+    if (out && Object.keys({ ...out.data, ...data }).every((key) => same(at(out.data, key), at(data, key)))) return { ok: true, id: out.id };
     const wanted = id !== undefined && store.isFreeId(id) ? id : randomUUID();
-    const at = new Date().toISOString();
-    const was = Object.fromEntries(Object.keys(data).map((key): [string, Box] => [key, { mark: valueMark(null), by, at }]));
+    const now = new Date().toISOString();
+    const was = Object.fromEntries(Object.keys(data).map((key): [string, Box] => [key, { mark: valueMark(null), by, at: now }]));
     const waiting = store.putWaiting({ type: typeKey, id: wanted, isNew: true, data, was }, true);
     return { ok: true, id: wanted, waiting };
   });
+}
+
+// Publish on the form of a new entry: kept and published, or neither.
+export function addPublished(store: Store, typeKey: string, sent: Data, id?: string, by: Writer | null = null): Kept {
+  try {
+    return store.transaction((): Kept => {
+      const kept = addWaiting(store, typeKey, sent, id, by);
+      // Nothing waiting: it was published already.
+      if (!kept.ok || !kept.waiting) return kept;
+      const done = publish(store, typeKey, kept.id, { waiting: kept.waiting.version }, by);
+      if (!done.ok) throw new TakenBack(done);
+      return done;
+    });
+  } catch (error) {
+    if (error instanceof TakenBack) return error.refused as Refused;
+    throw error;
+  }
 }
 
 // Save, don't publish. The boxes are merged by their marks, as `mergeEntry` does, onto what the form shows: what's
@@ -274,7 +294,8 @@ export function saveAndPublish(
   id: string,
   boxes: readonly WaitingBox[],
   shownOf: (entry: Entry) => Map<string, string>,
-  seen: { waiting: number; entry: number },
+  // No `entry` for a new one, which has never been published.
+  seen: { waiting: number; entry?: number },
   by: Writer | null = null,
 ): Sent {
   try {

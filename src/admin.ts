@@ -85,7 +85,7 @@ import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePi
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
 import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
-import { bringBack, saveAndPublish, saveWaiting, throwAway } from './publishing.ts';
+import { addPublished, addWaiting, bringBack, saveAndPublish, saveWaiting, throwAway } from './publishing.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
@@ -660,7 +660,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const gone = () => reply.raw.destroyed;
     // The clash screen's answers come back with the form, whatever hands it back (#127 clause 7).
     const clash = form.clash ?? (sent && clashedIn(form.type, sent));
-    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current: form.failure?.current ?? (clash ? form.entry : undefined), gone });
+    // A form that saves to apps at once can't point at what isn't out.
+    const unpublished = form.type.publishing === true && !form.bringing && form.putting === undefined;
+    const current = form.failure?.current ?? (clash ? form.entry : undefined);
+    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, gone, unpublished });
     // Whoever asked has left, or we're stopping.
     if (!pickers) return reply.hijack();
     const putting = form.putting !== undefined;
@@ -675,12 +678,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
     if (hasScript(form.type)) reply.header('content-security-policy', SCRIPT_POLICY);
     // Without marks there's nothing to merge by, so no buttons that would.
-    let publishing = own && form.marks ? publishingOf(reply.request, form.type, form.entry!.id) : undefined;
+    let publishing =
+      own && form.marks
+        ? publishingOf(reply.request, form.type, form.entry!.id)
+        : !form.entry && form.type.publishing
+          ? { waiting: 0, apps: {}, boxes: new Map() }
+          : undefined;
     // What's waiting, as the page was opened on it, goes along with a form that's handed back, as the version does.
     // Publish would otherwise send out what was saved meanwhile and isn't on the screen.
     // A form from before publishing was on came with nothing waiting.
     const carried = form.fresh || !sent ? undefined : (sent.get('w') ?? '0');
-    if (publishing && carried !== undefined) publishing = { ...publishing, waiting: Number(carried) };
+    // A new entry's form has nothing waiting, whatever the page it came from had: that entry is gone.
+    if (publishing && form.entry && carried !== undefined) publishing = { ...publishing, waiting: Number(carried) };
     return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, shots, publishing, apps }));
   }
 
@@ -731,7 +740,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const options = { limit: LIST_SHOWN, before: safe };
       if (words.length > 0) cutOffAtStop(reply.raw);
       const gone = () => reply.raw.destroyed;
-      const page = words.length > 0 ? await searchEntries(store, type, words, { ...options, gone }) : store.listEntries(type.key, options);
+      const page =
+        words.length > 0
+          ? await searchEntries(store, type, words, { ...options, gone })
+          : type.publishing
+            ? store.listWithNew(type.key, options)
+            : store.listEntries(type.key, options);
       // Whoever asked has left, or we're stopping.
       if (!page) return reply.hijack();
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
@@ -751,7 +765,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
             here: new Set(page.entries.flatMap(({ id }) => (store.getWaiting(type.key, id) ? [id] : []))),
           }
         : undefined;
-      return sendHtml(reply, 200, entryListPage(type, page, names, details, store.countEntries(type.key), notes, waiting));
+      return sendHtml(reply, 200, entryListPage(type, page, names, details, countAll(type), notes, waiting));
     },
   );
 
@@ -785,9 +799,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const text = request.query.added === undefined ? undefined : String(request.query.added);
       const newId = ourId(request.query.id);
       if (newId === undefined) return reply.redirect(blankForm(type.key, text), 303);
-      const entry = text ? store.getEntry(type.key, text) : undefined;
-      const added = entry && { id: entry.id, name: entryName(store, type, entry, 'every') };
-      const count = store.countEntries(type.key);
+      const entry = text ? entryOrNew(type, text) : undefined;
+      const added = entry && { id: entry.id, name: entryName(store, type, entry, 'every'), neverOut: entry.version === 0 };
+      const count = countAll(type);
       return sendForm(reply, 200, { type, values: blankValues(type), version: 0, newId, added, count });
     },
   );
@@ -798,12 +812,26 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const sent = formOf(request);
     // The form keeps its id however often it comes back.
     const newId = ourId(sent.get('id'));
-    const failed = withPictures(request, type, sent, newId === undefined ? undefined : store.getEntry(type.key, newId)?.data);
+    const failed = withPictures(request, type, sent, newId === undefined ? undefined : entryOrNew(type, newId)?.data);
     const { values, data, lost } = readEntryForm(type, sent);
     const form = { type, values, version: 0, newId };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
     if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
     if (handedBack(sent)) return sendForm(reply, 200, { ...form, updated: sent.has('lists') });
+    if (type.publishing) {
+      // Enter, and a page from before publishing was on, save without publishing.
+      const add = sent.has('publish') ? addPublished : addWaiting;
+      const kept = add(store, type.key, data, newId, writerOf(request));
+      if (kept.ok) return reply.redirect(blankForm(type.key, kept.id), 303);
+      if (kept.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
+      const message = sent.has('publish') ? notPublished(kept.fields) : kept.message;
+      return sendForm(reply, 422, { ...form, failure: { message, fields: kept.fields } });
+    }
+    // A page from when publishing was on has a button that says it won't publish. Saving now would.
+    if (sent.has('w') && !sent.has('publish')) {
+      const refusal = `Not saved. Publishing was turned off for ${type.label} while you had this open, so saving now goes straight to apps. Press Add entry if that's what you want.`;
+      return sendForm(reply, 422, { ...form, refusal });
+    }
     const result = createEntry(store, type.key, data, newId, writerOf(request));
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
     if (result.ok) return reply.redirect(blankForm(type.key, result.entry.id), 303);
@@ -811,6 +839,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const failure = { message: result.message, fields: result.fields };
     return sendForm(reply, 422, { ...form, failure });
   });
+
+  const notPublished = (fields: readonly unknown[]): string =>
+    `Not published: ${fields.length === 1 ? '1 field needs' : `${fields.length} fields need`} fixing.`;
+
+  // An entry, or a new one that isn't published: that one has no version.
+  const entryOrNew = (type: TypeRecord, id: string): Entry | undefined =>
+    store.getEntry(type.key, id) ?? (type.publishing ? store.getNewEntry(type.key, id) : undefined);
+
+  const countAll = (type: TypeRecord): number => store.countEntries(type.key) + (type.publishing ? store.countNewEntries(type.key) : 0);
 
   // Rows from a spreadsheet. The paste page's address carries the id of this paste, like a blank entry form's.
   const pasteStart = (typeKey: string) => `/admin/types/${typeKey}/entries/paste?${new URLSearchParams({ id: randomUUID() })}`;
@@ -888,7 +925,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
-      const entry = store.getEntry(type.key, request.params.id);
+      const entry = entryOrNew(type, request.params.id);
       if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
       const back = request.query.back;
       let said = back !== undefined && Object.hasOwn(BACK, back) ? (back as keyof typeof BACK) : undefined;
@@ -909,7 +946,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const sent = formOf(request);
     const version = versionSent(sent);
-    const stored = store.getEntry(type.key, request.params.id);
+    const stored = entryOrNew(type, request.params.id);
     // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
     if (!stored) {
       // What's kept of the deleted one has its pictures, and Add makes copies of them.
@@ -919,7 +956,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         ? ' To have the old one back instead, open Deleted entries at the end of the list.'
         : '';
       const failure: EntryFailure = {
-        message: `This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press Add entry: it's saved as a new entry.${back}`,
+        message: `This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press ${type.publishing ? "Save, don't publish: it's saved as a new entry, not published" : "Add entry: it's saved as a new entry"}.${back}`,
         fields: pictureFailure(type, failed).fields,
       };
       return sendForm(reply, 422, { type, values, version: 0, failure });
@@ -1013,13 +1050,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // The entries with something waiting (#160).
   function shownWaiting(type: TypeRecord, before: number | undefined): Html {
     const { waiting, next } = store.listWaiting(type.key, { limit: LIST_SHOWN, before });
-    const entries = waiting.map(({ id }) => store.getEntry(type.key, id)!);
+    const entries = waiting.map(({ id }) => entryOrNew(type, id)!);
     const names = listNames(store, type, entries, 'every');
     const fields = visibleFieldsOf(type);
     const rows = waiting.map((one, i) => {
       const last = Object.values(one.was).sort((a, b) => b.at.localeCompare(a.at))[0];
       const changed = fields.filter(({ key }) => Object.hasOwn(one.data, key)).map((field) => field.label);
-      return { id: one.id, name: names[i]!, at: one.at, by: last?.by ?? null, fields: changed };
+      return { id: one.id, name: names[i]!, at: one.at, by: last?.by ?? null, fields: changed, neverOut: entries[i]!.version === 0 };
     });
     return waitingListPage(type, rows, store.countWaiting(type.key), next);
   }
@@ -1099,9 +1136,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // What the form says about publishing, as things are now.
   function publishingOf(request: FastifyRequest, type: TypeRecord, id: string): Publishing | undefined {
-    const apps = type.publishing ? store.getEntry(type.key, id) : undefined;
-    if (!apps) return undefined;
+    if (!type.publishing) return undefined;
+    const apps = store.getEntry(type.key, id);
     const waiting = store.getWaiting(type.key, id);
+    if (!apps) {
+      if (!waiting?.isNew) return undefined;
+      const last = Object.values(waiting.was).sort((a, b) => b.at.localeCompare(a.at))[0];
+      const by = writtenBy(last?.by ?? null, youOf(request));
+      return { waiting: waiting.version, apps: {}, boxes: new Map(), neverOut: { by: by === 'you' ? 'you' : by.name } };
+    }
     const published = valuesOf(type, apps);
     const you = youOf(request);
     // With nobody added yet, the server password is one person: what it changed is the reader's own.
@@ -1130,7 +1173,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const shownOf = (entry: Entry) => valuesOf(type, entry);
     const seenWaiting = sent.get('w') === null ? Number.NaN : Number(sent.get('w'));
     const result = sent.has('publish')
-      ? saveAndPublish(store, type.key, id, boxes, shownOf, { waiting: seenWaiting, entry: version }, writerOf(request))
+      ? // A new one's form came with no version.
+        saveAndPublish(store, type.key, id, boxes, shownOf, { waiting: seenWaiting, entry: version === 0 ? undefined : version }, writerOf(request))
       : saveWaiting(store, type.key, id, boxes, shownOf, writerOf(request));
 
     if (result.ok) {
@@ -1149,7 +1193,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, id));
-    const now = store.getEntry(type.key, id);
+    const now = entryOrNew(type, id);
     if (!now) return sendHtml(reply, 404, gone(type.key, id));
     const shown = withWaiting(type, now);
     const saved = valuesOf(type, shown);
@@ -1186,8 +1230,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     // Publishing was turned off between the two lines above and here, or there's nothing left to publish.
     if (result.reason !== 'invalid') return reply.redirect(own, 303);
-    const count = result.fields.length === 1 ? '1 field needs' : `${result.fields.length} fields need`;
-    const message = sent.has('publish') ? `Not published: ${count} fixing.` : result.message;
+    const message = sent.has('publish') ? notPublished(result.fields) : result.message;
     return sendForm(reply, 422, { ...form, failure: { message, fields: result.fields } });
   }
 
@@ -1214,18 +1257,34 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
-    const entry = store.getEntry(type.key, request.params.id);
+    const entry = entryOrNew(type, request.params.id);
     if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
     const about = { name: entryName(store, type, entry, 'every'), contents: contentsOf(store, type, entry) };
+    if (entry.version === 0) {
+      const { version } = store.getWaiting(type.key, entry.id)!;
+      return sendHtml(reply, 200, entryDeletePage(type, entry, version, { ...about, neverOut: true }));
+    }
     return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, { ...about, waiting: appsOf(type, entry.id)?.waiting }));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
-    const version = versionSent(formOf(request));
+    const sent = formOf(request);
+    const version = versionSent(sent);
+    const unpublished = type.publishing ? store.getNewEntry(type.key, request.params.id) : undefined;
+    const deleted = `/admin/types/${type.key}/entries?deleted=1`;
+    if (unpublished) {
+      // A new one's page sends `w`. With a version, it's a page from when this was published, and that's another entry's.
+      const w = sent.get('w');
+      if (store.deleteNewEntry(type.key, unpublished.id, w === null ? Number.NaN : Number(w), writerOf(request)).ok) {
+        return reply.redirect(deleted, 303);
+      }
+      const about = { stale: true as const };
+      return sendHtml(reply, 422, entryDeletePage(type, unpublished, 0, about));
+    }
     const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request));
-    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries?deleted=1`, 303);
+    if (result.ok) return reply.redirect(deleted, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
@@ -1280,6 +1339,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const there = `/admin/types/${type.key}/entries/${id}?back=`;
     const deleted = store.getDeleted(type.key, id);
     if (!deleted) {
+      // Pressed twice, for one that waits again.
+      if (type.publishing && store.getNewEntry(type.key, id)) return reply.redirect(`${there}already`, 303);
       const live = store.getEntry(type.key, id);
       if (!live) return sendHtml(reply, 404, deletedGonePage(type.key));
       // Brought back already: the button pressed twice. Something typed since isn't dropped without a word.
@@ -1292,9 +1353,17 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (deleted.entry.version !== version) {
       return sendHtml(reply, 422, deletedEntryPage(type, deletedShown(type, deleted), true));
     }
+    // Never published: it waits again, as it was. Publishing has the say on whether it still fits its type.
+    if (deleted.neverOut && type.publishing) {
+      store.bringBackNewEntry(type.key, id, version);
+      return reply.redirect(`${there}brought`, 303);
+    }
+    // With publishing off it would go straight to apps, so the page it's pressed on has to have said so.
+    const sendsOut = deleted.neverOut;
+    if (sendsOut && !sent.has('live')) return sendHtml(reply, 422, deletedEntryPage(type, deletedShown(type, deleted), false, true));
     const failed = withPictures(request, type, sent, deleted.entry.data);
     const { values, data, lost } = readEntryForm(type, sent, deleted.entry);
-    const form = { type, entry: deleted.entry, values, version, bringing: true };
+    const form = { type, entry: deleted.entry, values, version, bringing: true, sendsOut };
     if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost, 'Save and bring back', 'bring back the rest') });
     if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
     if (handedBack(sent)) return sendForm(reply, 200, { ...form, updated: sent.has('lists') });
@@ -2048,7 +2117,8 @@ function lostFailure(store: Store, sent: Lost[], button = 'Save', rest = 'save t
 function namedEntries(store: Store, current: TypeRecord | undefined, ids: string[]): { entries: { id: string; name: string }[]; moreEntries: number } {
   const type = current ? store.getType(current.key) : undefined;
   const listed = ids.slice(0, NOTICE_ENTRIES);
-  const found = type ? listed.flatMap((id) => store.getEntry(type.key, id) ?? []) : [];
+  // A new one that isn't published has something waiting, so it's one that can stop publishing being turned off (#201).
+  const found = type ? listed.flatMap((id) => store.getEntry(type.key, id) ?? store.getNewEntry(type.key, id) ?? []) : [];
   const names = new Map(type ? listNames(store, type, found, 'every').map((name, i) => [found[i]!.id, name]) : []);
   const shown = listed.map((id) => ({ id, name: names.get(id) ?? id }));
   return { entries: shown, moreEntries: Math.max(0, ids.length - shown.length) };

@@ -240,6 +240,10 @@ function reference(store: Store, field: FieldDef): Reader {
       }
     }
     const [id, other] = named.get(cell) ?? [];
+    // Pasted rows are published at once, so they can't point at a new entry that isn't (#201).
+    if (id === undefined && store.newEntries(target.key).some(({ entry }) => same(textIn(entry.data, by.key)) === cell)) {
+      return { why: `Publish ${quote(cell)} first.` };
+    }
     if (id === undefined) {
       return {
         why:

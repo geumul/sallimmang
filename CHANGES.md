@@ -16,8 +16,8 @@ open it afterwards.
   document keeps what fits. A website gets it as HTML, in `html` next to `data`.
 - A type's page has `Let people save without publishing`. With it ticked, the form of an entry that's already there has
   `Save, don't publish` and `Publish`: what's only saved, apps don't get. The list says which entries have something
-  waiting, and it can be thrown away and brought back for 30 days. New entries, pasted rows and scripts still publish at
-  once.
+  waiting, and it can be thrown away and brought back for 30 days. A new entry has the same two buttons, and until it's
+  published no app hears of it. Pasted rows and scripts still publish at once.
 
 ## 0.5.0
 
