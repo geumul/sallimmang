@@ -86,6 +86,9 @@ export type Person = {
   password: { set: string; from: number | null } | null;
 };
 
+// A link that still works, for whom and by whom, null for the server password.
+export type Invite = { person: number; hash: string; by: number | null; made: string };
+
 // An entry that was deleted and can still be brought back: what it was at that moment. `by` is null when nobody said.
 export type Deleted = { entry: Entry; at: string; by: Writer | null };
 
@@ -1004,6 +1007,42 @@ export class Store {
 
   listPeople(): Person[] {
     return (this.#db.prepare('SELECT * FROM person ORDER BY folded').all() as PersonRow[]).map(toPerson);
+  }
+
+  // By the name as it's compared, somebody who's out too.
+  personNamed(folded: string): Person | undefined {
+    const row = this.#personRow('folded = ?', folded);
+    return row && toPerson(row);
+  }
+
+  // Undefined when somebody else has the name, or they're out.
+  renamePerson(id: number, name: string, folded: string): Person | undefined {
+    const row = this.transaction(() =>
+      this.#db
+        .prepare(
+          'UPDATE person SET name = ?, folded = ? WHERE id = ? AND out IS NULL ' +
+            'AND NOT EXISTS (SELECT 1 FROM person AS other WHERE other.folded = ? AND other.id <> person.id) RETURNING *',
+        )
+        .get(name, folded, id, folded),
+    ) as PersonRow | undefined;
+    return row && toPerson(row);
+  }
+
+  // Undefined when they're out. Links an owner made stop working when they're made an editor: whoever made one can open it,
+  // and it may be an owner's.
+  changeKind(id: number, kind: PersonKind): Person | undefined {
+    return this.transaction(() => {
+      const row = this.#db.prepare('UPDATE person SET kind = ? WHERE id = ? AND out IS NULL RETURNING *').get(kind, id) as PersonRow | undefined;
+      if (row && kind !== 'owner') this.#db.prepare('DELETE FROM invite WHERE made_by = ? AND person <> ?').run(id, id);
+      return row && toPerson(row);
+    });
+  }
+
+  // The links that work now, one for each person at most.
+  listInvites(): Invite[] {
+    return this.#db
+      .prepare('SELECT person, hash, made_by AS by, made FROM invite WHERE made >= ? ORDER BY person')
+      .all(daysAgo(LINK_DAYS)) as Invite[];
   }
 
   // For a login: somebody who's in and has a password.

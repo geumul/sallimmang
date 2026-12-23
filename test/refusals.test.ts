@@ -252,6 +252,26 @@ async function collect(t: TestContext): Promise<string> {
     say("An editor at an owner's page", await admin('GET', '/admin/tokens', { cookie }));
   }
 
+  section('Admin: people');
+  {
+    const { store, admin } = await world(t);
+    const add = (name: string) => admin('POST', '/admin/people', { form: { form: 'x', name, kind: 'editor' } });
+    const bo = addPerson(store, { name: 'Bo', kind: 'editor' });
+    const dee = addPerson(store, { name: 'Dee', kind: 'owner' });
+    assert.ok(bo.ok && dee.ok);
+    say('No name', await add(' '));
+    say('A name that is too long', await add('x'.repeat(61)));
+    say('A name the pages use for something else', await add('Admin'));
+    say('A name somebody has', await add('bo'));
+    say('A new link from a page that is too old', await admin('POST', `/admin/people/${bo.person.id}`, { form: { form: 'x', seen: 'x' } }));
+    assert.ok((await setPassword(store, makeLink(store, dee.person.id, null)!, 'a long password')).ok);
+    const cookie = `sallimmang_admin=${await logIn(store, 'Dee', 'a long password')}`;
+    say('An owner making themselves an editor (only a hand-made request can do this)', await admin('POST', `/admin/people/${dee.person.id}`, { cookie, form: { kind: 'editor' } }));
+    store.takeOut(dee.person.id);
+    say('The name of somebody who was taken out', await add('Dee'));
+    say('Changing somebody who was taken out', await admin('POST', `/admin/people/${dee.person.id}`, { form: { name: 'Dee Kim' } }));
+  }
+
   section('Admin: tokens');
   {
     const { admin } = await world(t);

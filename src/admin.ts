@@ -74,10 +74,27 @@ import { entriesAsCsv } from './export-csv.ts';
 import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
-import { deadLinkPage, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
+import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
+import { linkMadePage, peoplePage, personPage, type PersonShown } from './admin-people.ts';
 import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
-import { foldName, linkFor, logIn, logOut, NAME_MAX, PASSWORD_MIN, passwordLength, setPassword, whoIs } from './people.ts';
+import {
+  addPerson,
+  foldName,
+  linkFor,
+  linkMark,
+  logIn,
+  logOut,
+  makeLink,
+  NAME_MAX,
+  PASSWORD_MIN,
+  passwordLength,
+  renamePerson,
+  secretFor,
+  setPassword,
+  whoIs,
+  type Named,
+} from './people.ts';
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, TypeRecord, Writer } from './store.ts';
 import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
@@ -1171,6 +1188,102 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     return reply.redirect('/admin/tokens?deleted=1', 303);
   });
+
+  // People
+
+  const newForm = () => randomBytes(16).toString('base64url');
+  const people = (options: Omit<Parameters<typeof peoplePage>[2], 'form'> = {}) =>
+    peoplePage(store.listPeople(), store.listInvites(), { ...options, form: newForm() });
+
+  app.get('/people', OWNER, async (_request, reply) => sendHtml(reply, 200, people()));
+
+  app.post('/people', OWNER, async (request, reply) => {
+    const form = formOf(request);
+    const typed = form.get('name') ?? '';
+    const kind = form.get('kind') === 'owner' ? 'owner' : 'editor';
+    const refuse = (message: string) => sendHtml(reply, 422, people({ message, sent: { name: typed, kind } }));
+    const secret = secretFor(form.get('form') ?? '', `new ${foldName(typed)}`);
+    // This very form was sent before: the same link again, not a refusal of the name it took.
+    const before = linkFor(store, secret);
+    if (before?.kind === kind) return linkMade(request, reply, before, secret);
+    const added = addPerson(store, { name: typed, kind });
+    if (!added.ok) return refuse(nameRefused(added, typed));
+    makeLink(store, added.person.id, byWhom(request), secret);
+    return linkMade(request, reply, added.person, secret);
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { saved?: string } }>('/people/:id', OWNER, async (request, reply) => {
+    const person = personAt(request.params.id);
+    if (!person) return sendHtml(reply, 404, notFoundPage());
+    return sendHtml(reply, 200, personPage(personShown(request, person), { saved: request.query.saved === '1' }));
+  });
+
+  // Each button sends only what it changes, so a page left open doesn't undo what another owner did meanwhile.
+  app.post<{ Params: { id: string } }>('/people/:id', OWNER, async (request, reply) => {
+    const person = personAt(request.params.id);
+    if (!person) return sendHtml(reply, 404, notFoundPage());
+    const form = formOf(request);
+    const refuse = (message: string, name?: string) => sendHtml(reply, 422, personPage(personShown(request, person), { message, name }));
+    const saved = () => reply.redirect(`/admin/people/${person.id}?saved=1`, 303);
+    if (person.out !== null) return refuse(`${person.name} was taken out, so nothing was changed.`);
+
+    const name = form.get('name');
+    if (name !== null) {
+      const renamed = renamePerson(store, person.id, name);
+      return renamed.ok ? saved() : refuse(nameRefused(renamed, name), name);
+    }
+    const kind = form.get('kind');
+    if (kind === 'owner' || kind === 'editor') {
+      if (byWhom(request) === person.id) return refuse('Another owner has to do that. Nothing was changed.');
+      store.changeKind(person.id, kind);
+      return saved();
+    }
+    const secret = secretFor(form.get('form') ?? '', `person ${person.id}`);
+    // Sent twice, or the page with the link loaded again.
+    if (linkFor(store, secret)?.id === person.id) return linkMade(request, reply, person, secret);
+    if (form.get('seen') !== linkMark(store, person)) {
+      return refuse(`No new link was made. Since this page was opened, ${person.name} set a password or got another link. If a new one is still needed, press the button again.`);
+    }
+    makeLink(store, person.id, byWhom(request), secret);
+    return linkMade(request, reply, person, secret);
+  });
+
+  function personAt(id: string): Person | undefined {
+    return /^\d{1,15}$/.test(id) ? store.getPerson(Number(id)) : undefined;
+  }
+
+  // Who's asking, as a link has it: null is the server password.
+  function byWhom(request: FastifyRequest): number | null {
+    const login = loginOf(request);
+    if (login === undefined) throw new Error('a write without a login');
+    return login === 'server password' ? null : login.id;
+  }
+
+  function linkMade(request: FastifyRequest, reply: FastifyReply, person: Person, secret: string) {
+    return sendHtml(reply, 200, linkMadePage(person, `${ownAddress(request)}${LINK_PATH}${secret}`));
+  }
+
+  function personShown(request: FastifyRequest, person: Person): PersonShown {
+    const invites = store.listInvites();
+    return {
+      person,
+      you: byWhom(request) === person.id,
+      link: invites.find((invite) => invite.person === person.id),
+      madeFor: invites.filter((invite) => invite.by === person.id && invite.person !== person.id).map((invite) => store.getPerson(invite.person)!.name),
+      tokens: store.listTokens().flatMap(({ by, name }) => (by !== null && typeof by === 'object' && 'person' in by && by.person === person.id ? [name] : [])),
+      form: newForm(),
+      seen: linkMark(store, person),
+    };
+  }
+
+  function nameRefused(refused: Extract<Named, { ok: false }>, typed: string): string {
+    if (refused.reason === 'blank') return 'A person needs a name. Type one.';
+    if (refused.reason === 'long') return `A name takes up to ${NAME_MAX} characters.`;
+    if (refused.reason === 'reserved') return 'The pages already use that for something else. Pick another name.';
+    const other = store.personNamed(foldName(typed))!;
+    const there = other.out === null ? `There's already someone called ${other.name}.` : `${other.name} was taken out, and the name stays theirs.`;
+    return `${there} Add something to tell them apart.`;
+  }
 }
 
 // Requests
