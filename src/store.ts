@@ -21,6 +21,9 @@ export type FieldDef = {
   hidden: boolean;
   // A removed field whose values were taken out of every entry. Bringing the field back drops the mark.
   purged?: boolean;
+  // On a field added to a type that had entries, or brought back after its values were removed: the save counter then.
+  // An earlier save from before it has nothing to say about this field, which is not the same as saying it was empty.
+  since?: number;
   // Kind `reference` only: the key of the type it points at.
   target?: string;
   // Only a choice field has these. Absent on every other kind, and on stored types from before choices.
@@ -69,6 +72,9 @@ export type Deleted = { entry: Entry; at: string; by: Writer | null };
 
 // How long a deleted entry is kept. After that it's gone, from the pages and then from the file.
 export const DAYS_KEPT = 30;
+// The versions of an entry that saves replaced: this many of the newest are kept, however old, and for DAYS_KEPT days
+// the first one replaced on each UTC day, so a script saving in a loop can't push out what was there before it.
+export const SAVES_KEPT = 20;
 const DAY = 24 * 60 * 60 * 1000;
 
 // The types whose entries somebody gets to see: every type there is and ever will be (the admin, and tokens made before
@@ -88,6 +94,10 @@ export type Token = {
   types: Opens;
   created: string;
 };
+
+// A version of an entry that a save replaced: what it held, when it was saved and by whom.
+// `seq` is the save counter when this version was saved, 0 if that isn't known.
+export type Save = { version: number; data: Data; at: string; by: Writer | null; seq: number };
 
 // A write either lands or says why not. Nothing is written in the refused cases.
 export type WriteResult =
@@ -176,7 +186,7 @@ CREATE TABLE token_type (
 ) WITHOUT ROWID;
 `;
 
-// What entries were before. For now only deleted ones have rows here; bringing one back takes its row away. `n` orders
+// What entries were before. In this step only deleted ones have rows here. `n` orders
 // the deletes: times can tie. No foreign key to entry, which may be gone, and none to what it pointed at, so a deleted
 // entry holds nobody back. `saved_by` is null when nobody knows, as on every entry saved before this.
 const SCHEMA_4 = `
@@ -203,9 +213,19 @@ CREATE INDEX past_deleted ON past (type, n, gone) WHERE deleted = 1;
 CREATE INDEX past_gone ON past (gone);
 `;
 
+// Earlier saves. `daily` is on the first version of an entry replaced on a UTC day, for as long as that may be what
+// keeps it. The indexes are for the sweep, which every write runs: it must not read all the saves there are.
+const SCHEMA_5 = `
+ALTER TABLE past ADD COLUMN daily INTEGER NOT NULL DEFAULT 0 CHECK (daily IN (0, 1));
+ALTER TABLE past ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+DROP INDEX past_gone;
+CREATE INDEX past_expiring ON past (gone) WHERE deleted = 1;
+CREATE INDEX past_daily ON past (gone) WHERE daily = 1;
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
@@ -221,7 +241,7 @@ type EntryRow = {
   saved_by: string | null;
   saved_by_made: string | null;
 };
-type PastRow = Omit<EntryRow, 'seq' | 'id'> & {
+type PastRow = Omit<EntryRow, 'id'> & {
   n: number;
   entry: string;
   gone: string;
@@ -241,9 +261,18 @@ function toType(row: TypeRow): TypeRecord {
   };
 }
 
+function writerOf(name: string | null, made: string | null): Writer | null {
+  return name === null ? null : made === null ? 'admin' : { token: name, made };
+}
+
 function toDeleted(row: PastRow): Deleted {
-  const by = row.gone_by === null ? null : row.gone_by_made === null ? 'admin' : { token: row.gone_by, made: row.gone_by_made };
-  return { entry: toEntry({ ...row, id: row.entry, seq: 0 }), at: row.gone, by };
+  return { entry: toEntry({ ...row, id: row.entry, seq: 0 }), at: row.gone, by: writerOf(row.gone_by, row.gone_by_made) };
+}
+
+// As it would be stored, and an empty field the same whether it's there as null or not at all.
+function sameData(stored: string, data: Data): boolean {
+  const filled = (json: string): Data => Object.fromEntries(Object.entries(JSON.parse(json) as Data).filter(([, value]) => value !== null));
+  return isDeepStrictEqual(filled(stored), filled(JSON.stringify(data)));
 }
 
 function columnsOf(by: Writer | null): [name: string | null, made: string | null] {
@@ -324,7 +353,17 @@ export class Store {
   }
 
   #sweep(): void {
-    this.#db.prepare('DELETE FROM past WHERE deleted = 1 AND gone < ?').run(cutoff());
+    const old = cutoff();
+    // A deleted entry goes with its earlier saves.
+    this.#db.prepare('DELETE FROM past WHERE entry IN (SELECT entry FROM past WHERE deleted = 1 AND gone < ?)').run(old);
+    // A day's first that's past its 30 days stays only as one of the newest. Each is looked at once.
+    this.#db
+      .prepare(
+        'DELETE FROM past WHERE daily = 1 AND gone < ? AND ' +
+          '(SELECT count(*) FROM past AS newer WHERE newer.entry = past.entry AND newer.deleted = 0 AND newer.version > past.version) >= ?',
+      )
+      .run(old, SAVES_KEPT);
+    this.#db.prepare('UPDATE past SET daily = 0 WHERE daily = 1 AND gone < ?').run(old);
   }
 
   // Types
@@ -351,9 +390,11 @@ export class Store {
   // Replaces the label and the field list, and moves the type to its next version. The key is not changed
   // here. The version check is the caller's job, and it happens in the same transaction.
   updateType(key: string, patch: { label: string; fields: FieldDef[] }): TypeRecord {
+    const current = this.getType(key);
+    const fields = current?.hasEntries ? this.#stamped(current.fields, patch.fields) : patch.fields;
     const result = this.#db
       .prepare('UPDATE type SET label = ?, fields = ?, version = version + 1 WHERE key = ?')
-      .run(patch.label, JSON.stringify(patch.fields), key);
+      .run(patch.label, JSON.stringify(fields), key);
     if (result.changes !== 1) throw new StoreError(`no type "${key}"`);
     return this.getType(key)!;
   }
@@ -367,18 +408,28 @@ export class Store {
 
   // Entries
 
-  // How many entries of a type have something under a field's key, deleted ones that are still kept included. Keys are
-  // letters, numbers and underscores, so one is safe inside a quoted JSON path.
+  // How many entries of a type have something under a field's key, now or in what's kept of them, deleted ones
+  // included. Keys are letters, numbers and underscores, so one is safe inside a quoted JSON path.
   countValues(type: string, field: string): number {
+    const path = `$."${field}"`;
     const row = this.#db
-      .prepare('SELECT count(*) AS n FROM entry WHERE type = ? AND json_extract(data, ?) IS NOT NULL')
-      .get(type, `$."${field}"`) as { n: number };
-    return row.n + this.countDeletedValues(type, field);
+      .prepare(
+        'SELECT count(*) AS n FROM (' +
+          'SELECT id FROM entry WHERE type = ? AND json_extract(data, ?) IS NOT NULL ' +
+          'UNION SELECT entry FROM past WHERE type = ? AND json_extract(data, ?) IS NOT NULL ' +
+          'AND entry NOT IN (SELECT entry FROM past WHERE deleted = 1 AND gone < ?))',
+      )
+      .get(type, path, type, path, cutoff()) as { n: number };
+    return row.n;
   }
 
+  // The deleted ones among those.
   countDeletedValues(type: string, field: string): number {
     const row = this.#db
-      .prepare('SELECT count(DISTINCT entry) AS n FROM past WHERE type = ? AND gone >= ? AND json_extract(data, ?) IS NOT NULL')
+      .prepare(
+        `SELECT count(*) AS n ${DELETED} AND EXISTS ` +
+          '(SELECT 1 FROM past AS kept WHERE kept.entry = past.entry AND json_extract(kept.data, ?) IS NOT NULL)',
+      )
       .get(type, cutoff(), `$."${field}"`) as { n: number };
     return row.n;
   }
@@ -440,9 +491,11 @@ export class Store {
   // counter moves, so a refused write leaves no trace.
   updateEntry(type: string, id: string, expectedVersion: number, data: Data, by: Writer | null = null): WriteResult {
     return this.transaction((): WriteResult => {
-      const current = this.#versionOf(type, id);
-      if (current === undefined) return { ok: false, reason: 'not-found' };
-      if (current !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: current };
+      const row = this.#db.prepare('SELECT * FROM entry WHERE type = ? AND id = ?').get(type, id) as EntryRow | undefined;
+      if (!row) return { ok: false, reason: 'not-found' };
+      if (row.version !== expectedVersion) return { ok: false, reason: 'stale', currentVersion: row.version };
+      // A save that changes nothing keeps nothing: it would push a version that differs out of the newest.
+      if (!sameData(row.data, data)) this.#keepSave(row, by);
       this.#db
         .prepare(
           'UPDATE entry SET version = version + 1, seq = ?, data = ?, updated = ?, saved_by = ?, saved_by_made = ? ' +
@@ -463,8 +516,8 @@ export class Store {
       this.#db
         .prepare(
           'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ' +
-            'gone, deleted, gone_by, gone_by_made) ' +
-            'SELECT id, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ?, 1, ?, ? ' +
+            'gone, deleted, gone_by, gone_by_made, seq) ' +
+            'SELECT id, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ?, 1, ?, ?, seq ' +
             'FROM entry WHERE type = ? AND id = ?',
         )
         .run(now(), ...columnsOf(by), type, id);
@@ -508,9 +561,50 @@ export class Store {
         )
         .run(id, type, row.version + 1, this.#nextSeq(), row.created_seq, JSON.stringify(data), row.created, now(), ...columnsOf(by));
       this.#writeRefs(this.getType(type)!, id, data);
-      this.#db.prepare('DELETE FROM past WHERE n = ?').run(row.n);
+      // Changed on the way back, what it was is an earlier save from now on. Unchanged, there's nothing to keep.
+      if (sameData(row.data, data)) this.#db.prepare('DELETE FROM past WHERE n = ?').run(row.n);
+      else {
+        this.#db
+          .prepare(
+            'UPDATE past SET deleted = 0, daily = NOT EXISTS (SELECT 1 FROM past AS other WHERE other.entry = ? ' +
+              'AND other.deleted = 0 AND substr(other.gone, 1, 10) = substr(?, 1, 10)) WHERE n = ?',
+          )
+          .run(id, row.gone, row.n);
+        this.#trimSaves(id);
+      }
       return { ok: true, entry: this.getEntry(type, id)! };
     });
+  }
+
+  // Earlier saves of an entry that's there, newest first.
+  listSaves(type: string, id: string): Save[] {
+    const rows = this.#db
+      .prepare('SELECT * FROM past WHERE entry = ? AND +type = ? AND deleted = 0 ORDER BY version DESC')
+      .all(id, type) as PastRow[];
+    const old = cutoff();
+    return rows
+      .filter((row, i) => i < SAVES_KEPT || row.gone >= old)
+      .map((row) => ({
+        version: row.version,
+        data: JSON.parse(row.data) as Data,
+        at: row.updated,
+        by: writerOf(row.saved_by, row.saved_by_made),
+        seq: row.seq,
+      }));
+  }
+
+  removeSaves(type: string, id: string): void {
+    this.transaction(() => {
+      this.#db.prepare('DELETE FROM past WHERE entry = ? AND +type = ? AND deleted = 0').run(id, type);
+    });
+  }
+
+  // Who saved an entry as it is now. Null when nobody knows.
+  savedBy(type: string, id: string): Writer | null {
+    const row = this.#db.prepare('SELECT saved_by, saved_by_made FROM entry WHERE type = ? AND id = ?').get(type, id) as
+      | EntryRow
+      | undefined;
+    return row ? writerOf(row.saved_by, row.saved_by_made) : null;
   }
 
   // Takes everything kept of a deleted entry out, for good.
@@ -715,6 +809,56 @@ export class Store {
       const target = data[key];
       if (target !== null && target !== undefined) insert.run(id, key, String(target));
     }
+  }
+
+  // Keeps an entry as it is, just before a save replaces it.
+  #keepSave(row: EntryRow, by: Writer | null): void {
+    const stamp = now();
+    this.#db
+      .prepare(
+        'INSERT INTO past (entry, type, version, data, created, created_seq, updated, saved_by, saved_by_made, ' +
+          'gone, deleted, gone_by, gone_by_made, seq, daily) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ' +
+          'NOT EXISTS (SELECT 1 FROM past WHERE entry = ? AND deleted = 0 AND substr(gone, 1, 10) = substr(?, 1, 10)))',
+      )
+      .run(
+        row.id,
+        row.type,
+        row.version,
+        row.data,
+        row.created,
+        row.created_seq,
+        row.updated,
+        row.saved_by,
+        row.saved_by_made,
+        stamp,
+        ...columnsOf(by),
+        row.seq,
+        row.id,
+        stamp,
+      );
+    this.#trimSaves(row.id);
+  }
+
+  // Drops the saves that neither their place among the newest nor their day keeps.
+  #trimSaves(id: string): void {
+    this.#db
+      .prepare(
+        'DELETE FROM past WHERE entry = ? AND deleted = 0 AND daily = 0 AND n NOT IN ' +
+          '(SELECT n FROM past WHERE entry = ? AND deleted = 0 ORDER BY version DESC LIMIT ?)',
+      )
+      .run(id, id, SAVES_KEPT);
+  }
+
+  // Marks the fields that are new, or back with nothing in them, and keeps the marks there were.
+  #stamped(before: FieldDef[], after: FieldDef[]): FieldDef[] {
+    const was = new Map(before.map((field) => [field.key, field]));
+    return after.map((field) => {
+      const old = was.get(field.key);
+      const fresh = !old || (old.purged === true && !field.purged);
+      const since = fresh ? this.#nextSeq() : old.since;
+      return since === undefined ? field : { ...field, since };
+    });
   }
 
   #versionOf(type: string, id: string): number | undefined {

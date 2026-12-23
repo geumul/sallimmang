@@ -177,11 +177,27 @@ saved, and it's all of the rows or none. It only adds: it doesn't update what's 
 
 A cell with several lines may arrive as one long line. LibreOffice copies it that way; Excel hasn't been tried.
 
+To take a type out, or to fill one in from a file you already have, use **Download all as CSV** at the top of its
+entries. The file has the same row of field names on top, so it can be opened in a spreadsheet and pasted back here.
+Text a spreadsheet would change (a formula, or digits and marks such as `01012345678` or `3/4`) has one `'` in front in
+the file, and paste takes it off again. Words such as `Jan 5` and `true` a spreadsheet still changes. Excel hasn't been
+tried with the file either.
+
 ## Get a deleted entry back
 
 A deleted entry is kept for 30 days, whether a person or a script deleted it. At the end of its type's list of entries,
 choose **Deleted entries**, open it, and press **Bring back**. If the type has changed since and the entry doesn't
 fit any more, you get its form with what to put right. **Delete for good** takes it out at once.
+
+## Go back to an earlier save
+
+When a person or a script saves over an entry, what was there is kept. On the entry's page choose **Earlier saves**, open
+one to see what has changed since, and press **Put these values back**. That's a save like any other, so you can go back
+from it too.
+
+The last 20 are kept, however old they are, and for 30 days what was there at the start of each day (days are UTC), so a
+script saving in a loop doesn't push out what was there before it. It's one entry at a time: there is no button to undo
+everything a script did.
 
 ## The same type on another sallimmang
 
@@ -199,12 +215,15 @@ The file is plain JSON, so it can live in git next to the app that uses it.
 
 ## Your data is one file
 
-Everything is in `sallimmang.sqlite`: types, entries, tokens, and the entries deleted in the last 30 days. To back it up or move it, **stop sallimmang first**
+Everything is in `sallimmang.sqlite`: types, entries, tokens, earlier saves, and the entries deleted in the last 30 days. To back it up or move it, **stop sallimmang first**
 (Ctrl+C), then copy the file. Start another sallimmang on the copy and it's all there.
 
 Giving the file to somebody else? **Deleted entries are in it for 30 days.** To leave one out, open it under Deleted
-entries and choose **Delete for good**. Then stop sallimmang: that's when the last of it gets wiped from
-the file. What was in a field you removed from a type stays until you choose **Remove its values** on that type's page.
+entries and choose **Delete for good**.
+
+**What was saved over is in it too,** and the last 20 saves of an entry don't run out. A phone number you replaced is
+still there: open the entry, then **Earlier saves**, and choose **Delete earlier saves**. After either one, stop
+sallimmang: that's when the last of it gets wiped from the file. What was in a field you removed from a type stays until you choose **Remove its values** on that type's page.
 
 If it crashed and there's a `sallimmang.sqlite-journal` next to it, start it and stop it once before you copy. Without that
 the copy can be broken.

@@ -147,27 +147,47 @@ test('what the file holds pastes back, into an empty copy of the type, to the sa
   save(store, recipe, { Title: "'x", Method: '@handle', Price: 0 });
   save(store, recipe, { Title: '-abc', Method: '- a list' });
   save(store, recipe, { Title: "''=x", Method: 'two lines\nin one cell' });
+  save(store, recipe, { Title: '01012345678', Method: '3/4 cup', Season: 'Spring' });
+  save(store, recipe, { Title: "'90s", Method: '1.50 won', Price: 12 });
 
   const exported = entriesAsCsv(store, store.getType('recipe')!);
   assert.ok(exported.ok, JSON.stringify(exported));
   const pasted = addPaste(store, copy.key, asCopied(exported.text), '3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d');
-  assert.deepEqual(pasted, { ok: true, added: 6 });
+  assert.deepEqual(pasted, { ok: true, added: 8 });
   assert.deepEqual(byLabel(store, copy), byLabel(store, recipe));
 });
 
-test('a formula sign gets one quote in the file, and paste takes it off; a plain number or phone number is left alone', () => {
+test('a formula, or digits and marks a spreadsheet would change, gets one quote in the file; paste takes it off', () => {
   assert.equal(guard('=1+1'), "'=1+1");
   assert.equal(guard('@ana'), "'@ana");
   assert.equal(guard('+1 foo'), "'+1 foo");
   assert.equal(guard('-abc'), "'-abc");
+  assert.equal(guard('-5 a'), "'-5 a");
+  assert.equal(guard('-1+x'), "'-1+x");
   assert.equal(guard("'=x"), "''=x");
-  assert.equal(guard('+82 10-1234-5678'), '+82 10-1234-5678');
+  assert.equal(guard('+82 10-1234-5678'), "'+82 10-1234-5678");
+  assert.equal(guard('+821012345678'), "'+821012345678");
+  assert.equal(guard('01012345678'), "'01012345678");
+  assert.equal(guard('010-1234-5678'), "'010-1234-5678");
+  assert.equal(guard('3/4'), "'3/4");
+  assert.equal(guard('1.50'), "'1.50");
+  assert.equal(guard('1,234'), "'1,234");
+  assert.equal(guard('12:30'), "'12:30");
+  assert.equal(guard('12345678901234567890'), "'12345678901234567890");
+  // Plain numbers come out as they went in, so they go without.
+  assert.equal(guard('12'), '12');
+  assert.equal(guard('-2.5'), '-2.5');
   assert.equal(guard('-5'), '-5');
-  assert.equal(guard('010-1234-5678'), '010-1234-5678');
+  // Words are left alone, and so is a quote that doesn't hide anything.
+  assert.equal(guard('Jan 5'), 'Jan 5');
   assert.equal(guard("'x"), "'x");
+  assert.equal(guard("'90s"), "'90s");
   assert.equal(unguard('text', "'=1+1"), '=1+1');
   assert.equal(unguard('text', "''=x"), "'=x");
+  assert.equal(unguard('text', "'01012345678"), '01012345678');
   assert.equal(unguard('text', "'x"), "'x");
+  assert.equal(unguard('text', "'90s"), "'90s");
+  assert.equal(unguard('text', "'12"), "'12");
   // A number is not text: a quote in front of one is refused by paste as it always was, not taken off.
   assert.equal(unguard('number', "'-5"), "'-5");
 });
@@ -182,7 +202,21 @@ test('a reference to a type with no text field is written when no cell holds one
   save(store, post, { Title: 'Tagged', Tag: tagId });
   const refused = entriesAsCsv(store, store.getType('post')!);
   assert.equal(refused.ok, false);
-  assert.match(refused.ok ? '' : refused.problem, /"Tag" points at entries that have no text field to name them by/);
+  assert.match(refused.ok ? '' : refused.problem, /"Tag" points at Tag entries, and Tag has no text field to name them by/);
+});
+
+test('a reference to an entry with nothing in its text field is refused, since the file would lose the link', (t) => {
+  const store = world(t);
+  type(store, 'Person', [field('Name', 'text')]);
+  const nameless = save(store, store.getType('person')!, {});
+  const recipe = recipeType(store, 'Recipe');
+  save(store, recipe, { Title: 'Soup', Cook: nameless });
+  const refused = entriesAsCsv(store, store.getType('recipe')!);
+  assert.equal(refused.ok, false);
+  assert.match(
+    refused.ok ? '' : refused.problem,
+    /"Cook" points at a Person entry with nothing in "Name", so there's no name to write\. Fill it in, then download again\./,
+  );
 });
 
 test('a type with more rows than one paste takes exports them all, and one paste takes at most MAX_ROWS', (t) => {
@@ -221,7 +255,7 @@ async function setUp(t: TestContext) {
 test('the list page offers the download, and the download comes with its file name', async (t) => {
   const get = await setUp(t);
   const list = await get('/admin/types/recipe/entries');
-  assert.match(list.body, /href="\/admin\/types\/recipe\/export\.csv">Download as CSV</);
+  assert.match(list.body, /href="\/admin\/types\/recipe\/export\.csv">Download all as CSV</);
   const file = await get('/admin/types/recipe/export.csv');
   assert.equal(file.statusCode, 200);
   assert.equal(file.headers['content-type'], 'text/csv; charset=utf-8');
@@ -235,5 +269,7 @@ test('a type that is not there has no file, and a file that can not be written s
   const refused = await get('/admin/types/post/export.csv');
   assert.equal(refused.statusCode, 422);
   assert.match(refused.body, /Not downloaded/);
-  assert.match(refused.body, /points at entries that have no text field to name them by/);
+  assert.match(refused.body, /points at Tag entries, and Tag has no text field to name them by/);
+  assert.match(refused.body, /href="\/admin\/types\/tag\/entries">Tag entries</);
+  assert.match(refused.body, /href="\/admin\/types\/post\/entries">Back to Post entries</);
 });

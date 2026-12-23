@@ -481,6 +481,30 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > It was deleted for good, or more than 30 days ago. Back to deleted entries.
 
+## Earlier saves
+
+**Putting back a save that points at an entry deleted since**
+
+> Not put back yet. 1 thing to put right.
+>
+> - "Cook" was "Ana", which is deleted. Bring that back first, from the deleted Person entries, then put this back. Or pick another, or leave it at No answer yet.
+
+**Putting back after someone else saved**
+
+> Someone saved this entry after you opened this page, so nothing was put back.
+
+**Deleting earlier saves after someone else saved**
+
+> Someone saved this entry after you opened this page, so nothing was deleted.
+>
+> Look at the earlier saves again, then decide.
+
+**A save that is not there any more**
+
+> This earlier save isn't there any more
+>
+> Back to earlier saves.
+
 ## Admin: pasting rows from a spreadsheet
 
 **Nothing pasted**
@@ -619,7 +643,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not downloaded
 >
-> "Shelf" can't be written to a file yet: "Holds" points at entries that have no text field to name them by. Add a text field to the type they point at, then download again.
+> "Shelf" can't be written to a file yet: "Holds" points at Box entries, and Box has no text field to name them by. Add one to Box and fill it in, then download again.
+>
+> Box entries
+>
+> Back to Shelf entries
 
 ## API
 
@@ -881,4 +909,4 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 4. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 5. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
