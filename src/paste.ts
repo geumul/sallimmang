@@ -58,10 +58,10 @@ export function cellsOf(text: string): string[][] {
   }
 }
 
-// Names are compared without spaces around them, and with Korean written one way: it can arrive as whole syllables or
-// as their letters, which look the same.
+// Names are compared without spaces around them, with a line break or a run of spaces as one space, and with Korean
+// written one way: it can arrive as whole syllables or as their letters. All of those look the same in a refusal.
 function same(text: string): string {
-  return text.normalize('NFC').trim();
+  return text.normalize('NFC').trim().replace(/\s+/g, ' ');
 }
 
 function list(items: readonly string[], most: number): string {
@@ -177,8 +177,11 @@ function yesNo(cell: string): Read {
 // By the name on the page, as a person typed it into the sheet. The key is taken too, for a sheet a script made.
 function choice(field: FieldDef, cell: string): Read {
   const offered = (field.choices ?? []).filter((c) => !c.hidden);
+  // As it's written first: "M" and "m" can be two choices.
   const found =
-    offered.find((c) => same(c.label).toLowerCase() === cell.toLowerCase()) ?? offered.find((c) => c.key === cell);
+    offered.find((c) => same(c.label) === cell) ??
+    offered.find((c) => same(c.label).toLowerCase() === cell.toLowerCase()) ??
+    offered.find((c) => c.key === cell);
   if (found) return { value: found.key };
   return { why: `The choices are: ${offered.map((c) => c.label).join(', ') || 'none yet'}. Write one of them.` };
 }

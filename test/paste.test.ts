@@ -272,3 +272,22 @@ test('200 recipes with their methods are read and added', (t) => {
   const text = `Title\tMethod\n${Array.from({ length: 200 }, (_, i) => `요리 ${i}\t${'끓인다 '.repeat(200)}`).join('\n')}`;
   assert.deepEqual(addPaste(store, recipe.key, text, PASTE), { ok: true, added: 200 });
 });
+
+test('two choices that differ only by a capital stay two', (t) => {
+  const store = world(t);
+  const shirt = type(store, 'Shirt', [
+    field('Size', 'choice', { choices: [{ label: 'M', key: 'medium' }, { label: 'm', key: 'metre' }] }),
+  ]);
+  assert.deepEqual(rows(store, shirt, 'Size\nM\nm').map((r) => r.data.size), ['medium', 'metre']);
+});
+
+test('a name with a line break, two spaces or a no-break space in it is still that name', (t) => {
+  const store = world(t);
+  const recipe = recipes(store);
+  const ana = entry(store, 'person', { name: 'Ana Kim' });
+  const got = rows(store, recipe, '"Made\non"\tTitle\tCook\n2026-01-02\tSoup\tAna  Kim\n\tBread\tAna Kim');
+  assert.deepEqual(got.map((r) => r.data), [
+    { made_on: '2026-01-02', title: 'Soup', cook: ana },
+    { made_on: null, title: 'Bread', cook: ana },
+  ]);
+});
