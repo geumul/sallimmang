@@ -881,6 +881,16 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Something went wrong on the server. Its log says what.
 
+## Picture addresses
+
+**No picture there**
+
+> There is no picture at this address. It may have been replaced or removed, or its entry deleted. Read the entry again for the address it has now.
+
+**A parameter on a picture**
+
+> There is no "?w=" here. Take it out of the address.
+
 ## Starting the server
 
 **No password**
@@ -929,7 +939,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 5. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 9); this one understands schema 6. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
 
 ## Copying the file
 

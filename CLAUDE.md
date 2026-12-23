@@ -9,7 +9,8 @@ Why this exists: [the vision](https://github.com/geumul/byeori/issues/4). Why it
 - TypeScript on Node 24, run directly (`node src/main.ts`). No build step, so only syntax Node can strip: no enums,
   no namespaces, no parameter properties. `tsc --noEmit` checks types.
 - Fastify for HTTP. `node:sqlite` for storage. `node:test` for tests. HTML rendered on the server, no frontend framework.
-- A new runtime dependency needs its reason in the pull request. Fastify is the only one so far.
+- A new runtime dependency needs its reason in the pull request. So far: Fastify, and `sharp` to shrink pictures
+  (`src/shrink.ts`, the one place that imports it).
 
 ## Rules for the data
 
@@ -48,6 +49,10 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     refuse what turns out to be unsafe. The words of a refusal aren't promised, nor what's inside a `next`, which is good
     for one walk through a list. A route refuses a name after the `?` that it doesn't take, a delete refuses a body with anything in it, and an entry is sent as names
     written out in `present`: one added there is there for good.
+14. A picture's bytes are in `picture`, shrunk, and its entry holds `{ id, description }` under the field's key (#120). It
+    belongs to the first entry that saves it. It's gone for good when neither that entry nor anything in `past` holds it,
+    or a day after it was picked and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's
+    there, a field that isn't removed, holding that id. Nothing stores it.
 
 ## Rules for the code
 

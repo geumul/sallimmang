@@ -5,7 +5,9 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 5, same as before.
+File layout: 6.
+
+It adds a table for pictures and changes nothing that's in your file. There's nowhere to put a picture yet.
 
 - `npm run copy` makes a copy of your file, also while sallimmang is running. That's the copy to keep, and the one to give
   to somebody.

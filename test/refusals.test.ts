@@ -99,7 +99,14 @@ async function world(t: TestContext) {
     return wordsOn(`<main>${res.body.match(/<div role="status"[^>]*>([\s\S]*?)<\/div>/)![1]!}</main>`);
   }
 
-  return { store, admin, api, close, send, statusOn };
+  // A picture's address is opened by a browser, so what it says is plain text.
+  async function picture(url: string): Promise<string> {
+    const res = await app.inject({ method: 'GET', url: `/pictures/${url}` });
+    assert.ok(res.statusCode >= 400, `${url} was not refused: ${res.statusCode}`);
+    return res.body;
+  }
+
+  return { store, admin, api, close, send, statusOn, picture };
 }
 
 // What the page says about the refusal: the paragraphs and field messages of its alert, or of the whole page
@@ -630,6 +637,13 @@ async function collect(t: TestContext): Promise<string> {
     say('Sending a removed field', await api('PATCH', one, { body: { version: 1, data: { minutes: 3 } } }));
     close();
     say('Something broke on the server', await api('GET', '/types'));
+  }
+
+  section('Picture addresses');
+  {
+    const { picture } = await world(t);
+    say('No picture there', await picture('nothing-here'));
+    say('A parameter on a picture', await picture('nothing-here?w=200'));
   }
 
   section('Starting the server');

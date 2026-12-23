@@ -22,12 +22,12 @@ function fresh() {
   return { dir, path, store };
 }
 
-test('a new file is in rollback-journal mode, with foreign keys on and schema 5', () => {
+test('a new file is in rollback-journal mode, with foreign keys on and schema 6', () => {
   const { path, store } = fresh();
   store.close();
   const raw = new DatabaseSync(path);
   assert.equal((raw.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'delete');
-  assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5);
+  assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6);
   raw.close();
 });
 
@@ -35,11 +35,11 @@ test('a file written by a newer release is refused, and the refusal says what to
   const { path, store } = fresh();
   store.close();
   const raw = new DatabaseSync(path);
-  raw.exec('PRAGMA user_version = 6');
+  raw.exec('PRAGMA user_version = 7');
   raw.close();
   assert.throws(() => openStore(path), (error: unknown) => {
     assert.ok(error instanceof StoreError);
-    assert.match(error.message, /written by a newer sallimmang \(schema 6\)/);
+    assert.match(error.message, /written by a newer sallimmang \(schema 7\)/);
     assert.match(error.message, /SALLIMMANG_DB/);
     return true;
   });
@@ -208,7 +208,7 @@ test('a newer file in WAL mode is refused before its journal mode is changed', (
   store.close();
   const raw = new DatabaseSync(path);
   raw.exec('PRAGMA journal_mode = wal');
-  raw.exec('PRAGMA user_version = 6');
+  raw.exec('PRAGMA user_version = 7');
   raw.close();
   assert.throws(() => openStore(path), StoreError);
   const after = new DatabaseSync(path);
