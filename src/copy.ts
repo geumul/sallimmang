@@ -1,11 +1,14 @@
-// `npm run copy`, or `npm run copy <file>`: a clean copy of the database, also while sallimmang is running.
+// `npm run copy`, or `npm run copy <file or folder>`: a clean copy of the database, also while sallimmang is running.
 
-import { resolve } from 'node:path';
+import { statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { dbPathOf } from './config.ts';
 import { copyFileOf, CopyError, dropParts } from './store-copy.ts';
 
 const from = dbPathOf(process.env);
-const to = process.argv[2] ?? `sallimmang-copy-${stamp(new Date())}.sqlite`;
+const asked = process.argv[2] ?? '.';
+const isFolder = statSync(asked, { throwIfNoEntry: false })?.isDirectory() === true;
+const to = isFolder ? join(asked, `sallimmang-copy-${stamp(new Date())}.sqlite`) : asked;
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
