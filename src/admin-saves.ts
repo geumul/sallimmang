@@ -37,7 +37,7 @@ ${
     ? html`<p>No earlier saves.</p>`
     : html`<p class="quiet">The last ${SAVES_KEPT} are kept, and for ${DAYS_KEPT} days what was there at the start of each day.</p>
 <ul class="rows" role="list">${rows.map(
-        (row) => html`<li><a href="${list}/${row.version}"><b>saved <time datetime="${row.at}">${personTime(row.at)}</time></b><span class="hush">, </span><span class="when">${row.by === null ? 'not known who' : who(row.by)}</span></a><p>${
+        (row) => html`<li><a href="${list}/${row.version}"><b>Saved <time datetime="${row.at}">${personTime(row.at)}</time></b><span class="hush">, </span><span class="when">${row.by === null ? 'not known who' : who(row.by)}</span></a><p>${
           row.changes.length === 0 ? 'Same as now.' : row.changes.map(([label, text], i) => html`${i > 0 ? ' · ' : ''}${label}: ${text}`)
         }${row.more > 0 ? ` · and ${row.more} more` : ''}</p></li>`,
       )}</ul>
