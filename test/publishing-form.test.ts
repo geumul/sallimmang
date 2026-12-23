@@ -226,3 +226,31 @@ test('publishing off: the form has none of this', async (t) => {
   assert.match(page, element('button', 'Save entry'));
   assert.doesNotMatch(page, /name="w"|name="publish"|name="l_|Apps still/);
 });
+
+test('a box typed back to what it was opened on counts, once it has been asked about or both typed the same', async (t) => {
+  const { open, press, out, waiting } = await shop(t);
+  const [mine, theirs] = [await open(), await open()];
+  await press(theirs, 'save', { f_price: '15', f_name: 'Daal' });
+  // Name is the same in both, Price isn't, so that's asked.
+  const asked = await press(mine, 'save', { f_price: '20', f_name: 'Daal' });
+  assert.equal(asked.status, 422);
+  assert.match(asked.page, element('legend', 'Which Price should be saved?'));
+  // Without an answer it's asked again, and nothing goes out.
+  const again = await press(asked.page, 'publish', { f_price: '12' });
+  assert.equal(again.status, 422);
+  assert.deepEqual(out(), { name: 'Dal', price: 12, story: 'Lentils.' });
+
+  const done = await press(asked.page, 'save', { f_price: '12', pick_price: 'yours', f_name: 'Dal' });
+  assert.equal(done.status, 303);
+  assert.deepEqual([boxesOf(done.page).f_price, boxesOf(done.page).f_name], ['12', 'Dal']);
+  assert.equal(waiting(), undefined);
+});
+
+test('a number written another way is not a change, so the page that comes back shows what is saved', async (t) => {
+  const { open, press } = await shop(t);
+  const [mine, theirs] = [await open(), await open()];
+  await press(theirs, 'save', { f_price: '15' });
+  const back = await press(mine, 'publish', { f_price: '12.0', f_name: 'Daal' });
+  assert.equal(back.status, 422);
+  assert.deepEqual([boxesOf(back.page).f_price, boxesOf(back.page).f_name], ['15', 'Daal']);
+});

@@ -187,10 +187,10 @@ test('picking what apps get, and an answer about a price that has moved again', 
     assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { name: 'Daal', price: 15 });
     assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
   }
-  // Nor does one from a page opened before the other editor changed the waiting price.
+  // Nor does one from a page opened before the other editor changed the waiting price, and it's not dropped without a word.
   const before = open(dal.id);
   save(dal.id, { price: '16' });
-  assert.ok(before({}, null, { price: 'theirs' }).ok);
+  assert.deepEqual(before({}, null, { price: 'theirs' }), { ok: false, reason: 'clash', keys: ['price'] });
   assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { name: 'Daal', price: 16 });
 
   const page = open(dal.id);

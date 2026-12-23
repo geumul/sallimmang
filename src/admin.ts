@@ -82,7 +82,7 @@ import {
 } from './admin-deleted.ts';
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
-import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry } from './entries.ts';
+import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { saveAndPublish, saveWaiting } from './publishing.ts';
 import { entriesAsCsv } from './export-csv.ts';
@@ -1052,7 +1052,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         const refusal = `Not published. ${names.join(' and ')} ${names.length === 1 ? 'was' : 'were'} changed since ${names.length === 1 ? 'this change was' : 'these changes were'} made. ${names.length === 1 ? 'Pick which one to keep' : 'Pick one for each'}.`;
         return sendForm(reply, 422, { ...fresh, clash: { fields }, refusal });
       }
-      catchUp(values, marks, saved);
+      catchUp(values, marks, saved, boxes);
       const by = writtenBy(lastWriter(type.key, now, version), youOf(request));
       return sendForm(reply, 422, { ...fresh, clash: { fields, by } });
     }
@@ -1063,7 +1063,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     if (result.reason === 'stale') {
       // Nothing was written, and what was typed here stays.
-      catchUp(values, marks, saved);
+      catchUp(values, marks, saved, boxes);
       const who = writtenBy(lastWriter(type.key, now, version), youOf(request));
       const name = who === 'you' ? 'You' : who.name.charAt(0).toUpperCase() + who.name.slice(1);
       const refusal = `Not published. ${name} saved this while you had it open. Look it over and press Publish again.`;
@@ -1077,9 +1077,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   }
 
   // What only somebody else changed is put in its box, and marked as that (#127).
-  function catchUp(values: Map<string, string>, marks: Map<string, string>, saved: ReadonlyMap<string, string>): void {
+  function catchUp(values: Map<string, string>, marks: Map<string, string>, saved: ReadonlyMap<string, string>, boxes: readonly SentBox[]): void {
+    // As the save reads them, so 15.0 is still the 15 it was opened on.
+    const typed = new Map(boxes.map((box) => [box.key, box.text]));
     for (const [key, text] of saved) {
-      if (markOf(values.get(key) ?? '') !== marks.get(key)) continue;
+      const box = markOf(typed.get(key) ?? '');
+      // Both typed the same: from here on, typing over that is a change of ours.
+      if (box !== marks.get(key) && box !== markOf(text)) continue;
       values.set(key, text);
       marks.set(key, markOf(text));
     }

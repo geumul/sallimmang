@@ -135,8 +135,9 @@ export function saveWaiting(
           mine.push([box.key, box.value]);
           if (typed === out) back.add(box.key);
         }
-      } else if (typed !== box.opened && typed !== there) {
-        // Two people, one box (#127). An answer counts while what the screen showed as theirs is still there.
+      } else if (typed !== there && (typed !== box.opened || box.shown !== undefined)) {
+        // Two people, one box (#127). An answer counts while what the screen showed as theirs is still there. Once it's been
+        // asked, a box typed back to what it was opened on is a change too.
         if (box.shown !== there || box.pick === undefined) clashes.push(box.key);
         else if (box.pick === 'yours') {
           mine.push([box.key, box.value]);
