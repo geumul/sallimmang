@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
-import { addPerson, linkFor, logIn, makeLink, setPassword } from '../src/people.ts';
+import { addPerson, letBackIn, linkFor, logIn, makeLink, setPassword } from '../src/people.ts';
 import { openStore, type PersonKind } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 
@@ -290,6 +290,7 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   const site = issueToken(store, { name: 'website', access: 'read', types: 'every', by }).token;
   const script = issueToken(store, { name: 'script', access: 'read', types: 'every', by }).token;
   issueToken(store, { name: 'ours', access: 'read', types: 'every', by: 'admin' });
+  issueToken(store, { name: 'from bo', access: 'read', types: 'every', by: { person: bo.id, name: 'Bo' } });
   const at = `/admin/people/${ana.id}`;
   assert.match((await server.get(at)).html, new RegExp(`action="${at}/out"><button>Take out Ana<`));
 
@@ -298,9 +299,10 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   assert.match(words, /Ana is logged out on their next click and can't log in\. Their name stays on what they saved\. Their unused links stop working: Eve\./);
   assert.match(words, /Delete website, made \d+ \w+\. Whatever uses it stops working\./);
   // The newest first.
-  assert.match(words, /Take out Cleo too, password set \d+ \w+ Take out Bo too, password set/);
+  assert.match(words, /People whose password came from a link Ana made, or from somebody Ana let in Ana may have used that link themselves\./);
+  assert.match(words, /Take out Cleo too, password set \d+ \w+ Take out Bo too, password set \d+ \w+ Take out Dee too, link made by Bo, password set/);
   assert.match(words, /If Ana knows the server password, change that too, and check the tokens and links made with it\./);
-  assert.doesNotMatch(words, /before people had names|ours|Dee|Your own password/);
+  assert.doesNotMatch(words, /before people had names|ours|Your own password/);
   assert.doesNotMatch(ask.html, /type="checkbox"[^>]*checked/);
   assert.equal(store.getPerson(ana.id)!.out, null);
 
@@ -310,11 +312,11 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   assert.equal((await ana.get('/admin')).status, 303);
   assert.equal((await bo.get('/admin')).status, 303);
   assert.equal((await cleo.get('/admin')).status, 200);
-  assert.deepEqual(store.listTokens().map((token) => token.name), ['script', 'ours']);
+  assert.deepEqual(store.listTokens().map((token) => token.name), ['script', 'ours', 'from bo']);
   assert.deepEqual(store.listInvites(), []);
   const after = await server.get(done.to);
   assert.match(says(after.html), /Ana is taken out\. Bo made things too\. Check Bo's page\./);
-  assert.match(says(after.html), /What Ana left Tokens Ana made Delete script, .* Take out Cleo too, .* Delete and take out what I ticked/);
+  assert.match(says(after.html), /What Ana left Tokens Ana made Delete script, .* Take out Cleo too, .* Take out Dee too, .* Delete and take out what I ticked/);
 
   // A second press, and the same words.
   const was = JSON.stringify([store.listPeople(), store.listTokens()]);
@@ -327,11 +329,13 @@ test('taking somebody out: the page says what goes with them, nothing is ticked,
   assert.equal(none.status, 422);
   assert.match(says(none.html), /Nothing was ticked, so nothing was changed\. Tick what should go, then press the button again\./);
   const rest = await server.post(`${at}/out`, { token: mark(script), person: String(cleo.id) });
+  assert.equal((await dee.get('/admin')).status, 200);
+  await server.post(`${at}/out`, { person: String(dee.id) });
   assert.match(says((await server.get(rest.to)).html), /Done\. Bo made things too\. Check Bo's page\. Owner\. Taken out \d+ \w+\. Let Ana back in/);
   assert.match(says((await server.get(at)).html), /Taken out \d+ \w+\. Bo made things too\. Check Bo's page\. Let Ana back in/);
   assert.equal((await cleo.get('/admin')).status, 303);
-  assert.equal((await dee.get('/admin')).status, 200);
-  assert.match(says((await server.get(`/admin/people/${bo.id}`)).html), /What Bo left .*Take out Dee too, [^.]* Take out the ones I ticked/);
+  assert.equal((await dee.get('/admin')).status, 303);
+  assert.match(says((await server.get(`/admin/people/${bo.id}`)).html), /What Bo left Tokens Bo made Delete from bo, [^.]*\. Whatever uses it stops working\. Delete the ones I ticked/);
 });
 
 test('only what somebody made can go with them, and never a token that got the number of one that was asked about', async (t) => {
@@ -357,23 +361,26 @@ test('only what somebody made can go with them, and never a token that got the n
   assert.doesNotMatch(says((await server.get(`/admin/people/${ana.id}?out=1&still=${ana.id},x,99`)).html), /made things|still in/);
 });
 
-test('somebody let in by somebody let in, and the one between them taken out: still found from the first', async (t) => {
+test('everybody they may be in as is on the one page, whoever let them in themselves too', async (t) => {
   const { store, person, server } = await setUp(t);
-  const ana = await person('Ana', 'owner');
+  const owen = await person('Owen', 'owner');
+  const ana = await person('Ana', 'owner', owen.id);
   const zed = await person('Zed', 'owner', ana.id);
   const yan = await person('Yan', 'owner', zed.id);
   const xia = await person('Xia', 'owner', yan.id);
-  // All of it Ana, before anybody looks.
+  // All of it Ana, before anybody looks: Owen's password, and the ones between them and Xia taken out.
+  await ana.post(`/admin/people/${owen.id}/out`, { out: 'yes' });
+  assert.ok((await setPassword(store, letBackIn(store, owen.id, { kind: 'owner', by: ana.id, secret: 'back as Owen' })!, GOOD)).ok);
   await xia.post(`/admin/people/${zed.id}/out`, { out: 'yes' });
   await xia.post(`/admin/people/${yan.id}/out`, { out: 'yes' });
-  const at = `/admin/people/${ana.id}`;
-  assert.match(says((await server.get(`${at}/out`)).html), /they saved\. Zed made things too\. Check Zed's page\./);
-  await server.post(`${at}/out`, { out: 'yes' });
-  assert.match(says((await server.get(`/admin/people/${zed.id}`)).html), /Yan made things too\. Check Yan's page\./);
-  assert.match(says((await server.get(`/admin/people/${yan.id}`)).html), /Take out Xia too/);
-  await server.post(`/admin/people/${yan.id}/out`, { person: String(xia.id) });
+  const at = `/admin/people/${ana.id}/out`;
+  assert.match(says((await server.get(at)).html), /Take out Owen too, password set \d+ \w+ Take out Xia too, link made by Yan, password set/);
+  // Xia, if she's who looks, can't take herself out and hears why it matters.
+  assert.match(says((await xia.get(at)).html), /Your own password came from a link Yan made, and Ana may have been in as Yan\. If they may have used it/);
+  await server.post(at, { out: 'yes', person: String(owen.id) });
+  await server.post(at, { person: String(xia.id) });
   assert.equal((await xia.get('/admin')).status, 303);
-  for (const { id } of [ana, zed, yan]) assert.doesNotMatch((await server.get(`/admin/people/${id}`)).html, /made things too/);
+  assert.equal(await logIn(store, 'Owen', GOOD), undefined);
   assert.equal(store.listPeople().every((one) => one.out !== null), true);
 });
 

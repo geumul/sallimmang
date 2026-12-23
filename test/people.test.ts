@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
-import { addPerson, foldName, hashPassword, letBackIn, linkFor, logIn, logOut, makeLink, passwordFits, renamePerson, setPassword, whoIs } from '../src/people.ts';
+import { addPerson, foldName, hashPassword, letBackIn, linkFor, logIn, logOut, makeLink, mayBeInAs, passwordFits, renamePerson, setPassword, whoIs } from '../src/people.ts';
 import { openStore, type Person, type Store } from '../src/store.ts';
 import { hashOf, issueToken } from '../src/tokens.ts';
 import { createType } from '../src/types.ts';
@@ -85,8 +85,6 @@ test('taken out is out on the next click, with every link they made, and the one
   const bo = await withPassword(store, 'Bo', ana.id);
   const forCleo = makeLink(store, add(store, 'Cleo').id, ana.id)!;
   const hers = makeLink(store, ana.id, null)!;
-  assert.equal(bo.from, ana.id);
-  assert.equal(ana.from, null);
 
   store.takeOut(ana.id);
   assert.equal(whoIs(store, session), undefined);
@@ -98,43 +96,78 @@ test('taken out is out on the next click, with every link they made, and the one
   assert.equal(makeLink(store, bo.id, ana.id), undefined);
   // The old password doesn't wait for her to come back.
   assert.equal(store.getPerson(ana.id)?.password, null);
-  assert.equal(store.getPerson(bo.id)?.from, ana.id);
+  assert.deepEqual([...mayBeInAs(store, ana.id)], [[bo.id, ana.id]]);
   const since = store.getPerson(ana.id)?.out;
   assert.ok(since);
   store.takeOut(ana.id);
   assert.equal(store.getPerson(ana.id)?.out, since);
 });
 
-test("who made the link somebody's password came from stays, whatever they do about it themselves", async (t) => {
+test('who somebody may be in as: whoever they let in, and on from there, until a password comes from somebody else', async (t) => {
   const { store } = opened(t);
-  const ana = await withPassword(store, 'Ana');
-  const bo = await withPassword(store, 'Bo', ana.id);
-  assert.ok((await setPassword(store, makeLink(store, bo.id, bo.id)!, 'another long one')).ok);
-  assert.equal(store.getPerson(bo.id)?.from, ana.id);
-  assert.ok((await setPassword(store, makeLink(store, bo.id, null)!, GOOD)).ok);
-  assert.equal(store.getPerson(bo.id)?.from, null);
-});
-
-test('no way round it: from anybody Ana let in, a link from somebody they let in does not lose her', async (t) => {
-  const { store } = opened(t);
-  const ana = await withPassword(store, 'Ana');
+  const owen = await withPassword(store, 'Owen');
+  const kim = await withPassword(store, 'Kim');
+  const ana = await withPassword(store, 'Ana', owen.id);
   const zed = await withPassword(store, 'Zed', ana.id);
   const yan = await withPassword(store, 'Yan', zed.id);
-  const xia = await withPassword(store, 'Xia', yan.id);
-  const from = (person: Person) => store.getPerson(person.id)!.from;
-  for (const by of [yan, xia, zed]) {
-    assert.ok((await setPassword(store, makeLink(store, zed.id, by.id)!, GOOD)).ok);
-    assert.equal(from(zed), ana.id, by.name);
+  const link = async (whom: Person, by: Person | null) => assert.ok((await setPassword(store, makeLink(store, whom.id, by && by.id)!, GOOD)).ok);
+  const names = (person: Person) => [...mayBeInAs(store, person.id)].map(([whom, by]) => `${store.getPerson(whom)!.name} by ${store.getPerson(by)!.name}`).sort();
+  assert.deepEqual(names(ana), ['Yan by Zed', 'Zed by Ana']);
+  assert.deepEqual(names(kim), []);
+  // Round in a circle, or by a link of their own: still there.
+  await link(zed, yan);
+  assert.deepEqual(names(ana), ['Yan by Zed', 'Zed by Yan']);
+  await link(zed, zed);
+  assert.deepEqual(names(ana), ['Yan by Zed', 'Zed by Yan']);
+  // Whoever let Ana in is no different from anybody else.
+  await link(owen, ana);
+  assert.deepEqual(names(ana), ['Owen by Ana', 'Yan by Zed', 'Zed by Yan']);
+  // Zed's password is their own again. Yan's isn't.
+  await link(zed, kim);
+  assert.deepEqual(names(ana), ['Owen by Ana', 'Yan by Zed']);
+  // Made as Owen before Owen got a new one, and used after.
+  const early = makeLink(store, zed.id, owen.id)!;
+  await link(owen, null);
+  assert.ok((await setPassword(store, early, GOOD)).ok);
+  assert.deepEqual(names(ana), ['Yan by Zed', 'Zed by Owen']);
+  // Being out changes nothing, and being let back in is a link like any other.
+  store.takeOut(yan.id);
+  assert.deepEqual(names(ana), ['Yan by Zed', 'Zed by Owen']);
+  assert.ok((await setPassword(store, letBackIn(store, yan.id, { kind: 'owner', by: kim.id, secret: 'from kim' })!, GOOD)).ok);
+  assert.deepEqual(names(ana), ['Zed by Owen']);
+});
+
+test('who somebody may be in as is everybody they can get into, whatever the order', (t) => {
+  const { store } = opened(t);
+  const ids = Array.from({ length: 6 }, (_, i) => add(store, `Person ${i}`).id);
+  // The worst each of them can do: open every link they can see, and be whoever that lets them be.
+  const inAs = new Map(ids.map((id) => [id, new Set([id])]));
+  const waiting = new Map<number, { hash: string; seenBy: number[] }>();
+  let seed = 7;
+  const pick = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+  let [used, long] = [0, 0];
+  for (let step = 0; step < 3000; step++) {
+    const whom = ids[pick(6)]!;
+    const link = waiting.get(whom);
+    if (link && pick(2) === 0) {
+      assert.ok(store.acceptInvite(link.hash, 'a hash'));
+      waiting.delete(whom);
+      used++;
+      for (const id of ids) if (id !== whom) inAs.get(id)![link.seenBy.includes(id) ? 'add' : 'delete'](whom);
+      for (const id of used % 10 === 0 ? ids : []) {
+        const found = [...mayBeInAs(store, id).keys()].sort();
+        assert.deepEqual(found, [...inAs.get(id)!].filter((other) => other !== id).sort());
+        if (found.length > 2) long++;
+      }
+    } else {
+      // Mostly each other, now and then the server password.
+      const by = pick(8) === 0 ? null : ids[pick(6)]!;
+      const hash = `link ${step}`;
+      assert.ok(store.invite(whom, hash, by));
+      waiting.set(whom, { hash, seenBy: ids.filter((id) => by !== null && inAs.get(id)!.has(by)) });
+    }
   }
-  // Out and back in changes nothing about that, unless it's somebody else who lets them in.
-  store.takeOut(zed.id);
-  assert.equal(from(zed), ana.id);
-  assert.ok((await setPassword(store, letBackIn(store, zed.id, { kind: 'owner', by: xia.id, secret: 'from xia' })!, GOOD)).ok);
-  assert.equal(from(zed), ana.id);
-  const kim = await withPassword(store, 'Kim');
-  assert.ok((await setPassword(store, makeLink(store, zed.id, kim.id)!, GOOD)).ok);
-  assert.equal(from(zed), kim.id);
-  assert.deepEqual([from(yan), from(xia)], [zed.id, yan.id]);
+  assert.ok(used > 500 && long > 20, `${used} ${long}`);
 });
 
 test('folding a name twice is folding it once, and capitals never matter, for every character there is', () => {

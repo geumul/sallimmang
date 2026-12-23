@@ -68,15 +68,18 @@ ${
   );
 }
 
+// `via` is who made the link, when it was somebody else.
+export type LetIn = Person & { via: string | undefined };
+
 // What somebody made that goes on working without them, so a person has to look at it.
 export type Left = {
   tokens: readonly Token[];
-  // Who's in with a password from a link of theirs, the newest first: they may have opened that link themselves.
-  people: readonly Person[];
-  // Let in the same way, without a password by now, and what they made goes on too.
+  // Who they may be in as, see mayBeInAs. The ones with a password from a link of theirs first, then the newest first.
+  people: readonly LetIn[];
+  // The same, but without a password by now, and they made tokens.
   gone: readonly Person[];
-  // Whoever's looking is one of those, and can't take themselves out.
-  you: boolean;
+  // Whoever's looking, if they're one of those. They can't take themselves out.
+  you: LetIn | undefined;
   // There are tokens nobody knows the maker of.
   unknown: boolean;
 };
@@ -240,12 +243,12 @@ ${
   people.length === 0
     ? ''
     : html`<fieldset>
-<legend>People whose password came from a link ${name} made</legend>
+<legend>People whose password came from a link ${name} made, or from somebody ${name} let in</legend>
 <p>${name} may have used that link themselves.</p>
-${people.map((other) => html`<p><input type="checkbox" id="person_${other.id}" name="person" value="${other.id}"> <label for="person_${other.id}">Take out ${other.name} too, password set ${personDay(other.password!.set)}</label></p>`)}
+${people.map((other) => html`<p><input type="checkbox" id="person_${other.id}" name="person" value="${other.id}"> <label for="person_${other.id}">Take out ${other.name} too, ${other.via === undefined ? '' : `link made by ${other.via}, `}password set ${personDay(other.password!.set)}</label></p>`)}
 </fieldset>`
 }
-${you ? html`<p>Your own password came from a link ${name} made. If they may have used it themselves, ask another owner for a new link.</p>` : ''}`;
+${you ? html`<p>Your own password came from a link ${you.via === undefined ? `${name} made` : `${you.via} made, and ${name} may have been in as ${you.via}`}. If they may have used it themselves, ask another owner for a new link.</p>` : ''}`;
 }
 
 export const tokenMark = (token: Token): string => `${token.id} ${token.created}`;

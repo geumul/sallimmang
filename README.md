@@ -446,8 +446,8 @@ with it. Earlier saves then say who it was.
 There's no mail in sallimmang. Somebody who forgot their password asks an owner for a new link.
 
 **When somebody leaves,** open their page under **People** and choose **Take out**. They're out on their next click. The page
-lists the tokens they made and the people they let in, and nothing happens to those unless you tick them. If they knew the
-server password, change that too.
+lists the tokens they made, and everybody whose password they may know because of a link they made. Nothing happens to those
+unless you tick them. If they knew the server password, change that too.
 
 ## Bring in a spreadsheet
 

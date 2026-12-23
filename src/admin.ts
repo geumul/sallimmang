@@ -87,6 +87,7 @@ import {
   logIn,
   logOut,
   makeLink,
+  mayBeInAs,
   NAME_MAX,
   PASSWORD_MIN,
   passwordLength,
@@ -1301,21 +1302,21 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   const peopleIn = (ids: string[]): Person[] => ids.flatMap((id) => personAt(id) ?? []);
 
-  // What somebody made and who they let in, one step down. Somebody they let in who's out may have let in others, or made a
-  // token: that one's named, and their page has the next step.
+  // What somebody made, and who they may be in as. One of those who's out may have made a token: that one's named, and it's on
+  // their page.
   function leftBy(request: FastifyRequest, person: Person): Left {
-    const [everybody, all, me] = [store.listPeople(), store.listTokens(), byWhom(request)];
+    const [all, me, reached] = [store.listTokens(), byWhom(request), mayBeInAs(store, person.id)];
     const tokensOf = ({ id }: Person) => all.filter(({ by }) => by !== null && typeof by === 'object' && 'person' in by && by.person === id);
-    const letIn = ({ id }: Person) => everybody.filter((other) => other.from === id);
-    const leftThings = (other: Person): boolean => tokensOf(other).length > 0 || letIn(other).some((next) => next.password !== null || leftThings(next));
-    const people = letIn(person)
+    const others = store.listPeople().filter((other) => reached.has(other.id));
+    const people = others
       .filter((other) => other.password !== null)
-      .sort((a, b) => (a.password!.set < b.password!.set ? 1 : -1));
+      .map((other) => ({ ...other, via: reached.get(other.id) === person.id ? undefined : store.getPerson(reached.get(other.id)!)!.name }))
+      .sort((a, b) => Number(a.via !== undefined) - Number(b.via !== undefined) || (a.password!.set < b.password!.set ? 1 : -1));
     return {
       tokens: tokensOf(person),
       people: people.filter((other) => other.id !== me),
-      gone: letIn(person).filter((other) => other.password === null && leftThings(other)),
-      you: people.some((other) => other.id === me),
+      gone: others.filter((other) => other.password === null && tokensOf(other).length > 0),
+      you: people.find((other) => other.id === me),
       unknown: all.some((token) => token.by === null),
     };
   }

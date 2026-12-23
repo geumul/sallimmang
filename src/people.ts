@@ -86,6 +86,28 @@ export function linkMark(store: Store, person: Person): string {
   return hashOf(JSON.stringify([person.password?.set, link?.hash, person.out])).slice(0, 16);
 }
 
+// Who somebody may be in as, with who made the link that person's password came from. Whoever makes a link can open it
+// themselves, and then make links as that person. So it goes on from link to link in the order they were used, and stops
+// for a person once their password comes from somebody it hadn't reached when they made the link. A link you make yourself
+// changes nothing. Only the last link of each isn't enough: Ana sets a password as Zed for Bo, Zed gets a new link from
+// Kim, and nothing leads from Ana to Bo any more.
+export function mayBeInAs(store: Store, id: number): Map<number, number> {
+  const reached = new Map<number, number>();
+  // For each person, whether they were reached from the used link with that number on.
+  const since = new Map<number, { link: number; reached: boolean }[]>();
+  for (const link of store.usedLinks()) {
+    const { person, by } = link;
+    if (person === id || person === by) continue;
+    const through = by === id || (by !== null && since.get(by)?.findLast((then) => then.link <= link.after)?.reached === true);
+    if (through) reached.set(person, by);
+    else reached.delete(person);
+    const then = since.get(person);
+    if (then) then.push({ link: link.id, reached: through });
+    else since.set(person, [{ link: link.id, reached: through }]);
+  }
+  return reached;
+}
+
 // Who a link is for. Chat apps open links to draw a preview, so looking doesn't use it up.
 export function linkFor(store: Store, secret: string): Person | undefined {
   return store.invited(hashOf(secret));

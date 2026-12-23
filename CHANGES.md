@@ -12,8 +12,8 @@ It makes room for people and changes nothing else that's in your file.
 - Everybody can have a login of their own. Under **People**, add somebody and send them the link you get: they choose a
   password with it. An editor adds and changes entries, an owner does everything else too. Earlier saves then say who
   it was. The admin password goes on working, and until you add somebody the login page looks the same as before.
-- When somebody leaves, take them out on their page. It lists the tokens they made and the people they let in. If they knew
-  the admin password, change that too.
+- When somebody leaves, take them out on their page. It lists the tokens they made, and everybody whose password they may know
+  because of a link they made. If they knew the admin password, change that too.
 - **Put a copy back, and somebody you took out since is in again.** Look under People after. People's passwords are in the
   file, scrambled.
 
