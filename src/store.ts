@@ -379,9 +379,48 @@ CREATE INDEX waiting_type ON waiting (type) WHERE thrown IS NULL;
 CREATE INDEX waiting_thrown ON waiting (thrown) WHERE thrown IS NOT NULL;
 `;
 
+// What a listing looks up by, one row for each scalar field of each entry: a filter or a sort walks these rows, not every
+// entry's JSON (#217). `item` is what `->>` gives for the field, so the same values compare the same way. Numbers are
+// REAL, whatever JSON wrote, as a bound number is. Text longer than 200 letters has no row: nearly all of it is articles, which
+// no filter takes, and the few that are looked up by something that long are found the way they were before. The whole entry
+// is still checked. Text has no from, to or sort (filter.ts refuses them), so nothing orders it from these rows. Whoever gives
+// text an order one day needs its rows first: a long text would have none. Nothing here is kept as the truth: the triggers make these rows from `data` on every write of it, and
+// removing a field's values changes `data` too, so they follow it.
+// Objects and arrays aren't looked up by any filter, so they have no rows. `created_seq` is the entry, and is unique.
+// The `json_each` row `j` of a field, as an item. Used by the triggers and the one-off fill below, so they can't disagree.
+const ITEM_OF_J = `CASE j.type WHEN 'integer' THEN CAST(j.value AS REAL) ELSE j.value END`;
+const HAS_ITEM = `(j.type IN ('integer', 'real', 'true', 'false') OR (j.type = 'text' AND length(j.value) <= 200))`;
+const ITEM_ROWS = (type: string, created: string, from: string): string =>
+  `INSERT INTO field_item (type, field, item, created_seq) SELECT ${type}, j.key, ${ITEM_OF_J}, ${created} ` +
+  `FROM ${from} WHERE ${HAS_ITEM}`;
+// By what it held, so it needs no index of its own to find them.
+const ITEMS_GONE =
+  `DELETE FROM field_item WHERE (type, field, item, created_seq) IN ` +
+  `(SELECT OLD.type, j.key, ${ITEM_OF_J}, OLD.created_seq FROM json_each(OLD.data) AS j WHERE ${HAS_ITEM});`;
+const SCHEMA_9 = `
+CREATE TABLE field_item (
+  type TEXT NOT NULL,
+  field TEXT NOT NULL,
+  item,
+  created_seq INTEGER NOT NULL,
+  PRIMARY KEY (type, field, item, created_seq)
+) WITHOUT ROWID;
+${ITEM_ROWS('e.type', 'e.created_seq', 'entry AS e, json_each(e.data) AS j')};
+CREATE TRIGGER field_item_new AFTER INSERT ON entry BEGIN
+  ${ITEM_ROWS('NEW.type', 'NEW.created_seq', 'json_each(NEW.data) AS j')};
+END;
+CREATE TRIGGER field_item_saved AFTER UPDATE OF data ON entry BEGIN
+  ${ITEMS_GONE}
+  ${ITEM_ROWS('NEW.type', 'NEW.created_seq', 'json_each(NEW.data) AS j')};
+END;
+CREATE TRIGGER field_item_gone AFTER DELETE ON entry BEGIN
+  ${ITEMS_GONE}
+END;
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string; publishing: number };
@@ -1165,41 +1204,102 @@ export class Store {
     const limit = Math.min(Math.max(1, requested), 200);
     // A key is a-z, 0-9 and _, so it can't end a path early.
     const path = (key: string): string => `$."${key}"`;
-    const conditions = ['type = ?'];
-    const values: (string | number)[] = [type];
-    const need = (condition: string, ...bound: (string | number)[]): void => {
-      conditions.push(condition);
-      values.push(...bound);
-    };
-    for (const { key, is, value } of options.where ?? []) {
-      // Compared as JSON text (`->`, not `->>`), so a true isn't a 1 and every kind goes the same way.
-      if (is === 'exactly') need('data -> ? = ?', path(key), JSON.stringify(value));
-      else need(`data ->> ? ${is === 'from' ? '>=' : '<='} ?`, path(key), value as string | number);
-    }
-    let order = `${column} DESC`;
-    if (sort) {
-      const field = `data ->> '${path(sort.key)}'`;
-      order = `${field} IS NULL, ${field} ${sort.descending ? 'DESC' : 'ASC'}, ${order}`;
-      if (options.before !== undefined) {
-        const last = options.beforeValue ?? null;
-        if (last === null) need(`${field} IS NULL AND ${column} < ?`, options.before);
-        else {
-          const past = sort.descending ? '<' : '>';
-          need(`(${field} ${past} ? OR (${field} = ? AND ${column} < ?) OR ${field} IS NULL)`, last, last, options.before);
+    // Each filter is still checked on the entry, as it always was. Before that, `field_item` narrows the entries down to
+    // those it could match, so a filter never walks every entry's JSON.
+    const narrowed = (alias: string): { sql: string[]; values: (string | number)[] } => {
+      const sql: string[] = [];
+      const values: (string | number)[] = [];
+      for (const { key, is, value } of options.where ?? []) {
+        if (is === 'exactly') {
+          // Compared as JSON text (`->`, not `->>`), so a true isn't a 1 and every kind goes the same way.
+          sql.push(`${alias}.data -> ? = ?`);
+          values.push(path(key), JSON.stringify(value));
+        } else {
+          sql.push(`${alias}.data ->> ? ${is === 'from' ? '>=' : '<='} ?`);
+          values.push(path(key), value as string | number);
         }
+        const op = is === 'exactly' ? '=' : is === 'from' ? '>=' : '<=';
+        const plain = typeof value === 'boolean' ? Number(value) : value;
+        // Longer text has no rows, so it's looked for as if there were none of this.
+        if (typeof plain === 'string' && [...plain].length > 200) continue;
+        sql.push(`${alias}.created_seq IN (SELECT created_seq FROM field_item WHERE type = ? AND field = ? AND item ${op} ?)`);
+        values.push(type, key, plain);
       }
-    } else if (options.before !== undefined) {
-      need(`${column} < ?`, options.before);
-    }
-    const rows = this.#db
-      .prepare(`SELECT * FROM entry WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ?`)
-      .all(...values, limit + 1) as EntryRow[];
-    const page = rows.slice(0, limit);
-    const last = page.at(-1);
-    return {
-      entries: page.map(toEntry),
-      next: rows.length > limit && last ? (byCreated ? last.created_seq : last.seq) : null,
+      return { sql, values };
     };
+    const pageOf = (rows: EntryRow[]): EntryPage => {
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        entries: page.map(toEntry),
+        next: rows.length > limit && last ? (byCreated ? last.created_seq : last.seq) : null,
+      };
+    };
+    if (!sort) {
+      const mine = narrowed('e');
+      const conditions = ['e.type = ?', ...mine.sql];
+      const values: (string | number)[] = [type, ...mine.values];
+      if (options.before !== undefined) {
+        conditions.push(`e.${column} < ?`);
+        values.push(options.before);
+      }
+      const rows = this.#db
+        .prepare(`SELECT e.* FROM entry AS e WHERE ${conditions.join(' AND ')} ORDER BY e.${column} DESC LIMIT ?`)
+        .all(...values, limit + 1) as EntryRow[];
+      return pageOf(rows);
+    }
+    // Sorted: the entries that have a value, in the order of the value and then newest created first, and after them the
+    // ones with nothing in the field, newest created first. A "next" that ended among the empty ones has no value to go by.
+    const cursorIsEmpty = options.before !== undefined && (options.beforeValue ?? null) === null;
+    const last = options.beforeValue ?? null;
+    const rows: EntryRow[] = [];
+    if (!cursorIsEmpty) {
+      const mine = narrowed('e');
+      const conditions = ['f.type = ?', 'f.field = ?', ...mine.sql];
+      const values: (string | number)[] = [type, sort.key, ...mine.values];
+      if (options.before !== undefined) {
+        const past = sort.descending ? '<' : '>';
+        // The first half says the same as the second does, and is what SQLite can start from. Without it, page two of a list
+        // is put in order from all there is.
+        conditions.push(`f.item ${past}= ? AND (f.item ${past} ? OR f.created_seq < ?)`);
+        values.push(last as string | number, last as string | number, options.before);
+      }
+      rows.push(
+        ...(this.#db
+          .prepare(
+            'SELECT e.* FROM field_item AS f JOIN entry AS e ON e.created_seq = f.created_seq ' +
+              `WHERE ${conditions.join(' AND ')} ORDER BY f.item ${sort.descending ? 'DESC' : 'ASC'}, f.created_seq DESC LIMIT ?`,
+          )
+          .all(...values, limit + 1 - rows.length) as EntryRow[]),
+      );
+    }
+    // The empty ones come after. Counting first means a field that every entry has never reads them.
+    if (rows.length <= limit) {
+      const counts = this.#db
+        .prepare(
+          'SELECT (SELECT count(*) FROM entry WHERE type = ?) > (SELECT count(*) FROM field_item WHERE type = ? AND field = ?) AS missing',
+        )
+        .get(type, type, sort.key) as { missing: number };
+      if (counts.missing) {
+        const mine = narrowed('e');
+        const conditions = [
+          'e.type = ?',
+          'e.created_seq NOT IN (SELECT created_seq FROM field_item WHERE type = ? AND field = ?)',
+          ...mine.sql,
+        ];
+        const values: (string | number)[] = [type, type, sort.key, ...mine.values];
+        if (cursorIsEmpty) {
+          conditions.push('e.created_seq < ?');
+          values.push(options.before!);
+        }
+        rows.push(
+          ...(this.#db
+            .prepare(`SELECT e.* FROM entry AS e WHERE ${conditions.join(' AND ')} ORDER BY e.created_seq DESC LIMIT ?`)
+            .all(...values, limit + 1 - rows.length) as EntryRow[]),
+        );
+      }
+    }
+    return pageOf(rows);
   }
 
   // How many entries a type has, so a list can say how many it isn't showing.
