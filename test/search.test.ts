@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { openStore, type Data, type FieldDef } from '../src/store.ts';
 import { plainAsRich, wordsOfRich, writeRich, type Span } from '../src/rich-text.ts';
-import { couldHave, couldHaveMarked, folded, searchEntries, wordsOf } from '../src/search.ts';
+import { couldHave, couldHaveMarked, folded, otherForms, searchEntries, wordsOf } from '../src/search.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -56,6 +56,42 @@ test('an entry is found by a word in any field a person reads', async (t) => {
   assert.deepEqual(await find('winter'), ['Bread']);
   // What nobody sees in the entry: a key, a yes or no, an id, a removed field, what else is in the entry it points at.
   for (const word of ['s1', 'true', ana, 'gone', '555', 'title']) assert.deepEqual(await find(word), [], word);
+});
+
+test('a plural finds the one, and one that ends in y finds its plural', async (t) => {
+  const { store, add, find } = world(t);
+  for (const title of ['Storm', 'Thunderstorm warning', 'A true story', 'Box', 'Glass', 'Tomato', 'Daisy', 'Catalogue of isles', 'Viking ship']) add({ title });
+  const finds: [string, string[]][] = [
+    ['storms', ['Thunderstorm warning', 'Storm']],
+    ['STORMS', ['Thunderstorm warning', 'Storm']],
+    ['stories', ['A true story']],
+    ['boxes', ['Box']],
+    ['glasses', ['Glass']],
+    ['tomatoes', ['Tomato']],
+    ['daisies', ['Daisy']],
+    // Another form counts only where a word ends: not "cat" in "Catalogue".
+    ['cats', []],
+    ['vikings ships', ['Viking ship']],
+    // Half a word is still the letters that were typed.
+    ['stor', ['A true story', 'Thunderstorm warning', 'Storm']],
+    // Not "i", which is in half of them.
+    ['is', ['Catalogue of isles', 'Daisy']],
+  ];
+  for (const [text, titles] of finds) assert.deepEqual(await find(text), titles, text);
+  add({ title: 'Ghost stories' });
+  assert.deepEqual(await find('story'), ['Ghost stories', 'A true story']);
+  // With the marks inside the word, and before the next field.
+  store.createType({ key: 'page', label: 'Page', fields: [field('notes', 'text'), field('body', 'rich_text')] });
+  store.createEntry('page', { notes: 'flood', body: 'A **st**orm, then another.' });
+  for (const word of ['storms', 'floods']) {
+    assert.equal((await searchEntries(store, store.getType('page')!, [word], { limit: 20 }))!.entries.length, 1, word);
+  }
+});
+
+test('only English words have another form, and never one of one or two letters', () => {
+  for (const word of ['그물', '그물s', 'cafés', 'mp3s', "o'briens", 'is', 'as', 'ties', 'bus', 'glass', 'day']) {
+    assert.deepEqual(otherForms(word), word === 'ties' ? ['tie'] : [], word);
+  }
 });
 
 test('every word has to be in the entry, in any order, and none runs from one field into the next', async (t) => {
