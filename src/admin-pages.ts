@@ -136,6 +136,8 @@ dd { margin: 0 0 0.75rem; }
 .field > summary { padding: 0.75rem 1rem; cursor: pointer; }
 .field > summary b { margin-right: 0.75rem; font-size: 1.1rem; }
 .field > fieldset { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
+.field:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked) > summary .if-unticked { display: none }
+.field:not(:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked)) > summary .if-ticked { display: none }
 .hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
@@ -325,21 +327,15 @@ ${fieldInputs(row, targets, frozen, name, flagged, slot)}
 }
 
 // A native <details>, so it opens with no JavaScript. The line says what the boxes inside say now, not what was saved:
-// a folded field must not hide that it's about to be removed.
+// a folded field must not hide that it's about to be removed. The tick can change after the page is drawn (by hand, or
+// put back by Back), so the line carries both endings and CSS shows the one that's true.
 function foldedField(row: FieldRow, targets: readonly Target[], open: boolean, inside: Html): Html {
   const target = targets.find((type) => type.key === row.target);
   const kind = row.kind === 'reference' && target ? `Reference to ${targetName(target, targets)}` : (KIND_NAMES[row.kind] ?? row.kind);
-  const state = row.hidden
-    ? row.checked
-      ? 'coming back when you save'
-      : 'removed'
-    : !row.checked
-      ? 'will be removed when you save'
-      : row.required
-        ? 'required'
-        : undefined;
+  const ticked = row.hidden ? ', coming back when you save' : row.required ? ', required' : '';
+  const unticked = row.hidden ? ', removed' : ', will be removed when you save';
   return html`<details class="field"${open ? html` open` : ''}>
-<summary><b>${row.label.trim() === '' ? row.key : row.label}</b> <span class="quiet">${kind}${state === undefined ? '' : `, ${state}`}</span></summary>
+<summary><b>${row.label.trim() === '' ? row.key : row.label}</b> <span class="quiet">${kind}<span class="if-ticked">${ticked}</span><span class="if-unticked">${unticked}</span></span></summary>
 ${inside}
 </details>`;
 }

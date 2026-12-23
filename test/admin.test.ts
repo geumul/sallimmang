@@ -685,8 +685,8 @@ test('a saved field is folded to one line, and new ones are not', async (t) => {
   await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: 'Title', new_kind_0: 'text', new_required_0: 'on', new_label_1: 'Notes', new_kind_1: 'long_text' } });
   const { body } = await send('GET', '/admin/types/recipe');
   assert.equal(body.split('<details class="field">').length, 3);
-  assert.match(body, /<summary><b>Title<\/b> <span class="quiet">Text, required<\/span><\/summary>/);
-  assert.match(body, /<summary><b>Notes<\/b> <span class="quiet">Long text<\/span><\/summary>/);
+  assert.match(body, /<summary><b>Title<\/b> <span class="quiet">Text<span class="if-ticked">, required<\/span>/);
+  assert.match(body, /<summary><b>Notes<\/b> <span class="quiet">Long text<span class="if-ticked"><\/span><span class="if-unticked">, will be removed when you save<\/span><\/span><\/summary>/);
   assert.doesNotMatch(body, /<details class="field"[^>]*>(?:(?!<\/details>)[\s\S])*New field/);
 });
 
@@ -701,7 +701,7 @@ test('a refusal opens the field it is about, and the others still say what will 
   assert.equal(refused.statusCode, 422);
   assert.equal(refused.body.split('<details class="field" open>').length, 2);
   assert.match(refused.body, /<details class="field" open>\n<summary><b>title<\/b>/);
-  assert.match(refused.body, /<details class="field">\n<summary><b>Notes<\/b> <span class="quiet">Long text, will be removed when you save<\/span>/);
+  assert.match(refused.body, /<details class="field">\n<summary><b>Notes<\/b> <span class="quiet">Long text<span class="if-ticked">/);
 });
 
 test('a form too old to save opens every field, so what was typed can be found', async (t) => {
