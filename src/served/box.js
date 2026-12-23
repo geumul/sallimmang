@@ -498,7 +498,7 @@ function boxFor(area                     )       {
 
   // A paste of whole blocks takes a few commands. What the box was between them, so that Ctrl+Z goes past it.
   const between = new Set        ();
-  let before                                                                                ;
+  let before                                                                                              ;
 
   const topOf = (node      , offset        )       => {
     if (node === box) return box.childNodes[Math.min(offset, box.childNodes.length - 1)] ?? box;
@@ -587,7 +587,7 @@ function boxFor(area                     )       {
     note();
     if (!last || !box.contains(last.startContainer)) (last = document.createRange()).selectNodeContents(box);
     const { startContainer, startOffset, endContainer, endOffset, collapsed } = last;
-    before = { html: box.innerHTML, from: startContainer, start: startOffset, to: endContainer, end: endOffset };
+    before = { html: box.innerHTML, text: writeRich(blocksIn(box)), from: startContainer, start: startOffset, to: endContainer, end: endOffset };
     between.delete(before.html);
     // Every block that's touched is made again: what stays of the first, what's coming, what stays of the last. Left to
     // itself a browser puts the first into the block it lands in, or all of them.
@@ -694,7 +694,8 @@ function boxFor(area                     )       {
     going = true;
     for (let i = 0; i < 5 && between.has(box.innerHTML); i++) run(command);
     going = false;
-    if (!before || box.innerHTML !== before.html) return;
+    // It can also leave an empty line where a list was. That isn't saved, so it's back all the same.
+    if (!before || (box.innerHTML !== before.html && !(SAFARI && writeRich(blocksIn(box)) === before.text))) return;
     said.textContent = '';
     const { from, start, to, end } = before;
     if (box.contains(from) && box.contains(to)) getSelection() .setBaseAndExtent(from, start, to, end);
