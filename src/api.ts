@@ -36,7 +36,11 @@ class ApiError extends Error {
 
 // What a route takes after the "?", set in its config. Nothing, unless it says. 'its own' is a route that checks the
 // names itself.
-type Takes = { query?: readonly string[] | 'its own' };
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    query?: readonly string[] | 'its own';
+  }
+}
 
 type TypeParams = { type: string };
 type EntryParams = { type: string; id: string };
@@ -125,7 +129,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     }
     // A name that was ignored could be given a meaning later, and ?dry_run=true would save for real. Routes added later
     // are covered too. An address with nothing at it says that instead.
-    const takes = (request.routeOptions.config as Takes).query ?? [];
+    const takes = request.routeOptions.config.query ?? [];
     if (!request.is404 && takes !== 'its own') {
       const unknown = Object.keys(request.query as object).find((name) => !takes.includes(name));
       if (unknown !== undefined) throw unknownName(unknown, request.method);

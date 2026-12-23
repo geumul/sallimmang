@@ -184,10 +184,11 @@ const KIND_NAMES: Record<string, string> = {
 
 // What a page only knows when it's sent, see sendHtml: the nightly copies, and whose login it is. `who` is a person's name,
 // 'server password', or absent as long as there are no people to tell apart.
-export type Late = { copies: CopyNotes; who?: { person: string } | 'server password' };
+// `owner` is whether to show what only an owner can do.
+export type Late = { copies: CopyNotes; who?: { person: string } | 'server password'; owner: boolean };
 
-export function layout(title: string, body: Html | ((copies: CopyNotes) => Html), signedIn: boolean): Html {
-  const write = ({ copies, who }: Late) => html`<!doctype html>
+export function layout(title: string, body: Html | ((late: Late) => Html), signedIn: boolean): Html {
+  const write = (late: Late) => html`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -199,17 +200,17 @@ export function layout(title: string, body: Html | ((copies: CopyNotes) => Html)
 <header>
 <div>
 <p><a href="/admin">sallimmang admin</a></p>
-${signedIn ? nav(who) : ''}
+${signedIn ? nav(late) : ''}
 </div>
 </header>
 <main>
-${signedIn ? copyFailed(copies) : ''}
-${typeof body === 'function' ? body(copies) : body}
+${signedIn ? copyFailed(late.copies) : ''}
+${typeof body === 'function' ? body(late) : body}
 </main>
-${signedIn ? footer(copies) : ''}
+${signedIn ? footer(late.copies) : ''}
 </body>
 </html>`;
-  return new LatePage<Late>(write, { copies: { on: false } });
+  return new LatePage<Late>(write, { copies: { on: false }, owner: false });
 }
 
 // Only for somebody who's logged in: a stranger doesn't need to know which version this is.
@@ -254,11 +255,11 @@ function dayAndTime(at: Date): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}, ${time}`;
 }
 
-function nav(who: Late['who']): Html {
+function nav({ who, owner }: Late): Html {
   return html`<nav aria-label="Admin">
 <ul role="list">
 <li><a href="/admin">Types</a></li>
-<li><a href="/admin/tokens">Tokens</a></li>
+${owner ? html`<li><a href="/admin/tokens">Tokens</a></li>` : ''}
 ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hush">Logged in with: </span>Server password</li>` : html`<li><span class="hush">Logged in as </span>${who.person}</li>`}
 <li>
 <form method="post" action="/admin/logout"><button>Log out</button></form>
@@ -271,16 +272,18 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 export function homePage(types: TypeRecord[], notes: { loaded?: boolean; passwordSet?: boolean } = {}): Html {
   return layout(
     'Types',
-    html`<h1>Types</h1>
+    ({ owner }) => html`<h1>Types</h1>
 ${notes.loaded ? status('Loaded.') : notes.passwordSet ? status('Your password is set.') : ''}
-<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>
+${owner ? html`<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>` : ''}
 ${
   types.length === 0
-    ? html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
+    ? !owner
+      ? html`<p>No types yet. An owner makes them.</p>`
+      : html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
     : html`<ul class="rows types" role="list">${types.map(
-        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a> <a href="/admin/types/${type.key}">Change ${type.label}</a></li>`,
+        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a>${owner ? html` <a href="/admin/types/${type.key}">Change ${type.label}</a>` : ''}</li>`,
       )}</ul>
-<p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`
+${owner ? html`<p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>` : ''}`
 }`,
     true,
   );
@@ -509,7 +512,7 @@ export function purgePage(type: TypeRecord, field: FieldDef, count: number, refu
   const back = `/admin/types/${type.key}`;
   return layout(
     title,
-    (copies) => refusal === undefined
+    ({ copies }) => refusal === undefined
       ? html`<h1>${title} from ${count === 1 ? '1 entry' : `${count} entries`}?</h1>
 <p>This can't be undone. The field stays removed. Nothing else in the entries changes.</p>
 ${inCopiesToo(copies)}
@@ -897,6 +900,16 @@ export function exportRefusedPage(problem: string, from: TypeRecord, target: Typ
         : html`<a href="/admin/types/${target.key}/entries/${blank}">Open that ${target.label} entry</a>`
     }</p>
 <p><a href="/admin/types/${from.key}/entries">Back to ${from.label} entries</a></p>`,
+    true,
+  );
+}
+
+// For an editor, at a page of an owner's.
+export function ownersOnlyPage(): Html {
+  return layout(
+    'Only an owner can do this',
+    html`<h1>Only an owner can do this</h1>
+<p>Nothing was changed. <a href="/admin">Back to types</a></p>`,
     true,
   );
 }

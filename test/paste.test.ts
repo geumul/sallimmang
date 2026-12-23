@@ -207,7 +207,7 @@ test('two fields with one label cannot be told apart by a column', (t) => {
   const store = world(t);
   const note = type(store, 'Note', [field('Text', 'text', { key: 'a' }), field('Text', 'text', { key: 'b' })]);
   assert.deepEqual(problems(store, note, 'Text\nhello'), [
-    'Two fields of "Note" are called "Text", so there\'s no telling which the column is for. Change one of the labels on the type, then paste again.',
+    'Two fields of "Note" are called "Text", so there\'s no telling which the column is for. One of the labels on the type has to change before you can paste.',
   ]);
 });
 

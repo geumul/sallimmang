@@ -331,7 +331,7 @@ export function entryListPage(
   const older = new URLSearchParams({ ...(searching && { q: words.join(' ') }), before: String(page.next) });
   return layout(
     searching ? `${words.join(' ')} - ${type.label} entries` : `${type.label} entries`,
-    html`<h1>${type.label} entries</h1>
+    ({ owner }) => html`<h1>${type.label} entries</h1>
 ${notes.deleted ? status(html`Deleted. It's kept for ${DAYS_KEPT} days under <a href="${deletedList(type.key)}">Deleted entries</a>.`) : ''}
 ${notes.added ? status(`Added ${entries(notes.added)}.`) : ''}
 ${
@@ -346,7 +346,7 @@ ${
       visibleFieldsOf(type).every((field) => field.kind === 'picture')
         ? ''
         : html`<a href="${list}/paste">Paste from a spreadsheet</a> <a href="/admin/types/${type.key}/export.csv">Download all as CSV</a> `
-    }<a href="/admin/types/${type.key}">Change this type</a></p>
+    }${owner ? html`<a href="/admin/types/${type.key}">Change this type</a>` : ''}</p>
 ${
   // With one page of entries there is nothing to look for that isn't on it.
   total > LIST_SHOWN || searching
@@ -418,7 +418,7 @@ export function pastePage(type: TypeRecord, id: string, problems: readonly strin
   const things = problems.length === 1 ? '1 thing' : `${problems.length} things`;
   return layout(
     `Paste rows into ${type.label}`,
-    html`<h1>Paste rows into ${type.label}</h1>
+    ({ owner }) => html`<h1>Paste rows into ${type.label}</h1>
 ${
   refused
     ? html`<div role="alert" tabindex="-1" autofocus>
@@ -428,7 +428,7 @@ ${
     : ''
 }
 <p>In your spreadsheet, select the cells, with a row of field names at the top, and copy. Paste them here. Nothing is added until you've seen them.</p>
-<p>${names.length === 0 ? 'This type has no fields yet: add one to the type first.' : `The names to use: ${names.join(', ')}.`}</p>
+<p>${names.length === 0 ? owner ? 'This type has no fields yet: add one to the type first.' : 'This type has no fields yet. An owner adds them.' : `The names to use: ${names.join(', ')}.`}</p>
 <form method="post" action="${list}/paste" class="sheet">
 <input type="hidden" name="id" value="${id}">
 <p><label for="cells">Cells</label><br><textarea id="cells" name="text" rows="10" cols="60" wrap="off" spellcheck="false"${refused ? '' : html` autofocus`}></textarea></p>
@@ -520,7 +520,7 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   const line = form.updated ? 'updated' : 'added';
   return layout(
     heading,
-    html`<h1>${heading}</h1>
+    ({ owner }) => html`<h1>${heading}</h1>
 ${form.saved ? status('Saved.') : ''}
 ${form.back ? status(BACK[form.back]) : ''}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
@@ -532,7 +532,7 @@ ${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
 ${
   fields.length === 0
-    ? html`<p>This type has no fields to fill in. Add one to the type first.</p>`
+    ? html`<p>This type has no fields to fill in. ${owner ? 'Add one to the type first.' : 'An owner adds them.'}</p>`
     : fields.map((field, i) => {
         const value = form.values.get(field.key) ?? '';
         const error = errorOf.get(field.key);
@@ -669,7 +669,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
 
 // Why an entry can't be deleted: every entry in the way, by name and linked. For a removed field, a link to remove its
 // values, ahead of the names so that the way out isn't behind 50 other links.
-function pointedBox(groups: readonly PointingGroup[]): Html {
+function pointedBox(groups: readonly PointingGroup[], owner: boolean): Html {
   return html`<div role="alert" tabindex="-1" autofocus>
 ${groups.map((group) => {
   const names = html`${group.lead} ${group.entries.map(
@@ -677,7 +677,7 @@ ${groups.map((group) => {
   )}${group.more > 0 ? `, and ${group.more} more` : ''}.`;
   return group.removed
     ? html`<p>${group.says}</p>
-<p><a href="/admin/types/${group.type}/fields/${group.field}/purge">Remove its values</a></p>
+<p>${owner ? html`<a href="/admin/types/${group.type}/fields/${group.field}/purge">Remove its values</a>` : 'Only an owner can remove its values.'}</p>
 <p>${names}</p>`
     : html`<p>${group.says} ${names}</p>`;
 })}
@@ -695,7 +695,7 @@ export function entryDeletePage(
   const pointed = 'pointed' in state ? state.pointed : undefined;
   return layout(
     'Delete this entry?',
-    html`<h1>Delete this entry?</h1>
+    ({ owner }) => html`<h1>Delete this entry?</h1>
 ${
   stale
     ? html`<div role="alert" tabindex="-1" autofocus>
@@ -704,7 +704,7 @@ ${
 </div>`
     : ''
 }
-${pointed ? pointedBox(pointed) : ''}
+${pointed ? pointedBox(pointed, owner) : ''}
 ${
   // A stale page has no button, and nor has a refused one: sending it again could only be refused. Neither says
   // the entry will be gone, because it won't.

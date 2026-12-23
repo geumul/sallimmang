@@ -74,6 +74,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   left out of the copies, not wiped at the stop.
 - Checking or setting a password goes through `Turns` (`turns.ts`): each takes 32 MB and one of the four threads that
   pictures and copies need too.
+- Every admin route says who it's for, `STRANGER`, `EDITOR` or `OWNER` (#132), and the server doesn't start if one doesn't. It
+  also goes on the list in `test/doors.test.ts`. A page asks `owner` before it shows something only owners can do: a test
+  follows every link an editor gets and may not end up at a refusal.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
 - `test/browser` walks the admin in the installed Google Chrome (`npm run test:browser`), only for what a browser
   alone can break (#138). One that goes red for nothing twice comes out until somebody knows why. No retries. A new
