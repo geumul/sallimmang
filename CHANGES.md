@@ -7,6 +7,10 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 7.
 
+A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
+one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
+bring back are as they were.
+
 It makes room for people with a login of their own, who can't be added yet, and changes nothing that's in your file. A
 token made from now on remembers that it was made with the admin password. The login page is ready for them, and looks the
 same as before until there's somebody.

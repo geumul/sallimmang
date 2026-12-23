@@ -9,7 +9,8 @@
 
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
-import type { PointingGroup } from './entries.ts';
+import type { PointingGroup, SentBox } from './entries.ts';
+import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
@@ -53,6 +54,8 @@ export type EntryForm = {
   values: Map<string, string>;
   // The version the form was opened at. Sent back unchanged.
   version: number;
+  // What each visible field showed when the form was opened, as a mark, sent back as m_<key>. The merge needs them (#127).
+  marks?: Map<string, string>;
   // For a new entry, the id it will get. Sent back unchanged, so a second press of Add is known for what it is.
   newId?: string;
   failure?: EntryFailure;
@@ -221,6 +224,28 @@ function storedText(field: FieldDef, data: Data): string {
   return field.kind === 'picture' ? boxText(storedBox(data, field.key)) : textIn(data, field.key);
 }
 
+// The mark of each visible field as the form showed it at `entry`, sent back as m_<key> (#127).
+export function marksOf(type: TypeRecord, entry: Entry): Map<string, string> {
+  return new Map([...valuesOf(type, entry)].map(([key, text]) => [key, markOf(text)]));
+}
+
+// The marks a form sent back, as they were. They're carried, never made again from what's in the boxes now.
+export function marksSent(type: TypeRecord, sent: URLSearchParams): Map<string, string> {
+  return new Map(visibleFieldsOf(type).flatMap((field) => (sent.has(`m_${field.key}`) ? [[field.key, sent.get(`m_${field.key}`)!]] : [])));
+}
+
+// Each visible box that was sent, as the merge reads it: what it says, its mark as it was opened, and its value.
+export function sentBoxes(type: TypeRecord, sent: URLSearchParams): SentBox[] {
+  return visibleFieldsOf(type).flatMap((field) => {
+    const name = `f_${field.key}`;
+    if (!sent.has(name)) return [];
+    const box = field.kind === 'picture' ? sentBox(sent, field.key) : undefined;
+    const text = box ? boxText(box) : (sent.get(name) ?? '');
+    const value = box ? boxValue(box) : valueOf(field.kind, text);
+    return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined }];
+  });
+}
+
 export function blankValues(type: TypeRecord): Map<string, string> {
   return new Map(visibleFieldsOf(type).map((field) => [field.key, '']));
 }
@@ -307,10 +332,10 @@ export function ourId(text: unknown): string | undefined {
     : undefined;
 }
 
-// The version a form sent, or NaN if it's missing or not a number. NaN never matches, so it's refused as stale.
+// The version a form sent, or NaN if it's missing, blank or not a number. NaN never matches, so it's refused as stale.
 export function versionSent(sent: URLSearchParams): number {
   const text = sent.get('version');
-  return text === null ? Number.NaN : Number(text);
+  return text === null || text.trim() === '' ? Number.NaN : Number(text);
 }
 
 // One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
@@ -530,6 +555,14 @@ ${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}
     fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
   }>
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
+${
+  entry && form.marks
+    ? fields.flatMap((field) => {
+        const mark = form.marks!.get(field.key);
+        return mark === undefined ? [] : [html`<input type="hidden" name="m_${field.key}" value="${mark}">`];
+      })
+    : ''
+}
 ${
   fields.length === 0
     ? html`<p>This type has no fields to fill in. ${owner ? 'Add one to the type first.' : 'An owner adds them.'}</p>`
