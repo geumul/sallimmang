@@ -132,6 +132,47 @@ test('a second look while one is being made does nothing', async () => {
   assert.equal(made, 1);
 });
 
+test('a copy that never ends: after an hour the admin says so, no second one is begun, and it goes on once it gets an answer', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'sallimmang-copies-'));
+  writeFileSync(join(folder, nightlyName(at(9, 3))), 'a copy');
+  const said: string[] = [];
+  const waiting: Array<() => void> = [];
+  const copyTo = (file: string) => new Promise<void>((resolve) => waiting.push(() => (writeFileSync(file, 'a copy'), resolve())));
+  const copies = new Copies({ folder, hour: 3, beside: folder }, copyTo, (line) => said.push(line));
+  const tonight = copies.look(at(10, 3));
+  while (waiting.length === 0) await new Promise((resolve) => setImmediate(resolve));
+  await copies.look(at(10, 3, 59));
+  assert.deepEqual(copies.notes, { on: true, last: at(9, 3) });
+  for (const time of [at(10, 4), at(10, 4, 1), at(12, 9)]) await copies.look(time);
+  assert.deepEqual(copies.notes, { on: true, last: at(9, 3), stuck: { since: at(10, 3), folder } });
+  assert.deepEqual(said, [`copying has been stuck for an hour. The disk with ${folder} may have stopped answering.`]);
+  assert.equal(waiting.length, 1);
+  assert.equal(await copies.canExit(), true, 'the folder itself answers');
+  waiting[0]!();
+  await tonight;
+  assert.deepEqual(copies.notes, { on: true, last: at(10, 3) });
+});
+
+test('a copy that was stuck and then fails is a failed one, tried again right away', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'sallimmang-copies-'));
+  let fail: ((error: Error) => void) | undefined;
+  let made = 0;
+  const copyTo = async (file: string) => {
+    if (made++ === 0) await new Promise((_, reject) => (fail = reject));
+    writeFileSync(file, 'a copy');
+  };
+  const copies = new Copies({ folder, hour: 3, beside: folder }, copyTo, () => {});
+  const tonight = copies.look(at(10, 3));
+  while (!fail) await new Promise((resolve) => setImmediate(resolve));
+  await copies.look(at(10, 5));
+  assert.ok(copies.notes.stuck);
+  fail(new Error('gone'));
+  await tonight;
+  assert.deepEqual(copies.notes, { on: true, last: undefined, failed: { at: at(10, 3), why: 'gone.' } });
+  await copies.look(at(10, 5, 1));
+  assert.deepEqual(copies.notes, { on: true, last: at(10, 5, 1) });
+});
+
 const release = fileURLToPath(new URL('./fixtures/0.1.0.db', import.meta.url));
 
 test('before an older file gets a new layout, a copy of it as it was goes to the folder, once', () => {
@@ -223,4 +264,16 @@ test('a copy that failed is an alert on every page, with why and the last good o
   assert.match(unread, /<p>No copy found\.<\/p>/);
   assert.doesNotMatch(unread, /good copy/);
   assert.doesNotMatch(await get('/admin/login', false), /role="alert"/);
+});
+
+test('a copy that is stuck is an alert too, and does not promise to try again', async (t) => {
+  const { get, say, removal } = await admin(t);
+  const stuck = { since: new Date(2025, 11, 10, 3), folder: '/mnt/<disk>' };
+  say({ on: true, last: new Date(2025, 11, 9, 3), stuck });
+  const page = await get('/admin/tokens');
+  assert.match(page, /<div role="alert">\n<p>Copying your data has been stuck since 10 Dec 2025, 03:00\. The disk with \/mnt\/&lt;disk&gt; may have stopped answering, so check that first\. Once it answers, copying goes on by itself\.<\/p>\n<p>The last good copy is from 9 Dec 2025, 03:00\.<\/p>/);
+  assert.doesNotMatch(page, /every hour/);
+  assert.match(await get(removal), /still have it\. They're only thrown away once new ones work\./);
+  say({ on: true, stuck, unread: true });
+  assert.match(await get('/admin'), /<p>No copy found\.<\/p>/);
 });

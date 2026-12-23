@@ -217,24 +217,26 @@ function footer(copies: CopyNotes): Html {
 </footer>`;
 }
 
-function copyLine({ on, last, unread, failed }: CopyNotes): string {
+function copyLine({ on, last, unread, failed, stuck }: CopyNotes): string {
   if (!on) return 'No copies are being made.';
   if (last) return `Last copy: ${dayAndTime(last)}.`;
   if (unread) return 'No copy found.';
-  return failed ? "There's no copy yet." : 'The first copy is being made.';
+  return failed || stuck ? "There's no copy yet." : 'The first copy is being made.';
 }
 
-function copyFailed({ last, unread, failed }: CopyNotes): Html {
-  if (!failed) return html``;
+function copyFailed({ last, unread, failed, stuck }: CopyNotes): Html {
+  if (!failed && !stuck) return html``;
   return html`<div role="alert">
-<p>Copying your data failed, ${dayAndTime(failed.at)}. ${failed.why} It's tried again every hour.</p>
+${stuck
+    ? html`<p>Copying your data has been stuck since ${dayAndTime(stuck.since)}. The disk with ${stuck.folder} may have stopped answering, so check that first. Once it answers, copying goes on by itself.</p>`
+    : html`<p>Copying your data failed, ${dayAndTime(failed!.at)}. ${failed!.why} It's tried again every hour.</p>`}
 ${unread ? '' : html`<p>${last ? `The last good copy is from ${dayAndTime(last)}.` : "There's no good copy yet."}</p>`}
 </div>`;
 }
 
 // For the pages that take something out for good.
-export function inCopiesToo({ on, failed }: CopyNotes): Html {
-  if (failed) return html`<p>The copies made before now still have it. They're only thrown away once new ones work.</p>`;
+export function inCopiesToo({ on, failed, stuck }: CopyNotes): Html {
+  if (failed || stuck) return html`<p>The copies made before now still have it. They're only thrown away once new ones work.</p>`;
   return on ? html`<p>The copies made before now still have it, for up to ${COPIES_KEPT} days more.</p>` : html``;
 }
 

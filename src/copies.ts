@@ -7,18 +7,23 @@
 
 import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { messageOf } from './store-copy.ts';
 
 // `beside` is the folder the database is in, where a copy is begun (see store-copy.ts).
 export type CopyPlan = { folder: string; hour: number; beside: string };
 
 // What the admin shows. `last` is when the newest copy that's there was made, on this machine's clock. While the folder
-// can't be read it's what was last seen in it, and `unread` says so when nothing ever was.
-export type CopyNotes = { on: boolean; last?: Date; unread?: boolean; failed?: { at: Date; why: string } };
+// can't be read it's what was last seen in it, and `unread` says so when nothing ever was. `stuck` is a folder that gives
+// no answer at all, not even a no: a network disk whose other end is gone does that.
+export type CopyNotes = { on: boolean; last?: Date; unread?: boolean; failed?: { at: Date; why: string }; stuck?: { since: Date; folder: string } };
 
 export const COPIES_KEPT = 7;
 const MINUTE = 60_000;
 const TRY_AGAIN = 60 * MINUTE;
+// Longer than any copy should take. Nothing's begun next to a stuck one: each would hold a thread, and there are four.
+const STUCK = 60 * MINUTE;
+const ANSWER = 1000;
 
 const NIGHTLY = /^sallimmang-(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)\.sqlite$/;
 const BEFORE = /^sallimmang-before-layout-\d+-(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)\.sqlite$/;
@@ -53,8 +58,8 @@ export class Copies {
   readonly #plan: CopyPlan;
   readonly #copyTo: (file: string) => Promise<void>;
   readonly #say: (line: string) => void;
-  #notes: CopyNotes = { on: true };
-  #running = false;
+  #notes: CopyNotes = { on: true, unread: true };
+  #since: Date | undefined;
   #timer: NodeJS.Timeout | undefined;
 
   constructor(plan: CopyPlan, copyTo: (file: string) => Promise<void>, say: (line: string) => void) {
@@ -76,15 +81,27 @@ export class Copies {
     clearInterval(this.#timer);
   }
 
+  // False when we're in the middle of something and the folder has stopped answering. Exiting would wait for it.
+  async canExit(): Promise<boolean> {
+    if (!this.#since) return true;
+    const answered = readdir(this.#plan.folder).then(() => true, () => true);
+    return Promise.race([answered, sleep(ANSWER, false)]);
+  }
+
   // Sees which copies are there, and makes one if it's time. Never throws.
   async look(now = new Date()): Promise<void> {
-    if (this.#running) return;
-    this.#running = true;
+    if (this.#since) {
+      if (!this.#notes.stuck && now.getTime() - this.#since.getTime() >= STUCK) this.#stuck(this.#since);
+      return;
+    }
+    this.#since = now;
     try {
       const names = await readdir(this.#plan.folder).catch(() => undefined);
-      const { last: seen, failed } = this.#notes;
+      const { last: seen, failed, stuck } = this.#notes;
       const last = names ? newest(names, now) : seen;
       this.#notes = { on: true, last, ...(names || last ? {} : { unread: true }), ...(failed ? { failed } : {}) };
+      // It answers again, but `now` is from before. The next minute's look goes on from here.
+      if (stuck) return;
       // A disk that was away and is back, with the copy it should have: nothing's wrong any more.
       if (names && last && last >= lastTurn(now, this.#plan.hour)) return void (this.#notes = { on: true, last });
       if (failed && Math.abs(now.getTime() - failed.at.getTime()) < TRY_AGAIN) return;
@@ -92,11 +109,19 @@ export class Copies {
       this.#notes = { on: true, last: newest(await readdir(this.#plan.folder), now) };
       this.#say(`copied the database to ${join(this.#plan.folder, nightlyName(now))}`);
     } catch (error) {
-      this.#notes = { ...this.#notes, failed: { at: now, why: sentence(messageOf(error)) } };
+      const { stuck: _, ...notes } = this.#notes;
+      this.#notes = { ...notes, failed: { at: now, why: sentence(messageOf(error)) } };
       this.#say(`no copy was made. ${sentence(messageOf(error))}`);
     } finally {
-      this.#running = false;
+      this.#since = undefined;
     }
+  }
+
+  #stuck(since: Date): void {
+    const { folder } = this.#plan;
+    const { failed: _, ...notes } = this.#notes;
+    this.#notes = { ...notes, stuck: { since, folder } };
+    this.#say(`copying has been stuck for an hour. The disk with ${folder} may have stopped answering.`);
   }
 
   async #make(now: Date): Promise<void> {
