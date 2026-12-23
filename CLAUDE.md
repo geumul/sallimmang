@@ -27,7 +27,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 6. References live in their own table with real foreign keys. Deleting something that's pointed at is refused, and the
    person is told what points at it.
 7. Every entry has a version. Update and delete must send it. Missing or stale is refused, never overwritten. Types too:
-   a type change carries the type's version, and a stale one is refused.
+   a type change carries the type's version, and a stale one is refused. The admin's form for changing an entry also sends a
+   mark of what each box was opened on. If the entry has moved on, the save lands only in fields nobody else changed. A
+   field both changed is refused, never overwritten. Without the marks it's refused as stale.
 8. Entry ids are UUIDs.
 9. One validator. The API and the forms both go through it. The admin gets no private door.
 10. A type file (`src/type-file.ts`) that somebody saved has to load in every later version. Anything new in it raises
