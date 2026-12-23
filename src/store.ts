@@ -7,7 +7,7 @@
 // changes are allowed, what a valid entry looks like, and whether a key may change. It stores what it
 // is given, and it makes the version check and the "has ever had an entry" flag atomic.
 
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -223,9 +223,43 @@ CREATE INDEX past_expiring ON past (gone) WHERE deleted = 1;
 CREATE INDEX past_daily ON past (gone) WHERE daily = 1;
 `;
 
+// Pictures, their bytes apart from the entries. An entry holds `{ id, description }` under the field's key, and so do
+// its rows in `past`. `entry` is the one entry the picture belongs to, null while it's only held for a form. No foreign
+// key: that entry may be deleted and still kept.
+const SCHEMA_6 = `
+CREATE TABLE picture (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL REFERENCES type(key) ON UPDATE CASCADE,
+  entry TEXT,
+  field TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  bytes BLOB NOT NULL,
+  picked TEXT NOT NULL
+);
+CREATE INDEX picture_entry ON picture (entry);
+CREATE INDEX picture_held ON picture (picked) WHERE entry IS NULL;
+`;
+
+// A picture is let go of in many places: a save, a delete, the sweep, a removed field's values. So they don't each
+// remember to look: whatever touches an entry or what's kept of it is noted, and looked at before the commit.
+const PICTURE_WATCH = `
+CREATE TEMP TABLE picture_check (entry TEXT PRIMARY KEY);
+CREATE TEMP TRIGGER picture_entry_new AFTER INSERT ON main.entry BEGIN INSERT OR IGNORE INTO picture_check VALUES (NEW.id); END;
+CREATE TEMP TRIGGER picture_entry_saved AFTER UPDATE OF data ON main.entry BEGIN INSERT OR IGNORE INTO picture_check VALUES (NEW.id); END;
+CREATE TEMP TRIGGER picture_entry_gone AFTER DELETE ON main.entry BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.id); END;
+CREATE TEMP TRIGGER picture_past_changed AFTER UPDATE OF data ON main.past BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.entry); END;
+CREATE TEMP TRIGGER picture_past_gone AFTER DELETE ON main.past BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.entry); END;
+`;
+
+// The id of the picture in a row's data, under the field of the picture being asked about. Keys are letters, numbers
+// and underscores, so one is safe inside a quoted JSON path.
+const PICTURE_IN = (data: string): string => `json_extract(${data}, '$."' || picture.field || '".id')`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string };
@@ -305,6 +339,7 @@ export class Store {
 
   constructor(db: DatabaseSync) {
     this.#db = db;
+    db.exec(PICTURE_WATCH);
   }
 
   // `secure_delete` misses what SQLite moved from one page to another, a few values in a thousand. Writing the whole
@@ -335,6 +370,7 @@ export class Store {
         result.catch(() => {});
         throw new StoreError('a transaction callback must be synchronous; it cannot return a promise');
       }
+      this.#settlePictures();
       this.#db.exec('COMMIT');
       return result;
     } catch (error) {
@@ -364,6 +400,52 @@ export class Store {
       )
       .run(old, SAVES_KEPT);
     this.#db.prepare('UPDATE past SET daily = 0 WHERE daily = 1 AND gone < ?').run(old);
+    // A picture that was picked and never saved.
+    this.#db.prepare('DELETE FROM picture WHERE entry IS NULL AND picked < ?').run(new Date(Date.now() - DAY).toISOString());
+  }
+
+  // For the entries this write touched: a held picture that one of them has now is its own, and one of theirs that
+  // neither the entry nor anything kept of it holds is gone for good.
+  #settlePictures(): void {
+    if (!this.#db.prepare('SELECT 1 FROM picture_check LIMIT 1').get()) return;
+    this.#db.exec(
+      'UPDATE picture SET entry = e.id FROM entry AS e WHERE picture.entry IS NULL ' +
+        'AND e.id IN (SELECT entry FROM picture_check) AND e.type = picture.type ' +
+        `AND ${PICTURE_IN('e.data')} = picture.id;` +
+        'DELETE FROM picture WHERE entry IN (SELECT entry FROM picture_check) ' +
+        `AND NOT EXISTS (SELECT 1 FROM entry AS e WHERE e.id = picture.entry AND ${PICTURE_IN('e.data')} = picture.id) ` +
+        `AND NOT EXISTS (SELECT 1 FROM past AS p WHERE p.entry = picture.entry AND ${PICTURE_IN('p.data')} = picture.id);` +
+        'DELETE FROM picture_check',
+    );
+  }
+
+  // Pictures
+
+  // Keeps a picture that was picked on a form, for a day, or for as long as the entry that saves it has it. The id is
+  // the secret in its public address, so it isn't made from anything.
+  holdPicture(type: string, field: string, picture: { mime: string; width: number; height: number; bytes: Buffer }): string {
+    return this.transaction(() => {
+      const id = randomBytes(24).toString('base64url');
+      this.#db
+        .prepare('INSERT INTO picture (id, type, field, mime, width, height, bytes, picked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, type, field, picture.mime, picture.width, picture.height, picture.bytes, now());
+      return id;
+    });
+  }
+
+  // What anybody with the address gets: only while an entry that's there has it, in a field that isn't removed. Looked
+  // up, not stored, so there's no flag to be wrong after a delete, a bring back or a removed field.
+  publicPicture(id: string): { mime: string; bytes: Buffer } | undefined {
+    const row = this.#db
+      .prepare(
+        'SELECT picture.field AS field, picture.mime AS mime, picture.bytes AS bytes, type.fields AS fields ' +
+          'FROM picture JOIN entry AS e ON e.id = picture.entry AND e.type = picture.type ' +
+          `JOIN type ON type.key = picture.type WHERE picture.id = ? AND ${PICTURE_IN('e.data')} = picture.id`,
+      )
+      .get(id) as { field: string; mime: string; bytes: Uint8Array; fields: string } | undefined;
+    if (!row) return undefined;
+    if (!(JSON.parse(row.fields) as FieldDef[]).some((field) => field.key === row.field && !field.hidden)) return undefined;
+    return { mime: row.mime, bytes: Buffer.from(row.bytes) };
   }
 
   // Types
