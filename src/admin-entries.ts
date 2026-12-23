@@ -59,22 +59,34 @@ export type Picker = {
 // showed it (`shown`, sent back as t_<key>). `by` is set only on the screen that's just been shown: who saved over the box,
 // for the alert. `kept` are the fields only the other person changed, which the boxes showed as they were saved, each
 // with the mark of what was shown (sent back as k_<key>).
+// `apps` is a box Publish was refused over: theirs is then what apps get, and yours is what's waiting.
+export type Clashed = { pick?: 'yours' | 'theirs'; shown: string; apps?: boolean };
 export type ClashShown = {
-  fields: ReadonlyMap<string, { pick?: 'yours' | 'theirs'; shown: string }>;
+  fields: ReadonlyMap<string, Clashed>;
   by?: Saver;
   kept?: ReadonlyMap<string, string>;
+};
+
+// The form of an entry that's out, on a type with publishing on (#160).
+export type Publishing = {
+  // The version of what's waiting when the page was made, 0 for nothing. Sent back as `w`.
+  waiting: number;
+  // What apps get, all of it.
+  apps: Data;
+  // By key, the boxes that are waiting: the mark of what apps get there (sent back as l_<key>), and who changed it.
+  boxes: ReadonlyMap<string, { live: string; by: Saver; own: boolean }>;
 };
 
 // The clash screen as a form sent it back, so a pick survives whatever hands the form back (clause 7). Undefined when no
 // field was asked about.
 export function clashedIn(type: TypeRecord, sent: URLSearchParams): ClashShown | undefined {
-  const fields = new Map<string, { pick?: 'yours' | 'theirs'; shown: string }>();
+  const fields = new Map<string, Clashed>();
   const kept = new Map<string, string>();
   for (const field of visibleFieldsOf(type)) {
     const theirs = sent.get(`k_${field.key}`);
     if (theirs !== null) kept.set(field.key, theirs);
     const answer = clashAnswer(sent, field.key);
-    if (answer.shown !== undefined) fields.set(field.key, { pick: answer.pick, shown: answer.shown });
+    if (answer.shown !== undefined) fields.set(field.key, { pick: answer.pick, shown: answer.shown, apps: sent.has(`a_${field.key}`) });
   }
   return fields.size === 0 ? undefined : { fields, kept };
 }
@@ -147,6 +159,12 @@ export type EntryForm = {
   shots?: ReadonlyMap<string, Shot>;
   // The clash screen (#127 clauses 2-9): the fields both of us changed, and the screen's answers so far.
   clash?: ClashShown;
+  // Only on the own page of an entry whose type has publishing on.
+  publishing?: Publishing;
+  // This page was made from what's there now, not handed back, so what it was opened on is now.
+  fresh?: boolean;
+  // Said instead of saving or publishing, above the form, with nothing wrong in any box.
+  refusal?: string;
   // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
   bringing?: boolean;
   // By field key: why what a deleted entry had there can't stay.
@@ -683,6 +701,9 @@ export const BACK = {
   kept: "This entry had been brought back, so it wasn't deleted for good.",
   put: 'Put back. What was there before is under Earlier saves.',
   cleared: 'Earlier saves deleted.',
+  unpublished: 'Saved, not published.',
+  published: 'Published.',
+  same: 'Nothing to publish. Apps already get what you see.',
 };
 
 // The one box at the top after a save, a Back or a merge. The other person's lines are inside it, after what was said,
@@ -740,10 +761,20 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   });
   const landing = form.updated ? (dropdowns.find((field) => gone.has(field.key)) ?? unpicked ?? dropdowns[0]) : sought ?? (form.added ? fields[0] : undefined);
   const line = form.updated ? 'updated' : sought === undefined ? 'added' : unseen.length > 0 ? 'notyet' : `field-${fields.indexOf(sought)}-found`;
+  const { publishing } = form;
+  const save = publishing ? "Save, don't publish" : 'Save';
+  // Somebody else's waiting changes go out with Publish, so it says whose, and the button is tied to it.
+  const others = publishing
+    ? fields.flatMap((field) => {
+        const box = publishing.boxes.get(field.key);
+        return box && !box.own && box.by !== 'you' ? [`${box.by.name}'s change to ${field.label}`] : [];
+      })
+    : [];
   return layout(
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
 ${notice(form)}
+${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}
@@ -754,9 +785,10 @@ ${unseen.length > 0 ? notYetLine(unseen) : ''}
   }>
 ${
   // Enter in a box presses the first button of a form. That has to be Save, and the Find buttons come before the one you see.
-  finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">Save</button>`
+  finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">${save}</button>`
 }
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
+${publishing ? html`<input type="hidden" name="w" value="${publishing.waiting}">` : ''}
 ${
   entry && form.marks
     ? fields.flatMap((field) => {
@@ -776,7 +808,10 @@ ${
         const kept = form.clash?.by !== undefined && form.clash.kept?.has(field.key);
         // Changed by them only: the box shows what's saved, and says who changed it.
         const who = form.clash?.by;
-        const note = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
+        const changed = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
+        const waits = publishing?.boxes.get(field.key);
+        const still = waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by);
+        const note = still ? html`${changed === undefined ? '' : html`${changed} `}${still.line}` : changed;
         const box =
           field.kind === 'picture'
             ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
@@ -785,10 +820,17 @@ ${
         // It goes along with every page that hands the form back, a refusal too.
         const theirMark = form.clash?.kept?.get(field.key);
         const keptMark = theirMark === undefined ? '' : html`<input type="hidden" name="k_${field.key}" value="${theirMark}">`;
-        return html`${box}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, entry)}${keptMark}`;
+        // The mark of what the page says apps get.
+        const liveMark = waits === undefined ? '' : html`<input type="hidden" name="l_${field.key}" value="${waits.live}">`;
+        // What a clashed box is set beside: the entry as it's saved, or as apps get it.
+        const beside = clashed?.apps ? { ...entry!, data: publishing!.apps } : entry;
+        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside)}${keptMark}${liveMark}`;
       })
 }
-<p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : entry ? 'Save entry' : 'Add entry'}</button>${
+${others.length > 0 ? html`<p id="also">Publishing also sends out ${listed(others)}.</p>` : ''}
+<p><button class="main">${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
+      publishing ? html` <button name="publish" value="1"${others.length > 0 ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
+    }${
       // After the main button, so that Enter in a box still saves.
       dropdowns.length === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
     }</p>
@@ -972,6 +1014,26 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   }${noteHtml}</p>`;
 }
 
+// Steps, Meal and Photo: a comma between, and "and" before the last one.
+const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+// Under a box that's waiting: what apps get instead. A long text is too much for one line, so it's closed under the box.
+function appsStill(store: Store, pickers: EntryForm['pickers'], field: FieldDef, apps: Data, by: Saver): { line: Html; more?: Html } {
+  const who = by === 'you' ? 'you' : by.name;
+  const said = savedText(store, pickers, field, apps);
+  const changed = `Changed by ${who}.`;
+  if (said === 'empty') return { line: html`Apps still get nothing here. ${changed}` };
+  if (field.kind === 'picture') return { line: html`${changed} Apps still get this:<br>${said}` };
+  if (field.kind === 'rich_text' || (typeof said === 'string' && (said.length > 80 || said.includes('\n')))) {
+    const text = formattedIn(field, apps) ?? linesOf(String(said));
+    return {
+      line: html`Apps still get an older text. ${changed}`,
+      more: html`<details><summary>Show the ${field.label} apps get</summary><div class="formatted">${text}</div></details>`,
+    };
+  }
+  return { line: html`Apps still get ${said}${/[.!?…]$/.test(String(said)) ? '' : '.'} ${changed}` };
+}
+
 // What a field says as it's saved: a picture, a reference by name, a choice by its label, `empty` for nothing (as the
 // earlier saves show it).
 function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef, data: Data): string | Html {
@@ -986,7 +1048,7 @@ function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
 
 // The two answers under a clashed box: yours (the box, above) and theirs, as saved. Neither is picked until somebody picks.
 // Long text is read in a box above the answers, the answer says "the text above" (clause 3).
-function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: { pick?: 'yours' | 'theirs'; shown: string }, saved: Entry | undefined): Html {
+function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: Clashed, saved: Entry | undefined): Html {
   const id = `field-${i}`;
   const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
   // Formatted text is sent as marks, like the box above, and box.ts makes both formatted: what's copied from it keeps its links.
@@ -994,19 +1056,23 @@ function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef
   const long = rich || (typeof theirs === 'string' && (theirs.length > 80 || theirs.includes('\n')));
   const picture = field.kind === 'picture';
   // Each answer's words sit in one span, so the radio stays beside them (a flex label would split a picture into columns).
-  const yours = picture ? 'Yours' : "Yours, what's in the box";
+  const { apps } = clashed;
+  const yours = apps ? "The waiting one, what's in the box" : picture ? 'Yours' : "Yours, what's in the box";
+  const whose = apps ? 'What apps get' : 'Theirs';
   const theirsWords = long
-    ? 'Theirs: the text above'
+    ? `${whose}: the text above`
     : picture && typeof theirs !== 'string'
-      ? html`Theirs<br>${theirs}`
-      : html`Theirs: ${theirs}`;
+      ? html`${whose}<br>${theirs}`
+      : html`${whose}: ${theirs}`;
+  const label = apps ? 'What apps get' : "Theirs, as it's saved";
+  const both = `To keep both, copy what you need into your box above, then pick ${apps ? 'the waiting one' : 'Yours'}.`;
   return html`<fieldset class="picks"><legend>Which ${field.label} should be saved?</legend>
-<input type="hidden" name="t_${field.key}" value="${clashed.shown}">
+<input type="hidden" name="t_${field.key}" value="${clashed.shown}">${apps ? html`<input type="hidden" name="a_${field.key}" value="1">` : ''}
 ${
   rich
-    ? html`<div class="rich compared"><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea></div><p>To keep both, copy what you need into your box above, then pick Yours.</p>`
+    ? html`<div class="rich compared"><label for="${id}-theirs">${label}</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea></div><p>${both}</p>`
     : long
-    ? html`<p><label for="${id}-theirs">Theirs, as it's saved</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea><br>To keep both, copy what you need into your box above, then pick Yours.</p>`
+    ? html`<p><label for="${id}-theirs">${label}</label><br><textarea id="${id}-theirs" readonly rows="6" cols="60">\n${theirs}</textarea><br>${both}</p>`
     : ''
 }
 <p><label><input type="radio" name="pick_${field.key}" value="yours"${clashed.pick === 'yours' ? html` checked` : ''}> <span>${yours}</span></label><br>

@@ -513,3 +513,41 @@ test('without the script it is a plain box with marks', async (t) => {
   await press(page, 'Save entry');
   assert.equal(entry().data.body, '*c*');
 });
+
+// Enter must never publish (#200), and which button it presses is up to the browser.
+test('with publishing on, Enter saves without publishing, with a Find button on the form and without', async (t) => {
+  for (const people of [0, 201]) {
+    await t.test(people === 0 ? 'no Find button' : 'a Find button', async (t) => {
+      const path = newPath();
+      const seeded = openStore(path);
+      must(createType(seeded, { label: 'Person', fields: [field('Name', 'text', { required: true })] }));
+      const fields = [field('Cook', 'reference', { target: 'person' }), field('Title', 'text'), field('Notes', 'long_text')];
+      must(createType(seeded, { label: 'Recipe', fields, publishing: true }));
+      seeded.transaction(() => {
+        for (let i = 0; i < people; i++) must(createEntry(seeded, 'person', { name: `Person ${i}` }));
+      });
+      const soup = must(createEntry(seeded, 'recipe', { title: LONG, notes: `${LONG} ${LONG}` })).entry;
+      seeded.close();
+      const { page } = await open(t, path);
+      await logIn(page);
+      await page.goto(`/admin/types/recipe/entries/${soup.id}`);
+      const published = () => {
+        const store = openStore(path);
+        const { data } = store.getEntry('recipe', soup.id)!;
+        store.close();
+        return data;
+      };
+
+      await page.fill('[name=f_title]', 'Stew');
+      await page.fill('[name=f_notes]', 'Simmer.');
+      await Promise.all([page.waitForURL('**?back=unpublished'), page.press('[name=f_title]', 'Enter')]);
+      assert.equal(published().title, LONG);
+      assert.match((await page.textContent('#field-1-kept'))!, /^Apps still get /);
+      assert.deepEqual(await accessibilityProblems(page), []);
+      assert.ok(((await page.evaluate('document.documentElement.scrollWidth')) as number) <= 375);
+
+      await Promise.all([page.waitForURL('**?back=published'), press(page, 'Publish')]);
+      assert.equal(published().title, 'Stew');
+    });
+  }
+});
