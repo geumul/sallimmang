@@ -24,7 +24,12 @@ try {
 let store: Store;
 try {
   const folder = config.copies?.folder;
-  store = openStore(config.dbPath, folder === undefined ? undefined : (layout) => join(folder, beforeName(layout, new Date())));
+  store = openStore(config.dbPath, folder === undefined ? undefined : (layout) => {
+    const to = join(folder, beforeName(layout, new Date()));
+    // Said first: with a big file, or a disk that doesn't answer, this is what the start is waiting for.
+    console.log(`sallimmang: copying ${config.dbPath} to ${to} before its layout changes.`);
+    return to;
+  });
 } catch (error) {
   if (error instanceof StoreError) {
     console.error(`sallimmang: ${error.message}`);
@@ -48,6 +53,12 @@ async function shutdown(signal: string): Promise<void> {
   copies?.stop();
   await app.close();
   store.close();
+  // process.exit waits for whatever is still reading a folder, and one that stopped answering never lets it go. The
+  // database is closed, so there's nothing to lose.
+  if (copies && !(await copies.canExit())) {
+    console.log("sallimmang: the folder for the copies isn't answering, stopping without it.");
+    process.kill(process.pid, 'SIGKILL');
+  }
   process.exit(0);
 }
 

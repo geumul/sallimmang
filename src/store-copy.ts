@@ -9,6 +9,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, fdatasync, openSync, closeSync, renameSync, rmSync } from 'node:fs';
+import { open, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -33,38 +34,43 @@ export const BUSY =
 const roughOf = (from: string, to: string) => join(dirname(from), `${basename(to)}.1.part`);
 const cleanOf = (to: string) => `${to}.2.part`;
 
+const partsOf = (from: string, to: string) => [roughOf(from, to), cleanOf(to)].flatMap((part) => [part, `${part}-journal`]);
+
+// One that can't go is held by something, on Windows. It isn't a copy and doesn't look like one.
 export function dropParts(from: string, to: string): void {
-  for (const part of [roughOf(from, to), cleanOf(to)]) {
-    for (const file of [part, `${part}-journal`]) {
-      try {
-        rmSync(file, { force: true });
-      } catch {
-        // Held by something, on Windows. It isn't a copy and doesn't look like one.
-      }
-    }
+  for (const file of partsOf(from, to)) {
+    try {
+      rmSync(file, { force: true });
+    } catch {}
   }
 }
 
+async function dropPartsMeanwhile(from: string, to: string): Promise<void> {
+  for (const file of partsOf(from, to)) await rm(file, { force: true }).catch(() => {});
+}
+
+// The server does this while people work, and `to` may be on a network disk that stops answering. So nothing here waits for
+// that folder with everybody else standing behind it: no `Sync` on `to`.
 export async function copyDatabase(db: DatabaseSync, to: string, giveUpMs = GIVE_UP_MS): Promise<void> {
-  if (existsSync(to)) throw new CopyError(`There's already a file called ${to}. Pick another name, nothing was copied.`);
+  if (await stat(to).catch(() => undefined)) throw new CopyError(`There's already a file called ${to}. Pick another name, nothing was copied.`);
   const from = db.location()!;
   const rough = roughOf(from, to);
-  dropParts(from, to);
+  await dropPartsMeanwhile(from, to);
   try {
     // A folder that isn't there or can't be written in is known now, not after the first step. SQLite fills an empty file.
     try {
-      closeSync(openSync(cleanOf(to), 'wx'));
+      await (await open(cleanOf(to), 'wx')).close();
     } catch {
       throw new Error(`can't write in ${dirname(to)}`);
     }
     await roughCopy(db, rough, giveUpMs);
     await clean(rough, cleanOf(to));
-    renameSync(cleanOf(to), to);
+    await rename(cleanOf(to), to);
   } catch (error) {
     if (error instanceof CopyError) throw error;
     throw new CopyError(`Couldn't make the copy ${to}: ${messageOf(error)}. Check that its folder is there, that you can write in it, and that there's room for a copy there and for another one next to ${from}.`);
   } finally {
-    dropParts(from, to);
+    await dropPartsMeanwhile(from, to);
   }
 }
 

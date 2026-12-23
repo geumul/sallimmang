@@ -7,12 +7,18 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 6.
 
+- The CSV download has each picture's address. Empty that column before you paste the file back. Anyone you give the file
+  to can open the pictures.
+
+## 0.2.0
+
+File layout: 6.
+
 It adds a table for pictures and changes nothing that's in your file.
 
 - A type can have picture fields. Pick a JPEG, PNG or WebP on an entry: it's made smaller, where it was taken is
   removed, and the original isn't kept. A script reads it as an address under `/pictures/`, which anyone who has it can
-  open. A script can't upload one yet. Pictures can't be pasted. The CSV download has each one's address.
-
+  open. A script can't upload one yet. Pictures can't be pasted, and aren't in the CSV yet.
 - A copy every night: put a folder in `SALLIMMANG_COPY_TO`. It keeps the last seven, and the admin says when the last one was
   made or why it failed. Before a new version changes your file's layout, it puts a copy there first.
 - `npm run copy` makes a copy of your file, also while sallimmang is running. That's the copy to keep, and the one to give
