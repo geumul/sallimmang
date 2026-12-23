@@ -107,6 +107,8 @@ function valueOf(field: FieldDef, text: string, end?: string): Read {
     case 'long_text':
       // Line breaks are stored as they arrived, so two texts that look the same may not be.
       return { ok: false, message: `${field.label} is long text, and entries can't be looked up by that.` };
+    case 'rich_text':
+      return { ok: false, message: `${field.label} is formatted text, and entries can't be looked up by that.` };
     default:
       throw new Error(`field "${field.key}" has a kind this version can't filter: "${field.kind}"`);
   }

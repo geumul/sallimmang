@@ -690,6 +690,7 @@ function notAKind(label: string, kind: string): string {
 // What a person reads for a kind. The stored name is for scripts.
 export function kindName(kind: string): string {
   if (kind === 'long_text') return 'long text';
+  if (kind === 'rich_text') return 'formatted text';
   if (kind === 'yes_no') return 'yes/no';
   if (kind === 'date_time') return 'date and time';
   return kind;

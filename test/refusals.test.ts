@@ -452,6 +452,30 @@ async function collect(t: TestContext): Promise<string> {
     say('A date that is not a real day', await admin('POST', '/admin/types/diary/entries', { form: { f_day: '2026-02-31' } }));
     say('A day and time that is not one', await admin('POST', '/admin/types/diary/entries', { form: { f_starts: '2026-12-24 7pm' } }));
 
+    assert.ok(createType(store, { label: 'Article', fields: [{ label: 'Body', kind: 'rich_text', required: false }] }).ok);
+    for (const [what, text] of [
+      ['a real star in it', 'The pier\n\n5 * 3'],
+      ['bold that never ends', '**The pier'],
+      ['too many stars', '****The pier'],
+      ['a list written with stars', '* one\n* two'],
+      ['a heading of the wrong size', '# The pier'],
+      ['a table', '| a | b |'],
+      ['a picture', '![The pier](https://example.com/pier.jpg)'],
+      ['a list in a list', '- one\n  - two'],
+      ['a heading in a list', '- one\n  ## two'],
+      ['an empty item', '- one\n- '],
+      ['a year that reads as a list', '1986. A good year'],
+      ['a list in a quote', '> one\n> - two'],
+      ['a \\ that does nothing', 'C:\\temp'],
+      ['a real ] in it', 'The pier [1]'],
+      ['a [ that never ends', 'The pier [1'],
+      ['a [ in the words of a link', '[The [pier](https://example.com)'],
+      ['a link with no words', '[ ](https://example.com)'],
+      ['a link to somewhere else than the web or a mail address', '[The pier](www.example.com)'],
+    ] as const) {
+      say(`Formatted text with ${what}`, await admin('POST', '/admin/types/article/entries', { form: { f_body: text } }));
+    }
+
     const entry = addRecipe(store);
     const url = `/admin/types/recipe/entries/${entry.id}`;
     assert.ok(updateEntry(store, 'recipe', entry.id, 1, { minutes: 5 }).ok);
@@ -702,11 +726,13 @@ async function collect(t: TestContext): Promise<string> {
     const note: FieldChange[] = [
       { label: 'Body', kind: 'long_text', required: false },
       { label: 'About', kind: 'reference', required: false, target: 'recipe' },
+      { label: 'Story', kind: 'rich_text', required: false },
     ];
     assert.ok(createType(store, { label: 'Note', fields: note }).ok);
     assert.ok(createType(store, { label: 'Show', fields: [{ label: 'Starts', kind: 'date_time', required: false }] }).ok);
     say('A list filtered by a day, on a field that has a time too', await api('GET', '/types/show/entries?data.starts=2026-12-24'));
     say('A list filtered by long text', await api('GET', '/types/note/entries?data.body=Boil'));
+    say('A list filtered by formatted text', await api('GET', '/types/note/entries?data.story=Boil'));
     say('A list filtered by a reference that is not an id', await api('GET', '/types/note/entries?data.about=Soup'));
     say('A list from a value on, for a field that has no order', await api('GET', `${entries}?data.title.from=A`));
     say('A list sorted by text', await api('GET', `${entries}?sort=data.title`));

@@ -16,6 +16,7 @@ import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
+import { richToKeep } from './rich-text.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
@@ -265,7 +266,7 @@ export function writtenBy(by: Writer | null, you?: number): Saver {
 
 // Text that is the field's own words is in quotes: a text, a choice's label, a reference's name. A number, yes or no
 // and a date are not. Line breaks stay line breaks.
-const QUOTED = ['text', 'long_text', 'choice', 'reference'];
+const QUOTED = ['text', 'long_text', 'rich_text', 'choice', 'reference'];
 function linesOf(text: string): Html {
   return html`${text.split(/\r?\n/).map((line, i) => (i === 0 ? line : html`<br>${line}`))}`;
 }
@@ -316,7 +317,7 @@ const ROW_FIELDS = 3;
 export function rowDetails(store: Store, type: TypeRecord, entries: readonly Entry[]): [label: string, text: string][][] {
   const names = namesOf(store, type, entries, 'every');
   const more = tellingApart(names);
-  const fields = visibleFieldsOf(type).filter((field) => field.kind !== 'long_text' && field.kind !== 'picture');
+  const fields = visibleFieldsOf(type).filter((field) => field.kind !== 'long_text' && field.kind !== 'rich_text' && field.kind !== 'picture');
   const references = fields.filter((field) => field.kind === 'reference');
   const targets = store.entriesWithIds(entries.flatMap((entry) => references.map((field) => textIn(entry.data, field.key))));
   const called = new Map<string, string>();
@@ -473,6 +474,12 @@ function valueOf(kind: string, text: string): unknown {
   if (kind === 'date_time') return dayTimeFrom(text);
   // An id, so spaces picked up with a paste are not part of it.
   if (kind === 'reference') return text.trim();
+  // As it's kept, or pressing Save twice looks like two people who wrote the same thing differently (#127). What can't be
+  // read stays as it was typed, and the validator says why.
+  if (kind === 'rich_text') {
+    const read = richToKeep(text);
+    return read.ok ? (read.text ?? '') : lineEndings(text);
+  }
   // Typed text is stored with LF, like the values a script writes. A browser's CRLF would change every line.
   if (kind !== 'number') return lineEndings(text);
   const trimmed = text.trim();
@@ -628,7 +635,7 @@ export function pastePreviewPage(store: Store, type: TypeRecord, id: string, tex
   const without = visibleFieldsOf(type).filter((field) => !read.fields.some((f) => f.key === field.key));
   // A long text column without one line break in it may have lost them on the way.
   const flattened = read.fields.some(
-    (field) => field.kind === 'long_text' && read.rows.every((row) => !/[\r\n]/.test(textIn(row.data, field.key))),
+    (field) => (field.kind === 'long_text' || field.kind === 'rich_text') && read.rows.every((row) => !/[\r\n]/.test(textIn(row.data, field.key))),
   );
   return layout(
     question,
@@ -922,7 +929,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   }
   // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
   // so one is added after the tag to keep a value that starts with one.
-  const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
+  const multiline = field.kind === 'long_text' || field.kind === 'rich_text' || /[\r\n]/.test(value);
   const box = multiline
     ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;

@@ -23,7 +23,7 @@ import {
 export const FILE_VERSION = 8;
 
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
-const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4, reference: 5, picture: 6, date_time: 7 };
+const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4, reference: 5, picture: 6, date_time: 7, rich_text: 8 };
 
 // And what can hold a type with publishing on. Absent is off, as in every older file.
 const VERSION_OF_PUBLISHING = 8;
