@@ -27,6 +27,7 @@ import {
   tokensPage,
   tooBigPage,
   purgePage,
+  formatPage,
   NOTICE_ENTRIES,
   typeFormPage,
   type BoxPointer,
@@ -48,6 +49,8 @@ import {
   filledAs,
   formattedIn,
   hasScript,
+  formattedKeys,
+  inMarks,
   lineEndings,
   ourId,
   pastePage,
@@ -121,7 +124,8 @@ import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
-import { changeType, createType, purgeField, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
+import { beforeFormatting } from './before-formatting.ts';
+import { changeType, createType, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
 // What a page may load. No script, but on a form with formatted text in it (#209), and then only one of ours.
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
@@ -480,10 +484,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return showOutcome(reply, result, draft);
   });
 
-  app.get<{ Params: { key: string }; Querystring: { saved?: string; purged?: string } }>('/types/:key', OWNER, async (request, reply) => {
+  app.get<{ Params: { key: string }; Querystring: { saved?: string; purged?: string; formatted?: string } }>('/types/:key', OWNER, async (request, reply) => {
     const current = store.getType(request.params.key);
     if (!current) return sendHtml(reply, 404, notFoundPage());
-    const notes = { saved: request.query.saved === '1', purged: request.query.purged === '1' };
+    const formatted = current.fields.find((field) => field.key === request.query.formatted && field.kind === 'rich_text' && !field.hidden)?.label;
+    const notes = { saved: request.query.saved === '1', purged: request.query.purged === '1', formatted };
     return sendHtml(reply, 200, typeFormPage(withFilled(draftOf(current)), store.listTypes(), undefined, notes));
   });
 
@@ -559,6 +564,32 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const result = purgeField(store, type.key, field.key, versionSent(formOf(request)));
     if (result.ok) return reply.redirect(`/admin/types/${type.key}?purged=1`, 303);
     return sendHtml(reply, 422, purgePage(type, field, 0, result.message));
+  });
+
+  // Turning long text into formatted text (#212). It asks first, and says what it found.
+
+  app.get<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/format', OWNER, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    const field = type?.fields.find((f) => f.key === request.params.field);
+    if (!type || !field) return sendHtml(reply, 404, notFoundPage());
+    // Before the first entry its Kind can just be changed.
+    if (field.kind !== 'long_text' || field.hidden || !type.hasEntries) return reply.redirect(`/admin/types/${type.key}`, 303);
+    cutOffAtStop(reply.raw);
+    const found = await beforeFormatting(store, type.key, field, () => reply.raw.destroyed);
+    if (!found) return reply;
+    return sendHtml(reply, 200, formatPage(type, field, { ...found, tags: namedEntries(store, type, found.tags) }));
+  });
+
+  app.post<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/format', OWNER, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    const field = type?.fields.find((f) => f.key === request.params.field);
+    if (!type || !field) return sendHtml(reply, 404, notFoundPage());
+    const done = `/admin/types/${type.key}?formatted=${field.key}`;
+    // The button was pressed twice, and the first press did it.
+    if (field.kind === 'rich_text' && !field.hidden) return reply.redirect(done, 303);
+    const result = turnFormatted(store, type.key, field.key, versionSent(formOf(request)));
+    if (result.ok) return reply.redirect(done, 303);
+    return sendHtml(reply, 422, formatPage(type, field, undefined, result.message));
   });
 
   // Types as a file, to take to another sallimmang. See type-file.ts.
@@ -795,7 +826,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.post<{ Params: { key: string } }>('/types/:key/entries', PICTURE_ROUTE, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
-    const sent = formOf(request);
+    const sent = inMarks(type, formOf(request));
     // The form keeps its id however often it comes back.
     const newId = ourId(sent.get('id'));
     const failed = withPictures(request, type, sent, newId === undefined ? undefined : store.getEntry(type.key, newId)?.data);
@@ -833,7 +864,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const text = sent.get('text') ?? '';
     // A browser sends each line break as two bytes; the person pasted one.
     if (Buffer.byteLength(lineEndings(text)) > MAX_PASTE_BYTES) return void sendHtml(reply, 413, pasteTooBigPage(true));
-    return { type, id, text };
+    return { type, id, text, formatted: sent.get('formatted') ?? '' };
   }
 
   app.post<{ Params: { key: string } }>('/types/:key/entries/paste', PASTE_ROUTE, async (request, reply) => {
@@ -848,7 +879,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.post<{ Params: { key: string } }>('/types/:key/entries/paste/yes', PASTE_ROUTE, async (request, reply) => {
     const sent = pasteSent(request, reply);
     if (!sent) return reply;
-    const { type, id, text } = sent;
+    const { type, id, text, formatted } = sent;
+    if (formatted !== formattedKeys(type)) {
+      const read = readPaste(store, type, text);
+      return sendHtml(reply, 422, read.ok ? pastePreviewPage(store, type, id, text, read) : pastePage(type, id, read.problems));
+    }
     // One paste page adds once, whatever is in the box by then. Back, one cell fixed and Add would otherwise add every
     // row a second time, and they can only be taken out one by one.
     const result = addPaste(store, type.key, text, id, writerOf(request));
@@ -907,9 +942,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id', PICTURE_ROUTE, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
-    const sent = formOf(request);
-    const version = versionSent(sent);
     const stored = store.getEntry(type.key, request.params.id);
+    const sent = inMarks(type, formOf(request), stored && [stored.data, withWaiting(type, stored).data]);
+    const version = versionSent(sent);
     // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
     if (!stored) {
       // What's kept of the deleted one has its pictures, and Add makes copies of them.
@@ -1275,7 +1310,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const { id } = request.params;
-    const sent = formOf(request);
+    const sent = inMarks(type, formOf(request));
     const version = versionSent(sent);
     const there = `/admin/types/${type.key}/entries/${id}?back=`;
     const deleted = store.getDeleted(type.key, id);
@@ -1437,7 +1472,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const found = saveAt(request, reply);
       if (!found) return reply;
       const { type, entry, save } = found;
-      const sent = formOf(request);
+      const sent = inMarks(type, formOf(request));
       const version = versionSent(sent);
       const back = Object.fromEntries(
         differing(type, save.data, entry.data).map(({ key }) => [key, Object.hasOwn(save.data, key) ? save.data[key] : null]),

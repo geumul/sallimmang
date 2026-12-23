@@ -381,6 +381,24 @@ async function collect(t: TestContext): Promise<string> {
     );
   }
 
+  section('Admin: turning long text into formatted text');
+  {
+    const { admin, store } = await world(t);
+    const fields: FieldChange[] = [{ label: 'Title', kind: 'text', required: true }, { label: 'Body', kind: 'long_text', required: false }];
+    assert.ok(createType(store, { label: 'Article', fields }).ok);
+    assert.ok(createEntry(store, 'article', { title: 'Soup', body: '*' }).ok);
+    const press = (field: string, version = 1) =>
+      admin('POST', `/admin/types/article/fields/${field}/format`, { form: { version: String(version) } });
+    say("A field that isn't long text (only a hand-made request can do this)", await press('title'));
+    say('The type changed since the page asking was opened', await press('body', 9));
+    const change = fields.map((field) => ({ ...field, from: field.label.toLowerCase() }));
+    const loaded = changeType(store, 'article', { version: 1, label: 'Article', fields: [change[0]!, { ...change[1]!, kind: 'rich_text' }] });
+    assert.ok(!loaded.ok);
+    say("A type file from a sallimmang where it's formatted text already", loaded.message);
+    assert.ok(changeType(store, 'article', { version: 1, label: 'Article', fields: [change[0]!] }).ok);
+    say('The field was removed since', await press('body', 2));
+  }
+
   section("Admin: removing a removed field's values");
   {
     const { admin, store } = await world(t);
@@ -476,7 +494,7 @@ async function collect(t: TestContext): Promise<string> {
       ['a link with no words', '[ ](https://example.com)'],
       ['a link to somewhere else than the web or a mail address', '[The pier](www.example.com)'],
     ] as const) {
-      say(`Formatted text with ${what}`, await admin('POST', '/admin/types/article/entries', { form: { f_body: text } }));
+      say(`Formatted text with ${what}`, await admin('POST', '/admin/types/article/entries', { form: { r_body: '1', f_body: text } }));
     }
 
     const entry = addRecipe(store);

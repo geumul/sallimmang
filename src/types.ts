@@ -380,6 +380,13 @@ function planFields(
     if (change.kind === 'picture' && change.required) {
       return refuse(`"${label}" is a picture, and a picture can't be required yet. Untick Required.`, at('required'));
     }
+    if (before?.kind === 'long_text' && change.kind === 'rich_text' && hasEntries) {
+      return refuse(
+        `"${before.label}" is a long text field here, and a type with entries doesn't change its kind like this. It can be turned into ` +
+          `formatted text first: open the type, then "${before.label}", and press "Turn into formatted text".`,
+        at('kind'),
+      );
+    }
     if (before !== undefined && change.kind !== before.kind && hasEntries) {
       return refuse(
         `"${before.label}" is a ${kindName(before.kind)} field, and its kind is frozen, because the type already has entries. ` +

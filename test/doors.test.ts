@@ -58,6 +58,8 @@ const DOORS = {
     'POST /types/:key',
     'GET /types/:key/fields/:field/purge',
     'POST /types/:key/fields/:field/purge',
+    'GET /types/:key/fields/:field/format',
+    'POST /types/:key/fields/:field/format',
     'GET /type-file',
     'GET /load-types',
     'POST /load-types',
@@ -125,12 +127,12 @@ function fill(store: Store) {
   must(createType(store, { label: 'Empty', fields: [{ label: 'Name', kind: 'text', required: false }] }));
   must(changeType(store, 'empty', { version: 1, label: 'Empty', fields: [] }));
   const booking = must(
-    createType(store, { label: 'Booking', fields: [{ label: 'Who', kind: 'text', required: true }, { label: 'Tool', kind: 'reference', required: false, target: 'tool' }] }),
+    createType(store, { label: 'Booking', fields: [{ label: 'Who', kind: 'text', required: true }, { label: 'Note', kind: 'long_text', required: false }, { label: 'Tool', kind: 'reference', required: false, target: 'tool' }] }),
   ).type;
   const saw = must(createEntry(store, 'tool', { name: 'Saw' })).entry;
   must(updateEntry(store, 'tool', saw.id, 1, { name: 'Big saw' }, 'admin'));
   must(createEntry(store, 'booking', { who: 'Kim', tool: saw.id }));
-  must(changeType(store, 'booking', { version: booking.version, label: 'Booking', fields: [{ from: 'who', label: 'Who', kind: 'text', required: true }] }));
+  must(changeType(store, 'booking', { version: booking.version, label: 'Booking', fields: [{ from: 'who', label: 'Who', kind: 'text', required: true }, { from: 'note', label: 'Note', kind: 'long_text', required: false }] }));
   const plane = must(createEntry(store, 'tool', { name: 'Plane' })).entry;
   must(deleteEntry(store, 'tool', plane.id, 1, 'every', 'admin'));
   const { token } = issueToken(store, { name: 'site', access: 'read', types: ['tool'] });
@@ -156,13 +158,14 @@ test("an editor at an owner's page: refused, whatever was sent, and nothing is c
       .replace('tokens/:id', `tokens/${token.id}`)
       .replace('people/:id', `people/${editor.id}`)
       .replace(':id', saw.id)
-      .replace(':field', 'tool')
-      .replace(':key', url.includes('purge') ? 'booking' : 'tool')}`;
+      .replace(':field', url.includes('format') ? 'note' : 'tool')
+      .replace(':key', url.includes(':field') ? 'booking' : 'tool')}`;
   // What each of the forms sends when it means it.
   const forms: Record<string, Record<string, string>> = {
     '/types': { type_label: 'Mine', new_label_0: 'Name' },
     '/types/:key': { version: '1', type_label: 'Mine', keep_name: 'on', label_name: 'Name', required_name: 'on' },
     '/types/:key/fields/:field/purge': { version: '2' },
+    '/types/:key/fields/:field/format': { version: '3' },
     '/types/:key/entries/:id/saves/remove': { version: '2' },
     '/types/:key/entries/deleted/:id/remove': { version: '1' },
     '/people': { name: 'Mine', kind: 'owner', form: 'x' },
@@ -216,7 +219,7 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
   const editor = await walk(bo);
   assert.deepEqual([...editor].filter(([, page]) => page.status !== 200 && page.status !== 303).map(([url]) => url), []);
   const words = [...editor.values()].map((page) => page.html).join('\n');
-  assert.doesNotMatch(words, /Make a type|Load types|Tokens|People|Change this type|Change Tool|to a file|for good<\/a>|Delete earlier saves|Remove its values/);
+  assert.doesNotMatch(words, /Make a type|Load types|Tokens|People|Change this type|Change Tool|to a file|for good<\/a>|Delete earlier saves|Remove its values|Turn into/);
   assert.match(words, /This type has no fields to fill in\. An owner adds them\./);
   // The buttons too. They aren't pressed: where a form goes says enough.
   const at = (route: string) => new RegExp(`^/admin${route.split(' ')[1]!.replace(/^\/$/, '').replace(/:\w+/g, '[^/?]+')}(\\?.*)?$`);
