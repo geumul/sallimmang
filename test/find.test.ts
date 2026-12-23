@@ -192,3 +192,68 @@ test('an empty box shows the newest, and nothing found is said once', async (t) 
   assert.match(none.page, />No Person has &quot;counsil&quot; in its name\. Nothing is saved yet\.</);
   assert.equal(none.page.split('No Person has').length, 2);
 });
+
+// People go on working while a find goes through a big type.
+test('what was saved or deleted while it looked is as it is when it answers', async (t) => {
+  const { store, ids } = await bigWorld(t, 650);
+  const type = store.getType('person')!;
+  const search = findByName(store, type, 'whitby');
+  // The newest 200 have been read, none of them a Whitby. The thirty Whitbys are the oldest.
+  let done = false;
+  void search.then(() => (done = true));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(done, false);
+  const change = (i: number, name: string) => assert.ok(store.updateEntry('person', ids[i]!, 1, { name }).ok);
+  change(649, 'Whitby Pier'); // read already, so only the look at the end sees it
+  change(29, 'Harbour'); // not read yet
+  change(28, 'Whitby Library 28');
+  assert.ok(store.deleteEntry('person', ids[0]!, 1).ok); // the exact one
+  const found = await search;
+  const names = found.entries.map((entry) => entry.data.name);
+  assert.deepEqual(names.slice(0, 3), ['Whitby Library 28', 'Whitby Pier', 'Whitby Library 27']);
+  assert.equal(names.length, 20);
+  assert.equal(new Set(names).size, 20);
+  assert.equal(found.more, true);
+});
+
+test('one that was read and then saved or deleted is offered once, or not at all', async (t) => {
+  const { store, ids } = await bigWorld(t, 250);
+  const type = store.getType('person')!;
+  const search = findByName(store, type, 'person 24');
+  // Person 240 to 249 have been read.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(store.updateEntry('person', ids[245]!, 1, { name: 'Person 245' }).ok);
+  assert.ok(store.updateEntry('person', ids[244]!, 1, { name: 'Somebody' }).ok);
+  assert.ok(store.deleteEntry('person', ids[243]!, 1).ok);
+  const found = await search;
+  assert.deepEqual(found.entries.map((entry) => entry.data.name), [245, 249, 248, 247, 246, 242, 241, 240, 224, 124].map((i) => `Person ${i}`));
+  assert.equal(found.more, false);
+});
+
+test('deleted after it was read: the next one takes its place, and the exact one goes too', async (t) => {
+  const { store, add } = await bigWorld(t, 450);
+  const type = store.getType('person')!;
+  const matches = Array.from({ length: 25 }, (_, i) => add('person', { name: `Ferry ${i}` }));
+  const exact = add('person', { name: 'Ferry' });
+  const gone = async (...entries: { id: string }[]) => {
+    const search = findByName(store, type, 'ferry');
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const { id } of entries) assert.ok(store.deleteEntry('person', id, 1).ok);
+    const found = await search;
+    return { names: found.entries.map((entry) => entry.data.name), more: found.more };
+  };
+  const one = await gone(exact, matches[24]!);
+  assert.deepEqual(one, { names: Array.from({ length: 20 }, (_, i) => `Ferry ${23 - i}`), more: true });
+  // Two of the ones kept: fewer are shown than match, and it still says there are more.
+  assert.equal((await gone(matches[23]!, matches[22]!)).more, true);
+});
+
+test('long entries are read a few at a time', async (t) => {
+  const { store, add } = await bigWorld(t);
+  assert.ok(createType(store, { label: 'Essay', fields: [{ label: 'Title', kind: 'text', required: false }, { label: 'Body', kind: 'long_text', required: false }] }).ok);
+  for (let i = 0; i < 6; i++) add('essay', { title: `Essay ${i}`, body: 'x'.repeat(400_000) });
+  const reads = t.mock.method(store, 'entriesBySaved');
+  await findByName(store, store.getType('essay')!, 'nowhere');
+  // Three with two in each, one that finds no more, and a look at the top.
+  assert.equal(reads.mock.callCount(), 5);
+});
