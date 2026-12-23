@@ -203,9 +203,15 @@ function spansOf(lines                   , firstLine        )         {
   return spans;
 }
 
-// Nothing a browser would run, and nothing that would end the link early in the text or in the HTML.
+// Nothing a browser would run, and nothing that would end the link early in the text or in the HTML. Our own rule, and not
+// `URL.canParse`: the box asks in the browser and the server asks again, and Chrome says yes to addresses that Node says no to.
+// The site's name is letters in any script, or numbers with colons in [ ].
+const WEB = /^https?:\/\/(?:[^/?#@]*@)?(?:[\p{L}\p{N}\p{So}_][^\x00-,/:-@[-^`{-\x7f]*|\[[\da-f:.]+\])(?::(\d{0,5}))?(?:[/?#]|$)/iu;
 export function isAddress(address        )          {
-  return /^(?:https?:\/\/|mailto:)[^\s\p{C}()<>"\\]+$/iu.test(address) && URL.canParse(address);
+  if (/[\s\p{C}()<>"\\]/u.test(address)) return false;
+  if (/^mailto:./i.test(address)) return true;
+  const web = WEB.exec(address);
+  return web !== null && Number(web[1] ?? 0) <= 65535;
 }
 
 // The one shape there is for what a page shows. A paste or a script can bring empty paragraphs, two lists where one ends
