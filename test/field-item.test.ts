@@ -18,16 +18,16 @@ const fields: FieldDef[] = [
 ];
 
 const LONG = 'a'.repeat(200);
-// Same first 200 letters, the emoji after them: the rows keep 200, so these two look the same to a lookup.
+// 201 letters, one more than has a row: these two are found the long way.
 const TITLES = ['Soup', 'Bread', 'Soup', 'a\u0000b', 'a', `${LONG}🍲`, `${LONG}🥣`, '🍲 soup', 'Stew'];
 const MINUTES = [5, 10, 5, 1234567890123456800, 7, 0];
 
 // The rows as the entries' data says them, the same way the triggers and the first fill make them.
 const FROM_DATA = `
   SELECT e.type, j.key AS field,
-    CASE j.type WHEN 'text' THEN substr(j.value, 1, 200) WHEN 'integer' THEN CAST(j.value AS REAL) ELSE j.value END AS item,
+    CASE j.type WHEN 'integer' THEN CAST(j.value AS REAL) ELSE j.value END AS item,
     e.created_seq
-  FROM entry AS e, json_each(e.data) AS j WHERE j.type IN ('text', 'integer', 'real', 'true', 'false')`;
+  FROM entry AS e, json_each(e.data) AS j WHERE j.type IN ('integer', 'real', 'true', 'false') OR (j.type = 'text' AND length(j.value) <= 200)`;
 
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), 'sallimmang-items-'));
