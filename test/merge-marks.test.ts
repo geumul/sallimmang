@@ -169,10 +169,68 @@ test('I changed nothing, they changed the price, I press Save: nothing is writte
   const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
 
   assert.equal(res.statusCode, 303);
-  assert.equal(res.headers.location, `${URL}${id}`, 'no saved=1');
+  assert.equal(res.headers.location, `${URL}${id}?moved=cook_time&to=2&theirs=2`, 'not called saved, and the price is said');
   const kept = store.getEntry('recipe', id)!;
   assert.equal(kept.version, 2, 'no new version');
   assert.equal(kept.data['cook_time'], 9);
+});
+
+test('the page after a save says what they changed and was kept, next to Saved. for what was mine', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 }, 'admin');
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza Dhal', cook_time: '5' }));
+  assert.equal(res.statusCode, 303);
+  assert.equal(res.headers.location, `${URL}${id}?saved=1&moved=cook_time&to=3&theirs=2`);
+
+  const page = await send('GET', res.headers.location as string);
+  assert.equal(page.statusCode, 200);
+  assert.match(page.body, /Cook time is 9 now, changed by the admin while you had this open\./);
+  assert.match(page.body, /Saved\./, 'my title was saved, so it is said');
+});
+
+test('a later save of someone else, after mine, is not blamed on them: the page says someone', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 }, 'admin');
+  store.updateEntry('recipe', id, 2, { title: 'Monza', cook_time: 11 }, 'admin');
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
+  assert.equal(res.headers.location, `${URL}${id}?moved=cook_time&to=3`, 'no theirs: two saves came, so nobody is named');
+  const page = await send('GET', res.headers.location as string);
+  assert.match(page.body, /Cook time is 11 now, changed by someone while you had this open\./);
+});
+
+test('the line goes once the entry has moved on from the version in the address', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 }, 'admin');
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
+  store.updateEntry('recipe', id, 2, { title: 'Monza', cook_time: 12 }, 'admin');
+
+  const page = await send('GET', res.headers.location as string);
+  assert.equal(page.statusCode, 200);
+  assert.doesNotMatch(page.body, /while you had this open/, 'the entry is at version 3 now, the address says 2');
+});
+
+test('the address is read by its versions and keys: a repeated parameter is no answer, and a name in the address is ignored', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5 });
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 9 }, 'admin');
+
+  const repeated = await send('GET', `${URL}${id}?moved=cook_time&moved=title&to=2`);
+  assert.equal(repeated.statusCode, 200);
+  assert.doesNotMatch(repeated.body, /while you had this open/);
+
+  const typed = await send('GET', `${URL}${id}?moved=cook_time&to=2&by=Kim`);
+  assert.equal(typed.statusCode, 200);
+  assert.match(typed.body, /Cook time is 9 now, changed by someone while you had this open\./);
+  assert.doesNotMatch(typed.body, /Kim/);
 });
 
 test('an old version with no boxes at all is refused as stale, not saved', async (t) => {
@@ -221,5 +279,24 @@ test('a second press of my Save, with my change already in, is saved and says so
 
   store.updateEntry('recipe', id, 2, { title: 'Monza Dhal', cook_time: 9 });
   const nothing = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', cook_time: '5' }));
-  assert.equal(nothing.headers.location, `${URL}${id}`, 'I changed nothing: no saved=1');
+  assert.equal(nothing.statusCode, 303);
+  assert.doesNotMatch(nothing.headers.location as string, /saved=1/, 'I changed nothing: no saved=1');
+});
+
+test('the lines are inside the box after Saved. (or Nothing was saved), words are in quotes, numbers are not, long text keeps its breaks', async (t) => {
+  const { store, send } = await setUp(t);
+  const { id } = store.createEntry('recipe', { title: 'Monza', steps: 'one', cook_time: 5 });
+  const form = await opened(send, id);
+
+  store.updateEntry('recipe', id, 1, { title: 'Monza Dhal', steps: 'first, a line long enough that it is over eighty letters in all\nsecond, which goes under it on its own line', cook_time: 9 }, 'admin');
+  const res = await send('POST', `${URL}${id}`, formFor(form.version, form.marks, { title: 'Monza', steps: 'one', cook_time: '5' }));
+  assert.equal(res.statusCode, 303);
+  assert.equal(res.headers.location, `${URL}${id}?moved=title%2Csteps%2Ccook_time&to=2&theirs=2`);
+
+  const page = await send('GET', res.headers.location as string);
+  assert.match(page.body, /<div role="status" tabindex="-1" autofocus><p>Nothing was saved from this page\.<\/p>/);
+  assert.match(page.body, /Title is “Monza Dhal” now, changed by the admin while you had this open\./);
+  assert.match(page.body, /Cook time is 9 now, changed by the admin while you had this open\./);
+  assert.match(page.body, /<details><summary>Show the new Steps<\/summary><p>first, a line long enough that it is over eighty letters in all<br>second, which goes under it on its own line<\/p><\/details>/);
+  assert.match(page.body, /Steps was changed by the admin while you had this open\./);
 });

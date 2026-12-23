@@ -11,6 +11,9 @@ File layout: 7.
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
 - A long text box grows with what you write, so an article isn't read through a six-line window.
+- After a save, the entry's page says what the other person changed and was kept, one line per field, with who did it when
+  that's known: `Price is 12 now, changed by the token website while you had this open.` It's there even when nothing of
+  yours was saved, so an undo after Back doesn't go quiet.
 - A field can be a date and time, `2026-12-24 19:00`. No time zone: what you type is what everybody sees. A date field
   that has entries can't be turned into one, add a new field next to it. Once a type has one, 0.3.0 can still show its
   entries but not save them or download them.

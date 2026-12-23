@@ -170,6 +170,7 @@ fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at)
 [role=status] { border-color: var(--ok); }
 /* A new token's secret: one click takes all of it. */
 [role=status] p > code { user-select: all; font-size: 1.1rem; }
+[role=status] details { margin: 1rem 0 0.75rem; }
 [tabindex]:focus { outline-offset: 2px; }
 `;
 
