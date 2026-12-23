@@ -28,6 +28,16 @@ test('a photo is made smaller, turned upright, and keeps nothing about where it 
   assert.equal(small.bytes.includes('Exif'), false);
 });
 
+// What's kept goes into the file and every copy of it, so it's squeezed harder than a plain save (#120).
+test('a photo is kept in fewer bytes than a plain JPEG of the same quality setting', async () => {
+  const noisy = sharp({ create: { width: 600, height: 400, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 30 }, background: 'black' } });
+  const photo = await noisy.png().toBuffer();
+  const small = await shrink(photo);
+  assert.ok(small.ok);
+  const plain = await sharp(photo).jpeg({ quality: 80 }).toBuffer();
+  assert.ok(small.bytes.length < plain.length * 0.95, `${small.bytes.length} against ${plain.length}`);
+});
+
 test('a small picture is not made bigger, and what you can see through stays that way', async () => {
   for (const format of ['png', 'webp'] as const) {
     const out = await shrink(await flat(30, 20, 4)[format]().toBuffer());

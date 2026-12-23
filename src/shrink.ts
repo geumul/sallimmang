@@ -40,7 +40,8 @@ async function shrinkNow(file: Buffer): Promise<Shrunk> {
       .autoOrient()
       .resize(LONGEST_SIDE, LONGEST_SIDE, { fit: 'inside', withoutEnlargement: true });
     // JPEG would paint what you can see through black. Of a moving picture, the first frame is what's read.
-    const out = hasAlpha ? image.webp({ quality: 80 }) : image.jpeg({ quality: 80 });
+    // mozjpeg: about a quarter smaller on phone photos at this setting, for a little fine grain and about 0.2 s.
+    const out = hasAlpha ? image.webp({ quality: 80 }) : image.jpeg({ quality: 80, mozjpeg: true });
     const { data, info } = await out.toBuffer({ resolveWithObject: true });
     return { ok: true, mime: hasAlpha ? 'image/webp' : 'image/jpeg', width: info.width, height: info.height, bytes: data };
   } catch {
