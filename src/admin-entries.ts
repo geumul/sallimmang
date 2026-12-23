@@ -305,7 +305,7 @@ ${page.next === null ? '' : html`<p><a href="${list}?before=${page.next}">Older 
 export function entryFormPage(form: EntryForm): Html {
   const { type, entry, failure } = form;
   const fields = visibleFieldsOf(type);
-  const heading = entry ? `Change a ${type.label} entry` : `New ${type.label} entry`;
+  const heading = entry ? `Change this ${type.label} entry` : `New ${type.label} entry`;
   const action = entry ? `/admin/types/${type.key}/entries/${entry.id}` : `/admin/types/${type.key}/entries`;
   // A picked entry that isn't in the list any more was deleted. The validator's words for that are for a script.
   const gone = new Map(
@@ -335,7 +335,7 @@ ${form.saved ? status('Saved.') : ''}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(type, entry, refused, form.pickers) : ''}
-<form method="post" action="${action}" novalidate>
+<form method="post" action="${action}" class="sheet" novalidate>
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
 ${
   fields.length === 0
@@ -347,7 +347,9 @@ ${
       form.pickers.size === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
     }</p>
 </form>
-<p>${entry ? html`<a href="/admin/types/${type.key}/entries/${entry.id}/delete">Delete this entry</a> · <a href="/admin/types/${type.key}/entries/new">Add another entry</a> · ` : ''}<a href="/admin/types/${type.key}/entries">Back to entries</a></p>`,
+<p class="actions">${entry ? html`<a href="/admin/types/${type.key}/entries/new">Add another entry</a> ` : ''}<a href="/admin/types/${type.key}/entries">Back to entries</a>${
+  entry ? html` <a href="/admin/types/${type.key}/entries/${entry.id}/delete">Delete this entry</a>` : ''
+}</p>`,
     true,
   );
 }
@@ -494,7 +496,7 @@ ${
   // the entry will be gone, because it won't.
   'name' in state
     ? html`<p>"${state.name}" will be gone for good. This can't be undone.</p>
-<dl>${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
+<dl class="sheet">${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="version" value="${version}">
 <p><button>Delete entry</button></p>

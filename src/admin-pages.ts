@@ -116,6 +116,15 @@ dt { color: var(--muted); }
 dd { margin: 0 0 0.75rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
 .quiet { color: var(--muted); }
+/* A white sheet for what a person fills in or reads through. */
+.sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+dl.sheet { padding-top: 0.75rem; }
+.sheet label { display: inline-block; margin-bottom: 0.25rem; font-weight: 600; }
+.sheet label span { color: var(--muted); font-weight: 400; }
+.sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
+.sheet span[id$=-error] { display: inline-block; margin-top: 0.25rem; color: var(--danger); }
+.sheet select ~ a { display: inline-block; margin-top: 0.35rem; }
+.sheet p:has(> button) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .rows { list-style: none; margin: 1rem 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .rows li { position: relative; padding: 0.75rem 1rem; border-top: 1px solid var(--line); }
 .rows li:first-child { border-top: 0; }
