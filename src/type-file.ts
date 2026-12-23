@@ -160,6 +160,13 @@ export function readTypeFile(text: string): TypeFile {
               'Otherwise, save the file again from a sallimmang that has this kind, or change the field.',
           );
         }
+        if (field.unique && file.sallimmang < VERSION_OF_UNIQUE) {
+          throw new NotReadable(
+            `Field "${field.key}" of "${type.key}" is "No two the same", which a file saved as version ${file.sallimmang} can't hold. ` +
+              `If you wrote it by hand, change "sallimmang" at the top to ${VERSION_OF_UNIQUE} and load it again. ` +
+              'Otherwise, save the file again from a sallimmang that has "No two the same", or turn it off.',
+          );
+        }
       }
     }
     return { ok: true, types };
@@ -328,7 +335,8 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
         required: field.required,
         ...(has.has(field.key) ? { from: field.key } : {}),
         ...(field.target === undefined ? {} : { target: field.target }),
-        ...(field.unique ? { unique: true } : {}),
+        // Absent from the file is off, so a file that leaves it out turns it off, as `publishing` does.
+        unique: field.unique === true,
       };
       if (field.choices !== undefined) {
         const had = new Set(before?.fields.find((f) => f.key === field.key)?.choices?.map((choice) => choice.key));

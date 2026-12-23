@@ -437,6 +437,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Nothing was loaded, because this file can't be read as types. Type "recipe" has publishing on, which a file saved as version 7 can't hold. If you wrote it by hand, change "sallimmang" at the top to 8 and load it again. Otherwise, save the file again from a sallimmang that has publishing.
 
+**"No two the same" in a file that says version 7 (changed by hand)**
+
+> Nothing was loaded, because this file can't be read as types. Field "title" of "recipe" is "No two the same", which a file saved as version 7 can't hold. If you wrote it by hand, change "sallimmang" at the top to 8 and load it again. Otherwise, save the file again from a sallimmang that has "No two the same", or turn it off.
+
 **Asks for something the entries here don't meet**
 
 > "Minutes" can't be required yet: 1 entry has no value for it. Fill those entries in, then make it required.

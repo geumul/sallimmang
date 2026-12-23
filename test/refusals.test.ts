@@ -428,6 +428,7 @@ async function collect(t: TestContext): Promise<string> {
     say('A removed choice field whose choice key is not a key, in the file', await load(removedChoiceFile));
 
     say('Publishing in a file that says version 7 (changed by hand)', await load(JSON.stringify({ sallimmang: 7, types: [{ key: 'recipe', label: 'Recipe', publishing: true, fields: [] }] })));
+    say('"No two the same" in a file that says version 7 (changed by hand)', await load(JSON.stringify({ sallimmang: 7, types: [{ key: 'recipe', label: 'Recipe', fields: [{ key: 'title', label: 'Title', kind: 'text', required: false, unique: true }] }] })));
 
     withRecipe(store);
     addRecipe(store);

@@ -81,7 +81,11 @@ test('the flag round-trips in a type file, and a file without it writes the same
 
   const ticked = JSON.parse(plain);
   ticked.types[0].fields.find((f: { key: string }) => f.key === "web_address").unique = true;
-  const loaded = readTypeFile(JSON.stringify(ticked));
+  // A file that holds the flag has to be version 8 or later, as with every kind added since version 1.
+  const old = readTypeFile(JSON.stringify({ ...ticked, sallimmang: 1 }));
+  assert.equal(old.ok, false);
+  assert.match(old.ok ? "" : old.message, /"No two the same", which a file saved as version 1 can't hold/);
+  const loaded = readTypeFile(JSON.stringify({ ...ticked, sallimmang: 8 }));
   assert.equal(loaded.ok, true, loaded.ok ? "" : loaded.message);
   assert.equal(loaded.ok && loaded.types[0].fields.find((f) => f.key === "web_address")?.unique, true);
   store.close();
