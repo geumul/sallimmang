@@ -55,22 +55,24 @@ export type TypeRecord = {
 };
 
 // What's saved for an entry and not published (#160): only the boxes that were changed. `data` is like an entry's, null
-// for an emptied box. `was` has the same keys, each the mark of what was published when somebody last saved the box with
-// that on the screen (publishing.ts). `version` is from the save counter, so none comes twice. `isNew`: the entry has
-// never been published, and this is all there is of it.
+// for an emptied box. `was` has the same keys. `version` is from the save counter, so none comes twice. `isNew`: the entry
+// has never been published, and this is all there is of it.
 export type Waiting = {
   id: string;
   type: string;
   isNew: boolean;
   data: Data;
-  was: Record<string, string>;
+  was: Record<string, Box>;
   version: number;
-  // Who last changed what's waiting, and when.
+  // When what's in any box last changed. Who did is per box.
   at: string;
-  by: Writer | null;
   // Set once it's thrown away. It's kept DAYS_KEPT days, to be brought back.
   thrown?: { at: string; by: Writer | null };
 };
+
+// One box that's waiting. `mark` is of what was published when somebody last changed the box, or was asked and picked,
+// with that on the screen (publishing.ts). `by` and `at` are who last changed what's in it, and when.
+export type Box = { mark: string; by: Writer | null; at: string };
 
 export type Data = Record<string, unknown>;
 
@@ -366,9 +368,6 @@ CREATE TABLE waiting (
   was TEXT NOT NULL,
   version INTEGER NOT NULL UNIQUE,
   saved TEXT NOT NULL,
-  saved_by TEXT,
-  saved_by_made TEXT,
-  saved_by_person INTEGER REFERENCES person(id),
   thrown TEXT,
   thrown_by TEXT,
   thrown_by_made TEXT,
@@ -415,9 +414,6 @@ type WaitingRow = {
   was: string;
   version: number;
   saved: string;
-  saved_by: string | null;
-  saved_by_made: string | null;
-  saved_by_person: number | null;
   thrown: string | null;
   thrown_by: string | null;
   thrown_by_made: string | null;
@@ -777,32 +773,31 @@ export class Store {
     );
   }
 
-  // Keeps what's waiting for an entry, instead of what was. `by` is 'same' when no box holds anything else than before,
-  // so the name and time on it stay. Returns the row as it is then, under a new version.
+  // Keeps what's waiting for an entry, instead of what was. `changed` is false when no box holds anything else than
+  // before, so the time on it stays. Returns the row as it is then, under a new version.
   putWaiting(
-    waiting: { type: string; id: string; isNew: boolean; data: Data; was: Record<string, string> },
-    by: Writer | null | 'same',
+    waiting: { type: string; id: string; isNew: boolean; data: Data; was: Record<string, Box> },
+    changed: boolean,
   ): Waiting {
-    const { type, id, isNew, was } = waiting;
+    const { type, id, isNew } = waiting;
     return this.transaction(() => {
       const record = this.getType(type);
       if (!record) throw new StoreError(`no type "${type}"`);
       const data = JSON.stringify(this.#ownPictures(record, id, waiting.data));
+      // A person by id only, so a new name is new here too (rule 15).
+      const was = JSON.stringify(waiting.was, (key, part: Writer | unknown) =>
+        key === 'by' && typeof part === 'object' && part !== null && 'person' in part ? { person: part.person } : part,
+      );
       const version = this.#nextSeq();
       const row = this.#db.prepare('SELECT n FROM waiting WHERE entry = ? AND thrown IS NULL').get(id) as { n: number } | undefined;
-      if (row && by === 'same') {
-        this.#db.prepare('UPDATE waiting SET data = ?, was = ?, version = ? WHERE n = ?').run(data, JSON.stringify(was), version, row.n);
-      } else if (row) {
+      if (row) {
         this.#db
-          .prepare('UPDATE waiting SET data = ?, was = ?, version = ?, saved = ?, saved_by = ?, saved_by_made = ?, saved_by_person = ? WHERE n = ?')
-          .run(data, JSON.stringify(was), version, now(), ...columnsOf(by as Writer | null), row.n);
+          .prepare('UPDATE waiting SET data = ?, was = ?, version = ?, saved = coalesce(?, saved) WHERE n = ?')
+          .run(data, was, version, changed ? now() : null, row.n);
       } else {
         this.#db
-          .prepare(
-            'INSERT INTO waiting (entry, type, new, data, was, version, saved, saved_by, saved_by_made, saved_by_person) ' +
-              'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          )
-          .run(id, type, isNew ? 1 : 0, data, JSON.stringify(was), version, now(), ...columnsOf(by === 'same' ? null : by));
+          .prepare('INSERT INTO waiting (entry, type, new, data, was, version, saved) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(id, type, isNew ? 1 : 0, data, was, version, now());
       }
       // A new entry freezes the type's keys like a published one does, or its boxes would lose their fields.
       if (!record.hasEntries) this.#db.prepare('UPDATE type SET has_entries = 1 WHERE key = ?').run(type);
@@ -860,15 +855,19 @@ export class Store {
   }
 
   #toWaiting(row: WaitingRow): Waiting {
+    const was = JSON.parse(row.was) as Record<string, Box>;
+    for (const box of Object.values(was)) {
+      const by = box.by;
+      if (typeof by === 'object' && by !== null && 'person' in by) box.by = { person: by.person, name: this.getPerson(by.person)!.name };
+    }
     return {
       id: row.entry,
       type: row.type,
       isNew: row.new === 1,
       data: JSON.parse(row.data) as Data,
-      was: JSON.parse(row.was) as Record<string, string>,
+      was,
       version: row.version,
       at: row.saved,
-      by: this.#writer(row.saved_by, row.saved_by_made, row.saved_by_person),
       ...(row.thrown === null
         ? {}
         : { thrown: { at: row.thrown, by: this.#writer(row.thrown_by, row.thrown_by_made, row.thrown_by_person) } }),

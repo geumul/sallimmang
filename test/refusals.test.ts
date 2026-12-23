@@ -437,7 +437,7 @@ async function collect(t: TestContext): Promise<string> {
     const type = store.getType('recipe')!;
     store.updateType('recipe', { label: type.label, fields: type.fields, publishing: true });
     const waits = store.listEntries('recipe').entries[0]!;
-    store.putWaiting({ type: 'recipe', id: waits.id, isNew: false, data: { title: 'Stew' }, was: {} }, 'admin');
+    store.putWaiting({ type: 'recipe', id: waits.id, isNew: false, data: { title: 'Stew' }, was: { title: { mark: '', by: 'admin', at: '' } } }, true);
     say('A file that turns publishing off while something waits', await load(writeTypeFile([{ ...type, publishing: false }])));
   }
 

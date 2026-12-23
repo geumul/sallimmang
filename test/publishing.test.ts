@@ -10,11 +10,13 @@ import { entriesAsCsv } from '../src/export-csv.ts';
 import { markOf } from '../src/marks.ts';
 import { addWaiting, bringBack, publish, saveWaiting, throwAway, type Kept } from '../src/publishing.ts';
 import { searchEntries } from '../src/search.ts';
-import type { Data, Entry, Store } from '../src/store.ts';
+import type { Data, Entry, Store, Writer } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { readTypeFile, loadTypes, tryTypes, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, purgeField, type FieldChange } from '../src/types.ts';
 import { world } from './world.ts';
+
+type Answers = Record<string, 'yours' | 'theirs'>;
 
 const DAY = 24 * 60 * 60 * 1000;
 const picture = (bytes: string) => ({ mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from(bytes) });
@@ -42,7 +44,8 @@ function forms(store: Store) {
     const page: Entry = entry ?? { id, type: 'dish', version: 0, data: {}, createdAt: '', updatedAt: '' };
     const shown = valuesOf(type(), { ...page, data: { ...entry?.data, ...waiting?.data } });
     const published = valuesOf(type(), { ...page, data: entry?.data ?? {} });
-    return (typed: Record<string, string> = {}): Kept => {
+    // `answers` are the radios under a box that Publish was refused over, which the page shows with what apps get.
+    return (typed: Record<string, string> = {}, by: Writer | null = null, answers: Answers = {}): Kept => {
       const sent = new URLSearchParams();
       for (const [key, text] of shown) {
         sent.set(`m_${key}`, markOf(text));
@@ -56,12 +59,16 @@ function forms(store: Store) {
           sent.set('d_photo', value === undefined ? box.description : 'Dal');
         }
       }
-      const boxes = sentBoxes(type(), sent).map((box) => ({ ...box, live: markOf(published.get(box.key) ?? '') }));
-      return saveWaiting(store, 'dish', id, boxes, (of) => valuesOf(type(), of));
+      const boxes = sentBoxes(type(), sent).map((box) => {
+        const live = markOf(published.get(box.key) ?? '');
+        const pick = Object.hasOwn(answers, box.key) ? answers[box.key] : undefined;
+        return { ...box, live, ...(pick ? { pick, shown: live } : {}) };
+      });
+      return saveWaiting(store, 'dish', id, boxes, (of) => valuesOf(type(), of), by);
     };
   };
-  const save = (id: string, typed: Record<string, string>) => {
-    const done = open(id)(typed);
+  const save = (id: string, typed: Record<string, string>, by: Writer | null = null, answers: Answers = {}) => {
+    const done = open(id)(typed, by, answers);
     assert.ok(done.ok, JSON.stringify(done));
     return done;
   };
@@ -125,10 +132,73 @@ test('what a script changed meanwhile: another box, both are in; the same box, r
   const before = [store.getEntry('dish', dal.id), store.getWaiting('dish', dal.id)];
   assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
   assert.deepEqual([store.getEntry('dish', dal.id), store.getWaiting('dish', dal.id)], before);
-  // Saved again with "Apps still get 13." on the screen, the 16 goes over the 13.
+  // Saving past it is no answer, even with "Apps still get 13." on the screen.
   save(dal.id, {});
+  assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
+  // Picked, the 16 goes over the 13.
+  save(dal.id, {}, null, { price: 'yours' });
   assert.ok(out(dal.id).ok);
   assert.equal(store.getEntry('dish', dal.id)!.data.price, 16);
+});
+
+test('somebody else saving past a clash does not settle it, and each box says who changed it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T10:00:00Z') });
+  const { store, path, add, save, out, script } = await shop(t);
+  const [ana, ben] = ['Ana', 'Ben'].map((name) => {
+    const { id } = store.addPerson({ name, folded: name.toLowerCase(), kind: 'editor' })!;
+    return { person: id, name };
+  });
+  const dal = add('dish', { name: 'Dal', price: 12 });
+  save(dal.id, { price: '15' }, ana);
+  script(dal.id, { price: 13 });
+  t.mock.timers.tick(DAY);
+  save(dal.id, { name: 'Daal' }, ben);
+  assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
+  const boxes = () => {
+    const { was } = store.getWaiting('dish', dal.id)!;
+    return Object.fromEntries(Object.entries(was).map(([key, box]) => [key, [box.by, box.at]]));
+  };
+  assert.deepEqual(boxes(), { price: [ana, '2026-12-24T10:00:00.000Z'], name: [ben, '2026-12-25T10:00:00.000Z'] });
+  // Ben picks the waiting one: it's still Ana's price.
+  save(dal.id, {}, ben, { price: 'yours' });
+  assert.deepEqual(boxes().price, [ana, '2026-12-24T10:00:00.000Z']);
+  // By id, so a new name is new here too.
+  store.renamePerson(ana!.person, 'Anabel', 'anabel');
+  assert.deepEqual(boxes().price![0], { person: ana!.person, name: 'Anabel' });
+  // Changed by Ben now, and then it's Ben's.
+  t.mock.timers.tick(DAY);
+  save(dal.id, { price: '17' }, ben);
+  assert.deepEqual(boxes().price, [ben, '2026-12-26T10:00:00.000Z']);
+  assert.ok(out(dal.id).ok);
+  assert.deepEqual(store.getEntry('dish', dal.id)!.data, { name: 'Daal', price: 17 });
+  assert.equal(readFileSync(path, 'latin1').includes('"name":"Ana"'), false);
+});
+
+test('picking what apps get, and an answer about a price that has moved again', async (t) => {
+  const { store, add, save, open, out, script } = await shop(t);
+  const dal = add('dish', { name: 'Dal', price: 12 });
+  save(dal.id, { price: '15', name: 'Daal' });
+  script(dal.id, { price: 13 });
+  const old = open(dal.id);
+  script(dal.id, { price: 14 });
+  // The screen said 13, so neither answer is about the 14.
+  for (const pick of ['yours', 'theirs'] as const) {
+    assert.ok(old({}, null, { price: pick }).ok);
+    assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { name: 'Daal', price: 15 });
+    assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
+  }
+  // Nor does one from a page opened before the other editor changed the waiting price.
+  const before = open(dal.id);
+  save(dal.id, { price: '16' });
+  assert.ok(before({}, null, { price: 'theirs' }).ok);
+  assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { name: 'Daal', price: 16 });
+
+  const page = open(dal.id);
+  assert.ok(page({}, null, { price: 'theirs' }).ok);
+  assert.ok(page({}, null, { price: 'theirs' }).ok, 'pressed twice');
+  assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { name: 'Daal' });
+  assert.ok(out(dal.id).ok);
+  assert.deepEqual(store.getEntry('dish', dal.id)!.data, { name: 'Daal', price: 14 });
 });
 
 test('a page from before the script wrote does not say its price was seen', async (t) => {
@@ -140,6 +210,11 @@ test('a page from before the script wrote does not say its price was seen', asyn
   assert.ok(old({ name: 'Daal' }).ok);
   assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
   assert.equal(store.getEntry('dish', dal.id)!.data.price, 13);
+  // Nor does typing a new price on one.
+  const older = open(dal.id);
+  script(dal.id, { price: 14 });
+  assert.ok(older({ price: '16' }).ok);
+  assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
 });
 
 test('publish is refused on a page that is out of date, the waiting change or the entry', async (t) => {
@@ -175,7 +250,7 @@ test('a box put back to what is published waits no more, and a save with nothing
   save(dal.id, { price: '15', name: 'Daal' });
   const first = store.getWaiting('dish', dal.id)!;
   t.mock.timers.tick(DAY);
-  save(dal.id, {});
+  save(dal.id, {}, 'admin');
   assert.deepEqual(store.getWaiting('dish', dal.id), first);
   save(dal.id, { price: '12' });
   assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { name: 'Daal' });
@@ -245,6 +320,7 @@ test('thrown away, brought back within 30 days: it waits again and was never pub
   const back = bringBack(store, 'dish', was.version);
   assert.ok(back.ok && back.waiting);
   assert.deepEqual(back.waiting.data, { price: 15 });
+  assert.deepEqual(back.waiting.was, was.was, 'each box keeps who changed it, and its mark');
   assert.ok(back.waiting.version > was.version, 'a page from before is stale');
   assert.equal(back.waiting.at, was.at);
   assert.equal(store.getEntry('dish', dal.id)!.data.price, 12);

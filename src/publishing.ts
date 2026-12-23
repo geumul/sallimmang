@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { lookupIn, withPictures, type SentBox } from './entries.ts';
 import { entryName } from './entry-name.ts';
 import { markOf } from './marks.ts';
-import type { Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
+import type { Box, Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
 import { validateEntry, type FieldError, type Lookup } from './validate.ts';
 
 export type Refused =
@@ -29,8 +29,10 @@ export type Refused =
 export type Kept = { ok: true; id: string; waiting?: Waiting } | Refused;
 
 // A box of the form, as for a plain Save (#127). `opened` is the mark of what it showed, which is what's waiting if
-// anything is. `live` is the mark of what the page said apps get, for a box where that's something else.
-export type WaitingBox = SentBox & { live?: string };
+// anything is. `live` is the mark of what the page said apps get, for a box where that's something else. `pick` and
+// `shown` answer a refused Publish: the waiting one (`yours`) or what apps get (`theirs`), and the mark of what the
+// screen said apps get.
+export type WaitingBox = SentBox & { live?: string; pick?: 'yours' | 'theirs'; shown?: string };
 
 // What a box is published as, or was when it was changed. The value and not the text of a form, so that a later version
 // that shows a value another way doesn't find everything changed. An empty box is the same whether it's there or not.
@@ -79,8 +81,9 @@ export function addWaiting(store: Store, typeKey: string, sent: Data, id?: strin
     const there = id === undefined ? undefined : store.getWaiting(typeKey, id);
     if (there?.isNew && same(there.data, data)) return { ok: true, id: there.id, waiting: there };
     const wanted = id !== undefined && store.isFreeId(id) ? id : randomUUID();
-    const was = Object.fromEntries(Object.keys(data).map((key) => [key, valueMark(null)]));
-    const waiting = store.putWaiting({ type: typeKey, id: wanted, isNew: true, data, was }, by);
+    const at = new Date().toISOString();
+    const was = Object.fromEntries(Object.keys(data).map((key): [string, Box] => [key, { mark: valueMark(null), by, at }]));
+    const waiting = store.putWaiting({ type: typeKey, id: wanted, isNew: true, data, was }, true);
     return { ok: true, id: wanted, waiting };
   });
 }
@@ -108,8 +111,10 @@ export function saveWaiting(
     const shown = shownOf({ ...page, data: { ...live, ...waiting?.data } });
     const published = shownOf({ ...page, data: live });
     const mine: [string, unknown][] = [];
-    // The boxes that were saved with what's published now on the screen.
+    // The boxes that were sent with what's published now on the screen.
     const saw = new Set<string>();
+    // The waiting boxes that were asked about, and are to stay.
+    const picked = new Set<string>();
     // The boxes typed back to what's published. By the box's text: a script's line endings aren't a form's.
     const back = new Set<string>();
     const clashes: string[] = [];
@@ -118,6 +123,13 @@ export function saveWaiting(
       const there = markOf(shown.get(box.key) ?? '');
       const typed = markOf(box.text);
       const out = markOf(published.get(box.key) ?? '');
+      // An answer counts only if the screen showed what's waiting now and what apps get now. Otherwise Publish asks again.
+      const asked = waiting && Object.hasOwn(waiting.data, box.key) && box.opened === there && box.shown === out;
+      if (asked && box.pick === 'theirs') {
+        back.add(box.key);
+        continue;
+      }
+      if (asked && box.pick === 'yours') picked.add(box.key);
       if (box.opened === there) {
         if (typed !== box.opened) {
           mine.push([box.key, box.value]);
@@ -131,24 +143,32 @@ export function saveWaiting(
     if (!valid.ok) return valid;
 
     const data: Data = { ...waiting?.data };
-    const was: Record<string, string> = { ...waiting?.was };
+    const was: Record<string, Box> = { ...waiting?.was };
     for (const [key] of mine) data[key] = valid.data[key];
+    const now = new Date().toISOString();
     for (const key of Object.keys(data)) {
       // Put back to what's published: nothing is waiting in this box any more.
       if (back.has(key) || same(data[key], at(live, key))) {
         delete data[key];
         delete was[key];
-      } else if (saw.has(key) || !Object.hasOwn(was, key)) was[key] = valueMark(at(live, key));
+        continue;
+      }
+      const old = waiting && Object.hasOwn(waiting.data, key) ? waiting.was[key]! : undefined;
+      const changed = !old || !same(data[key], waiting!.data[key]);
+      // A save that leaves a box alone leaves its mark alone, whatever was on the screen: somebody else's title isn't an
+      // answer about the price.
+      const mark = !old || picked.has(key) || (changed && saw.has(key)) ? valueMark(at(live, key)) : old.mark;
+      was[key] = changed ? { mark, by, at: now } : { ...old, mark };
     }
 
     if (entry && Object.keys(data).length === 0) {
       if (waiting) store.removeWaiting(id);
       return { ok: true, id };
     }
-    // As for a save (#183): nothing different, so nothing is written, and the name and time on it stay.
+    // As for a save (#183): nothing different, so nothing is written, and the names and times on it stay.
     const values = waiting !== undefined && isDeepStrictEqual(data, waiting.data);
     if (values && isDeepStrictEqual(was, waiting.was)) return { ok: true, id, waiting };
-    const kept = store.putWaiting({ type: typeKey, id, isNew: !entry, data, was }, values ? 'same' : by);
+    const kept = store.putWaiting({ type: typeKey, id, isNew: !entry, data, was }, !values);
     return { ok: true, id, waiting: kept };
   });
 }
@@ -181,7 +201,7 @@ export function publish(
     for (const [key, value] of Object.entries(waiting.data)) {
       if (same(value, at(live, key))) continue;
       const field = type.fields.find((one) => one.key === key)!;
-      if (valueMark(at(live, key)) !== waiting.was[key]) {
+      if (valueMark(at(live, key)) !== waiting.was[key]!.mark) {
         if (!field.hidden) clashes.push(key);
       } else if (!field.hidden) sent[key] = value;
       else if (field.kind !== 'reference' || value === null || store.getEntry(field.target!, value as string)) carried[key] = value;
@@ -238,7 +258,7 @@ export function throwAway(store: Store, typeKey: string, id: string, version: nu
 
 // What was thrown away waits again. It's never published by this. If something else is waiting by now, the two are put
 // together, unless a box was changed two ways.
-export function bringBack(store: Store, typeKey: string, version: number, by: Writer | null = null): Kept {
+export function bringBack(store: Store, typeKey: string, version: number): Kept {
   return store.transaction((): Kept => {
     const found = publishingType(store, typeKey);
     if (!found.ok) return found;
@@ -250,7 +270,7 @@ export function bringBack(store: Store, typeKey: string, version: number, by: Wr
     const current = store.getWaiting(typeKey, id);
 
     const data: Data = { ...current?.data };
-    const was: Record<string, string> = { ...current?.was };
+    const was: Record<string, Box> = { ...current?.was };
     const clashes: string[] = [];
     for (const [key, value] of Object.entries(thrown.data)) {
       if (Object.hasOwn(data, key)) {
@@ -269,9 +289,9 @@ export function bringBack(store: Store, typeKey: string, version: number, by: Wr
     }
     if (current) store.forgetThrown(version);
     else store.unthrow(version);
-    // A new version either way, so a page from before it was thrown away is stale. The name stays unless something is added.
+    // A new version either way, so a page from before it was thrown away is stale. Each box keeps who changed it.
     const added = current !== undefined && !isDeepStrictEqual(data, current.data);
-    const kept = store.putWaiting({ type: typeKey, id, isNew, data, was }, added ? by : 'same');
+    const kept = store.putWaiting({ type: typeKey, id, isNew, data, was }, added);
     return { ok: true, id, waiting: kept };
   });
 }
