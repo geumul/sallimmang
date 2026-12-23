@@ -160,9 +160,14 @@ test('a paste that says the same twice, or what an entry has, is refused before 
   assert.equal(read.ok, false);
   if (!read.ok) {
     assert.equal(read.problems.length, 2);
-    assert.match(read.problems[0]!, /^Rows 2 and 3, "Web address": they all say "council"/);
+    assert.match(read.problems[0]!, /^Rows 2 and 3, "Web address": they both say "council"\. No two entries can have the same one\. Change one in/);
     assert.match(read.problems[1]!, /^Row 4, "Web address": it says "budget"\. Another Article has that already/);
   }
+  // Two rows that say what an entry has: one line, and it asks for both to change.
+  const held = readPaste(store, type, ['Title\tWeb address', 'A\tbudget', 'B\tbudget'].join('\n'));
+  assert.ok(!held.ok);
+  assert.equal(held.problems.length, 1);
+  assert.match(held.problems[0]!, /they say "budget"\. Another Article has that already\. Give each its own in/);
   store.close();
 });
 
