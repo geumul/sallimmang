@@ -46,7 +46,8 @@ export async function start(t: TestContext, dbPath: string) {
     assert.equal(code, 0, output);
   }
 
-  return { base, call, stop };
+  // Everything it has said, the request log included.
+  return { base, call, stop, output: () => output };
 }
 
 export function withStore<T>(dbPath: string, fn: (store: Store) => T): T {
