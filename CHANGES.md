@@ -12,6 +12,8 @@ File layout: 7.
   bring back are as they were.
 - Finding an entry by a word no longer holds everybody else up while it looks. In a type with 60,000 long entries that was
   most of a second for each search, one after the other.
+- **Download all as CSV** no longer needs memory for the whole file, and nobody waits while it's made. Somebody may save while it
+  runs: an entry is in the file as it was when its turn came.
 
 ## 0.3.0
 

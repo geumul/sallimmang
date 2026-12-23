@@ -7,6 +7,7 @@
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   brokenPage,
@@ -663,12 +664,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
-  // Searches still going. Stopping cuts them off: ten at once in a big type can take longer than the ten seconds docker
-  // gives us.
-  const searches = new Set<ServerResponse>();
+  // Files on their way out and searches still going. A slow line takes a file for minutes, ten searches at once in a big type
+  // take longer than the ten seconds docker gives us. So a stop cuts them off, and the browser says it failed.
+  const underWay = new Set<Readable | ServerResponse>();
   app.addHook('preClose', async () => {
-    for (const waiting of searches) waiting.destroy();
+    for (const one of underWay) one.destroy();
   });
+  const cutOffAtStop = (one: Readable | ServerResponse) => {
+    underWay.add(one);
+    one.once('close', () => underWay.delete(one));
+  };
 
   app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
@@ -682,10 +687,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // An address with two of them comes in as a list, and nobody typed that into the box.
       const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
       const options = { limit: LIST_SHOWN, before: safe };
-      if (words.length > 0) {
-        searches.add(reply.raw);
-        reply.raw.once('close', () => searches.delete(reply.raw));
-      }
+      if (words.length > 0) cutOffAtStop(reply.raw);
       const gone = () => reply.raw.destroyed;
       const page = words.length > 0 ? await searchEntries(store, type, words, { ...options, gone }) : store.listEntries(type.key, options);
       // Whoever asked has left, or we're stopping.
@@ -712,11 +714,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (type.fields.every((field) => field.hidden)) return reply.redirect(`/admin/types/${type.key}/entries`, 303);
     const exported = entriesAsCsv(store, type, ownAddress(request));
     if (!exported.ok) return sendHtml(reply, 422, exportRefusedPage(exported.problem, exported.from, exported.target, exported.blank));
+    const file = Readable.from(exported.pieces, { objectMode: false });
+    cutOffAtStop(file);
     return reply
       .code(200)
       .type('text/csv; charset=utf-8')
       .header('content-disposition', `attachment; filename="${type.key}.csv"`)
-      .send(exported.text);
+      .send(file);
   });
 
   // A blank form's address carries the id its entry will get. After Back a browser can fetch the form again and put the
