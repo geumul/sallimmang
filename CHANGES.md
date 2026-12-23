@@ -17,6 +17,8 @@ File layout: 7.
 - A field can be a date and time, `2026-12-24 19:00`. No time zone: what you type is what everybody sees. A date field
   that has entries can't be turned into one, add a new field next to it. Once a type has one, 0.3.0 can still show its
   entries but not save them or download them.
+- Stopping takes a second or so when somebody's click is still being answered. It could take over a minute, and Docker kills it
+  after ten seconds.
 - Finding an entry by a word no longer holds everybody else up while it looks. In a type with 60,000 long entries that was
   most of a second for each search, one after the other.
 - **Download all as CSV** no longer needs memory for the whole file, and nobody waits while it's made. Somebody may save while it

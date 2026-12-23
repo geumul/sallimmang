@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { start } from './server.ts';
 
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 
@@ -50,4 +52,15 @@ test('boots on a free port, answers /health, and exits cleanly on SIGTERM', asyn
   assert.equal(signal, null);
   assert.equal(code, 0);
   assert.match(output, /SIGTERM received, shutting down/);
+});
+
+// `docker stop` kills after ten seconds. A browser keeps its connection for a minute, and the one that was being answered
+// when the stop came isn't idle yet when the server closes the idle ones.
+test('a stop does not wait for the connection of somebody it was still answering', async (t) => {
+  const server = await start(t, join(mkdtempSync(join(tmpdir(), 'sallimmang-boot-')), 'boot.sqlite'));
+  const answer = fetch(`${server.base}/admin/login`, { method: 'POST', headers: { origin: server.base }, body: new URLSearchParams({ name: 'Ana', password: 'wrong' }) });
+  while (!server.output().includes('/admin/login')) await sleep(1);
+  const stopped = await Promise.race([server.stop().then(() => true), sleep(9_000, false, { ref: false })]);
+  assert.ok(stopped, 'still there after 9 seconds');
+  assert.equal((await answer).status, 401);
 });
