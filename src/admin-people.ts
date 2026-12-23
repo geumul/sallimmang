@@ -210,7 +210,15 @@ ${kinds(notes.kind)}
 export function takeOutPage({ person, madeFor, left }: PersonShown): Html {
   const { id, name } = person;
   // By Tab you go from the boxes straight to the button, so it says the lines in between.
-  const about = [madeFor.length > 0 ? 'unused-links' : '', left.unknown ? 'old-tokens' : '', 'server-password'].filter(Boolean).join(' ');
+  const about = [
+    madeFor.length > 0 ? 'unused-links' : '',
+    left.you ? 'your-own' : '',
+    left.gone.length + left.made.length > 0 ? 'made-too' : '',
+    left.unknown ? 'old-tokens' : '',
+    'server-password',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return layout(
     `Take out ${name}?`,
     html`<h1>Take out ${name}?</h1>
@@ -219,7 +227,7 @@ ${madeFor.length > 0 ? html`<p id="unused-links">Their unused links stop working
 <form method="post" action="/admin/people/${id}/out">
 <input type="hidden" name="out" value="yes">
 ${leftBoxes(name, left)}
-${madeToo(name, left)}
+${left.gone.length + left.made.length > 0 ? html`<div id="made-too">${madeToo(name, left)}</div>` : ''}
 ${unknownTokens(left)}
 ${serverPassword(name)}
 <p><button aria-describedby="${about}">Take out ${name}</button></p>
@@ -248,13 +256,13 @@ ${tokens.map((token) => html`<p><input type="checkbox" id="token_${token.id}" na
 ${
   people.length === 0
     ? ''
-    : html`<fieldset>
+    : html`<fieldset aria-describedby="may-stay">
 <legend>People whose password ${name} may know</legend>
-<p>${name} may have opened their link and chosen the password. If somebody should stay, take them out too, then let them back in. With only a new link, ${name} can be in as them until it's used.</p>
+<p id="may-stay">${name} may have opened their link and chosen the password. If somebody should stay, take them out too, then let them back in. With only a new link, ${name} can be in as them until it's used.</p>
 ${people.map((other) => html`<p><input type="checkbox" id="person_${other.id}" name="person" value="${other.id}"> <label for="person_${other.id}">Take out ${other.name} too, ${other.via === undefined ? '' : `link made by ${other.via}, `}password set ${personDay(other.password!.set)}${other.madeFor.length > 0 ? `. Their unused links stop working: ${other.madeFor.join(', ')}` : ''}</label></p>`)}
 </fieldset>`
 }
-${you ? html`<p>Your own password came from a link ${you.via === undefined ? `${name} made` : `${you.via} made, and ${name} may have been in as ${you.via}`}. If they may have used it themselves, ask another owner for a new link.</p>` : ''}`;
+${you ? html`<p id="your-own">Your own password came from a link ${you.via === undefined ? `${name} made` : `${you.via} made, and ${name} may have been in as ${you.via}`}. If they may have used it themselves, ask another owner for a new link.</p>` : ''}`;
 }
 
 export const tokenMark = (token: Token): string => `${token.id} ${token.created}`;

@@ -45,6 +45,9 @@ async function setUp(t: TestContext) {
 }
 
 const says = (html: string) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, '').replaceAll('&#39;', "'").replace(/\s+/g, ' ');
+// What a screen reader says after the button: by Tab nobody hears the lines before it.
+const buttonSays = (html: string) =>
+  /<button aria-describedby="([^"]*)"/.exec(html)![1]!.split(' ').map((id) => says(new RegExp(`id="${id}">([^]*?)</(p|div)>`).exec(html)![1]!)).join(' ');
 const hidden = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]*)"`).exec(html)![1]!;
 const secretIn = (link: string | undefined) => link!.split('/').at(-1)!;
 
@@ -393,7 +396,10 @@ test('a link kept in a pocket: it ends with the password of whoever it was made 
   const pocket = secretIn((await owen.post('/admin/people', { form: 'sam', name: 'Sam', kind: 'owner' })).link);
   issueToken(store, { name: 'website', access: 'read+write', types: 'every', by: { person: owen.id, name: 'Owen' } });
 
-  const ask = says((await server.get(at)).html);
+  const { html } = await server.get(at);
+  const ask = says(html);
+  assert.match(buttonSays(html), /Owen made tokens too, and it may have been Ana: website\. .*If Ana knows the server password/);
+  assert.match(html, /<fieldset aria-describedby="may-stay">/);
   assert.match(ask, /If somebody should stay, take them out too, then let them back in\. With only a new link, Ana can be in as them until it's used\./);
   assert.match(ask, /Take out Owen too, password set \d+ \w+\. Their unused links stop working: Sam/);
   assert.match(ask, /Owen made tokens too, and it may have been Ana: website\. Check them under Tokens\./);
@@ -443,6 +449,7 @@ test('nobody takes themselves out, and somebody let in by who they take out hear
   assert.match(says(self.html), /Another owner has to do that\. Nothing was changed\./);
   const ask = await bo.get(`/admin/people/${ana.id}/out`);
   assert.match(says(ask.html), /Your own password came from a link Ana made\. If they may have used it themselves, ask another owner for a new link\./);
+  assert.match(buttonSays(ask.html), /Your own password came from a link Ana made\./);
   assert.doesNotMatch(ask.html, /name="person"/);
   await bo.post(`/admin/people/${ana.id}/out`, { out: 'yes', person: String(bo.id) });
   assert.ok(store.getPerson(ana.id)!.out);
