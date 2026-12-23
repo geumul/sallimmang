@@ -338,7 +338,8 @@ test('with a Find button on the form, Enter saves from any other box and finds f
 
   await page.fill('[name=q_cook]', LONG.slice(0, 20));
   await Promise.all([page.waitForEvent('load'), page.press('[name=q_cook]', 'Enter')]);
-  assert.equal(await page.evaluate('document.activeElement.name'), 'q_cook');
+  // `autofocus` is carried out at the next paint, which can be after `load`.
+  await until(async () => (await page.evaluate('document.activeElement.name')) === 'q_cook');
   assert.match((await page.textContent('#notyet'))!, /^Not saved yet\./);
   assert.deepEqual(await accessibilityProblems(page), []);
   assert.ok(((await page.evaluate('document.documentElement.scrollWidth')) as number) <= 375);
