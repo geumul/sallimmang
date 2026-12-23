@@ -49,8 +49,10 @@ test('what it cannot hold is refused, with the line and what to write instead', 
     ['# Big', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
     ['#hashtag', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
     ['- a\n  - b', 2, "there's a list inside a list, and lists only go one deep."],
-    ['- a\n  ## b', 2, 'an item of a list holds only words and links, and has at least a word. A real mark at the start gets a \\ in front.'],
-    ['- - a', 1, 'an item of a list holds only words and links, and has at least a word. A real mark at the start gets a \\ in front.'],
+    ['- a\n  ## b', 2, 'an item of a list holds only words and links. A real mark at the start gets a \\ in front.'],
+    ['- - a', 1, 'an item of a list holds only words and links. A real mark at the start gets a \\ in front.'],
+    ['- a\n- \n- b', 2, "there's an item here with nothing in it. A line that's only - is written \\-."],
+    ['1.', 1, "there's an item here with nothing in it. A line that's only 1. is written 1\\."],
     ['1986. A good year', 1, 'a numbered list counts 1, 2, 3, so this would be 1. A line that only starts with a number is written 1986\\.'],
     ['> a\n> - b', 2, 'a quote holds only words and links, no headings or lists. A real mark at the start gets a \\ in front.'],
     ['C:\\temp', 1, "there's a \\ in front of something that needs none. A real \\ is written \\\\."],
@@ -168,11 +170,18 @@ test('any plain text keeps every word', () => {
 });
 
 test('a megabyte of marks is read in no time', () => {
-  for (const [part, times] of [['*', 1_000_000], ['[', 1_000_000], ['*a* ', 250_000], ['[a](https://a.example) ', 40_000], ['- a\n', 250_000], ['> a\n', 250_000], ['a\n', 500_000], [' ', 1_000_000], ['1', 1_000_000], ['](', 500_000]] as const) {
+  const megabytes = [
+    ...([['*', 1_000_000], ['[', 1_000_000], ['*a* ', 250_000], ['[a](https://a.example) ', 40_000], ['- a\n', 250_000], ['> a\n', 250_000], ['a\n', 500_000], [' ', 1_000_000], ['1', 1_000_000], ['](', 500_000]] as const).map(([part, times]) => part.repeat(times)),
+    // A line of many pieces after another one, two long lists that become one, and many blank pieces at the start of a line.
+    `x\n${'*a* '.repeat(250_000)}`,
+    `- a\n** **\n${'- b\n'.repeat(250_000)}`,
+    `${'** '.repeat(330_000)}x`,
+  ];
+  for (const source of megabytes) {
     const start = performance.now();
-    const read = readRich(part.repeat(times));
+    const read = readRich(source);
     if (read.ok) wordsOfRich(writeRich(read.blocks));
-    plainAsRich(part.repeat(times));
-    assert.ok(performance.now() - start < 5000, `${JSON.stringify(part)}: ${Math.round(performance.now() - start)} ms`);
+    plainAsRich(source);
+    assert.ok(performance.now() - start < 5000, `${JSON.stringify(source.slice(0, 30))}: ${Math.round(performance.now() - start)} ms`);
   }
 });

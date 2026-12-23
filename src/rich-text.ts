@@ -30,9 +30,9 @@ class Problem extends Error {
   }
 }
 
-const MARK = /^(?:(#+)|(>)|(-)(?=[ \t])|(\d+)\.(?=[ \t])|(\|)|(!)(?=\[))/;
+const MARK = /^(?:(#+)|(>)|(-)(?=[ \t]|$)|(\d+)\.(?=[ \t]|$)|(\|)|(!)(?=\[))/;
 
-const IN_ITEM = 'an item of a list holds only words and links, and has at least a word. A real mark at the start gets a \\ in front.';
+const IN_ITEM = 'an item of a list holds only words and links. A real mark at the start gets a \\ in front.';
 
 export function readRich(source: string): Read {
   try {
@@ -76,6 +76,7 @@ function blocksOf(lines: readonly string[]): Block[] {
       }
       list.empty = false;
       const own = [text.slice(mark![0].length)];
+      if (own[0]!.trim() === '') throw new Problem(line, `there's an item here with nothing in it. A line that's only ${mark![0]} is written ${numbered ? `${number}\\.` : '\\-.'}`);
       if (!isPlain(own[0]!)) throw new Problem(line, IN_ITEM);
       for (at++; at < lines.length && isMore(lines[at]!, list.indent); at++) own.push(lines[at]!);
       list.block.items.push(spansOf(own, line));
@@ -204,7 +205,7 @@ export function tidy(blocks: readonly Block[]): Block[] {
     } else {
       const items = block.items.map((item) => joined(paragraphsOf(item), '\n')).filter((item) => item.length > 0);
       const last = tidied.at(-1);
-      if (last?.kind === 'list' && last.numbered === block.numbered) last.items.push(...items);
+      if (last?.kind === 'list' && last.numbered === block.numbered) for (const item of items) last.items.push(item);
       else if (items.length > 0) tidied.push({ kind: 'list', numbered: block.numbered, items });
     }
   }
@@ -232,8 +233,12 @@ function paragraphsOf(spans: readonly Span[]): Span[][] {
       open = false;
       continue;
     }
-    if (open) paragraphs.at(-1)!.push({ text: '\n' }, ...line);
-    else paragraphs.push(line);
+    if (open) {
+      // One at a time: a line can have more pieces than a call takes arguments.
+      const into = paragraphs.at(-1)!;
+      into.push({ text: '\n' });
+      for (const span of line) into.push(span);
+    } else paragraphs.push(line);
     open = true;
   }
   return paragraphs.map(merged);
@@ -241,7 +246,9 @@ function paragraphsOf(spans: readonly Span[]): Span[][] {
 
 function trimmed(line: readonly Span[]): Span[] {
   const spans = line.map((span) => ({ ...span }));
-  while (spans.length > 0 && (spans[0]!.text = spans[0]!.text.trimStart()) === '') spans.shift();
+  let from = 0;
+  while (from < spans.length && (spans[from]!.text = spans[from]!.text.trimStart()) === '') from++;
+  spans.splice(0, from);
   while (spans.length > 0 && (spans.at(-1)!.text = spans.at(-1)!.text.trimEnd()) === '') spans.pop();
   return spans;
 }
@@ -299,7 +306,7 @@ function linesOf(spans: readonly Span[]): string[] {
     source += span.text.replace(/[\\*[\]]/g, '\\$&');
     now = span;
   }
-  return source.split('\n').map((line) => line.replace(/^(?=[#>|]|-[ \t]|!\[)/, '\\').replace(/^(\d+)(?=\.[ \t])/, '$1\\'));
+  return source.split('\n').map((line) => line.replace(/^(?=[#>|]|-(?:[ \t]|$)|!\[)/, '\\').replace(/^(\d+)(?=\.(?:[ \t]|$))/, '$1\\'));
 }
 
 // Words from a box that had no marks, such as a long text field: every letter comes out as it was, marks included.
