@@ -9,6 +9,7 @@ File layout: 7.
 
 - Saving an entry without changing anything, by a script or in the admin, no longer counts as a save. Its date, version and
   place in the list stay. A script that sends everything again used to put all of it on top.
+- When the admin refuses to save an entry, the keyboard now starts on the message that says why, so a screen reader reads it.
 
 ## 0.4.0
 

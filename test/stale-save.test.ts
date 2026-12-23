@@ -83,7 +83,7 @@ test('two people save the same entry from the form: the second is refused and ke
   const typed = { ...secondForm, f_title: 'Dal, my way', f_steps: 'Fry the cumin first.' };
   const refused = await second.send(page, typed);
   assert.equal(refused.status, 422);
-  assert.match(refused.html, /role="alert"/);
+  assert.match(refused.html, /<div role="alert" tabindex="-1" autofocus>/);
   assert.match(refused.html, /Someone saved this entry after you opened it, so your change was not saved\./);
   assert.match(refused.html, /<dd>Boil\. Stir\.<\/dd>/, 'what the first one saved is shown');
   // Everything they typed is still in the form, and so is the old version: pressing Save again is refused again.

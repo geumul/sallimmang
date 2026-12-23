@@ -759,14 +759,14 @@ function failureBox(store: Store, type: TypeRecord, entry: Entry | undefined, fa
       const text = textIn(failure.current?.data, field.key);
       return pickers.get(field.key)?.options.find((option) => option.id === text)?.name ?? shownAs(field, text);
     };
-    return html`<div role="alert">
+    return html`<div role="alert" tabindex="-1" autofocus>
 <p>Someone saved this entry after you opened it, so your change was not saved. What you typed is still in the form.</p>
 <p><a href="/admin/types/${type.key}/entries/${entry.id}" target="_blank" rel="noopener">Open the entry as it is now (opens in a new tab)</a>, then make the change again there.</p>
 <p>The saved values now:</p>
 <dl>${fields.map((field) => html`<dt>${field.label}</dt><dd>${saved(field) || 'empty'}</dd>`)}</dl>
 </div>`;
   }
-  return html`<div role="alert">
+  return html`<div role="alert" tabindex="-1" autofocus>
 <p>${failure.message}</p>
 ${
   failure.fields.length === 0
