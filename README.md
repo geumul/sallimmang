@@ -139,6 +139,15 @@ changes while you're paging can move past you.
 
 A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`.
 
+**From a web page.** A page on any site can read the API with `fetch`, the same way as in step 7, with a **read** token.
+
+- **A token in a page is public.** Anybody who opens the page can copy it and read everything it opens, not just what the
+  page shows. Tick only the types you'd put on the page whole. To close it again, delete the token.
+- A read+write token is refused there. To change things from a page, send them through a server of your own that keeps
+  the token, a dev server that passes `/api` on for instance. If that one gets refused too, have it leave out the
+  `Origin` header.
+- A page on `https` can't read a sallimmang on `http`, the browser blocks it. See [On a server](#settings).
+
 A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
 that something points at can't be deleted: that's a 409, and the message names what points at it. In the admin, pick
 **Reference** as the field's kind, then the other type under **Points at**; in a [type file](#the-same-type-on-another-sallimmang)

@@ -629,6 +629,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > This token can only read. To change things, use a read+write token.
 
+**The same from a web page**
+
+> This token can only read. To change things from a web page, send them through a server of your own, with a read+write token that stays there.
+
+**A read+write token in a web page**
+
+> A read+write token doesn't work in a web page, because anyone who opens the page can copy it and change everything it opens. In the page, use a read token. To change things, send them through a server of your own that keeps the read+write token. If it was your server that sent this, have it leave out the Origin header.
+
 **A type the token was not made for**
 
 > This token can't open "member". Make a token with that type ticked.

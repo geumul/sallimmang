@@ -71,9 +71,9 @@ async function world(t: TestContext) {
 
   const writer = issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret;
 
-  type Call = { token?: string | null; body?: unknown; raw?: string | Buffer; contentType?: string };
+  type Call = { token?: string | null; body?: unknown; raw?: string | Buffer; contentType?: string; origin?: string };
   async function api(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, call: Call = {}): Promise<string> {
-    const headers: Form = {};
+    const headers: Form = call.origin === undefined ? {} : { origin: call.origin };
     const token = call.token === undefined ? writer : call.token;
     if (token !== null) headers.authorization = `Bearer ${token}`;
     const payload = call.body === undefined ? call.raw : JSON.stringify(call.body);
@@ -517,6 +517,9 @@ async function collect(t: TestContext): Promise<string> {
     say('No token', await api('GET', '/types', { token: null }));
     say('A token that is not known', await api('GET', '/types', { token: 'slm_nope' }));
     say('Writing with a read token', await api('POST', entries, { token: reader, body: { data: {} } }));
+    const page = 'https://recipes.example.com';
+    say('The same from a web page', await api('POST', entries, { token: reader, body: { data: {} }, origin: page }));
+    say('A read+write token in a web page', await api('GET', entries, { origin: page }));
     assert.ok(createType(store, { label: 'Member', fields: [{ label: 'Name', kind: 'text', required: false }] }).ok);
     const narrow = issueToken(store, { name: 'site', access: 'read', types: ['recipe'] }).secret;
     say('A type the token was not made for', await api('GET', '/types/member/entries', { token: narrow }));
