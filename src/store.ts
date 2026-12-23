@@ -402,6 +402,15 @@ export class Store {
     for (const row of rows) yield toEntry(row as EntryRow);
   }
 
+  // Entries of a type one at a time, newest saved first, each with the number a next page starts from (`before`).
+  // Nothing may write while it runs.
+  *entriesBySaved(type: string, before?: number): Generator<{ entry: Entry; seq: number }> {
+    const rows = this.#db
+      .prepare('SELECT * FROM entry WHERE type = ? AND seq < ? ORDER BY seq DESC')
+      .iterate(type, before ?? Number.MAX_SAFE_INTEGER);
+    for (const row of rows) yield { entry: toEntry(row as EntryRow), seq: (row as EntryRow).seq };
+  }
+
   // Newest first, by the order given: 'saved' (the last save; the default) or 'created'. `before` is
   // the `next` of the previous page and only means something in the order it came from; limit is
   // capped at 200. A limit or cursor that is not a whole number is refused, not guessed at.

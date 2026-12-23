@@ -55,6 +55,7 @@ import { entryName, listNames } from './entry-name.ts';
 import type { Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
 import type { Store, TypeRecord } from './store.ts';
+import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { changeType, createType, purgeField, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
@@ -377,7 +378,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, status, entryFormPage({ ...form, newId, pickers: pickersOf(store, form.type) }));
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string } }>(
     '/types/:key/entries',
     async (request, reply) => {
       const type = store.getType(request.params.key);
@@ -385,9 +386,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // The cursor is the `next` of the page before; anything else is not a cursor, so the newest page is shown.
       const before = /^\d+$/.test(request.query.before ?? '') ? Number(request.query.before) : undefined;
       const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
-      const page = store.listEntries(type.key, { limit: LIST_SHOWN, before: safe });
+      // An address with two of them comes in as a list, and nobody typed that into the box.
+      const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
+      const options = { limit: LIST_SHOWN, before: safe };
+      const page = words.length > 0 ? searchEntries(store, type, words, options) : store.listEntries(type.key, options);
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
-      const notes = { deleted: request.query.deleted === '1', added, already: request.query.already === '1' };
+      const notes = { deleted: request.query.deleted === '1', added, already: request.query.already === '1', words, first: safe === undefined };
       const names = listNames(store, type, page.entries, 'every');
       const details = rowDetails(store, type, page.entries);
       return sendHtml(reply, 200, entryListPage(type, page, names, details, store.countEntries(type.key), notes));
