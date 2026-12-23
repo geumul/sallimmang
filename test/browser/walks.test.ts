@@ -472,7 +472,7 @@ test('a paste of blocks arrives as those blocks, whatever was selected, and one 
   assert.equal(await marks(), '## a\n\n> b');
 });
 
-test('a paste from Word brings its lists, and not its comments', async (t) => {
+test('a paste from Word brings its lists, and not its comments or what was deleted', async (t) => {
   const { page, box, entry } = await article(t);
   await box.click();
   const item = (level: number, mark: string, words: string) =>
@@ -481,13 +481,14 @@ test('a paste from Word brings its lists, and not its comments', async (t) => {
   await paste(
     page,
     `<h1 style='mso-list:l1 level1 lfo2'><span style='mso-list:Ignore'>2.<span>&nbsp;&nbsp; </span></span>Pier</h1><p class=MsoNormal>The press${mark(1)}${mark(2)}.</p>` +
-      `${item(1, '·', 'steel')}<p class=MsoListParagraph>and more</p>${item(2, 'o', 'deep')}${item(1, '1.', 'timber')}${item(1, '2.', 'rope')}<p class=MsoNormal>End</p>` +
+      `${item(1, '·', 'steel')}<p class=MsoListParagraph>and more</p>${item(2, 'o', 'deep')}${item(1, '1.', 'timber')}${item(1, '2.', 'rope')}<p class=MsoNormal>End` +
+      ' of <span class=msoDel><del cite="mailto:Ana" datetime="2026-12-01T10:00">the old</del></span><span class=msoIns><ins cite="mailto:Ana" datetime="2026-12-01T10:00">it</ins></span>, <del>or not</del></p>' +
       "<div style='mso-element:comment-list'><hr class=msocomoff><div style='mso-element:comment'><p class=MsoCommentText>Make it Press.</p></div><div style='mso-element:comment'><p class=MsoCommentText>No.</p></div></div>",
   );
   await until(async () => (await page.textContent('.pasted')) !== '');
-  assert.equal(await page.textContent('.pasted'), 'Left out of that paste: 2 comments. A list inside a list came in as one list.');
+  assert.equal(await page.textContent('.pasted'), 'Left out of that paste: 2 comments, 2 deleted words. A list inside a list came in as one list. 2 crossed-out words came in as ordinary words. Check them.');
   await press(page, 'Save entry');
-  assert.equal(entry().data.body, '## 2\\. Pier\n\nThe press.\n\n- steel\n  and more\n- deep\n\n1. timber\n2. rope\n\nEnd');
+  assert.equal(entry().data.body, '## 2\\. Pier\n\nThe press.\n\n- steel\n  and more\n- deep\n\n1. timber\n2. rope\n\nEnd of it, or not');
 });
 
 for (const backForwardCache of [true, false]) {

@@ -11,7 +11,7 @@ import { inline, isAddress, readRich, tidy, writeRich, type Block, type Span } f
 
 // What a paste had that this kind of text can't hold.
 // `marks` and `notes` are the comments of a Word document: where each one is, and the comments themselves.
-type Left = { pictures: number; tables: number; underlined: boolean; nested: boolean; inside: number; crossed: number; marks: number; notes: number };
+type Left = { pictures: number; tables: number; underlined: boolean; nested: boolean; inside: number; crossed: number; marks: number; notes: number; deleted: number };
 
 type Look = { bold: boolean; italic: boolean; link?: string | undefined; crossed: boolean; pre: boolean };
 const PLAIN: Look = { bold: false, italic: false, crossed: false, pre: false };
@@ -134,6 +134,11 @@ export function blocksIn(root: Node, left?: Left): Block[] {
         left.marks++;
         continue;
       }
+      // A tracked change: whoever wrote it took these words out. With who or when on it, because elsewhere a <del> is only a look.
+      if (left && tag === 'DEL' && (element.hasAttribute('cite') || element.hasAttribute('datetime') || element.closest('.msoDel'))) {
+        left.deleted += element.textContent.match(/\S+/g)?.length ?? 0;
+        continue;
+      }
       if (IGNORED.test(style)) {
         // The number of a heading is part of it.
         const mark = element.textContent.trim();
@@ -214,7 +219,7 @@ function lookOf(element: HTMLElement, tag: string, look: Look, left: Left | unde
     else if (left && element.textContent.trim() !== '') left.inside++;
   }
   if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || line.includes('line-through')) now.crossed = true;
-  if (left && now.link === undefined && tag !== 'A' && (tag === 'U' || tag === 'INS' || line.includes('underline')) && element.textContent.trim() !== '') left.underlined = true;
+  if (left && now.link === undefined && tag !== 'A' && (tag === 'U' || line.includes('underline')) && element.textContent.trim() !== '') left.underlined = true;
   return now;
 }
 
@@ -250,6 +255,7 @@ export function saidOf(left: Left): string {
     ...some(left.pictures, 'picture'),
     // Either half can be there without the other.
     ...some(Math.max(left.marks, left.notes), 'comment'),
+    ...some(left.deleted, 'deleted word'),
     ...(left.underlined ? ['underlining'] : []),
     ...(left.inside === 0 ? [] : [`${left.inside} ${left.inside === 1 ? 'link that only works' : 'links that only work'} where you copied this`]),
   ];
@@ -262,6 +268,8 @@ export function saidOf(left: Left): string {
 }
 
 const FIREFOX = typeof navigator !== 'undefined' && navigator.userAgent.includes('Firefox/');
+
+const SAFARI = typeof navigator !== 'undefined' && navigator.vendor.startsWith('Apple');
 
 const HEADINGS = 'h3, h4';
 const PARTS = 'li, h3, h4, blockquote, p';
@@ -562,7 +570,7 @@ function boxFor(area: HTMLTextAreaElement): void {
     caretBefore(after);
   };
   const insert = (data: DataTransfer) => {
-    const left: Left = { pictures: 0, tables: 0, underlined: false, nested: false, inside: 0, crossed: 0, marks: 0, notes: 0 };
+    const left: Left = { pictures: 0, tables: 0, underlined: false, nested: false, inside: 0, crossed: 0, marks: 0, notes: 0, deleted: 0 };
     const sent = data.getData('text/html');
     const text = data.getData('text/plain');
     let blocks: Block[];
@@ -680,11 +688,11 @@ function boxFor(area: HTMLTextAreaElement): void {
   let going = false;
   const goOn = (command: 'undo' | 'redo', later = false) => {
     if (going) return;
+    // Safari may take several back at once, and tells about each on the way. Another one in the middle of that goes wrong.
+    if (SAFARI && !later) return void setTimeout(() => goOn(command, true));
     going = true;
     for (let i = 0; i < 5 && between.has(box.innerHTML); i++) run(command);
     going = false;
-    // Safari doesn't take one back while it's telling about another.
-    if (between.has(box.innerHTML)) return void (later || setTimeout(() => goOn(command, true)));
     if (!before || box.innerHTML !== before.html) return;
     said.textContent = '';
     const { from, start, to, end } = before;
