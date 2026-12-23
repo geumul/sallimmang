@@ -183,6 +183,8 @@ test('a new link: twice is once, the old password works until it is used, and an
   const refused = await server.post(at, late);
   assert.equal(refused.status, 422);
   assert.match(says(refused.html), /No new link was made\. Since this page was opened, Bo set a password or got another link\. If a new one is still needed, press the button again\./);
+  // No box to go to, so the keyboard goes to the refusal.
+  assert.match(refused.html, /<div role="alert" tabindex="-1" autofocus>/);
   assert.ok(linkFor(store, secretIn(first.link)));
   // Pressed again, it's one.
   const second = await server.post(at, { form: hidden(refused.html, 'form'), seen: hidden(refused.html, 'seen') });
@@ -225,8 +227,10 @@ test('made an editor: their unused links end, their own stays, and they are out 
   issueToken(store, { name: 'site', access: 'read', types: 'every', by: { person: ana.id, name: 'Ana' } });
 
   const page = says((await server.get(at)).html);
+  assert.match(page, /Ana is an owner\. An editor only adds and changes entries\./);
   assert.match(page, /Links they made that nobody has used stop working: Bo\. Tokens they made keep working: site\./);
   assert.equal((await server.post(at, { kind: 'editor' })).status, 303);
+  assert.match(says((await server.get(at)).html), /Ana is an editor\. An owner also does types, tokens, people and deleting for good\./);
   assert.equal(linkFor(store, secretIn(made.link)), undefined);
   assert.ok(linkFor(store, secretIn(herself.link)));
   assert.ok(linkFor(store, secretIn(chi.link)));

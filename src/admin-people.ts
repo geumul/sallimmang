@@ -12,7 +12,9 @@ const MAY = {
   owner: 'also types, tokens, people and deleting for good',
 } as const;
 
-const alert = (message: string | undefined) => (message === undefined ? '' : html`<div role="alert"><p id="refusal">${message}</p></div>`);
+// `focus` for a refusal that no box can take the keyboard for.
+const alert = (message: string | undefined, focus = false) =>
+  message === undefined ? '' : html`<div role="alert"${focus ? html` tabindex="-1" autofocus` : ''}><p id="refusal">${message}</p></div>`;
 const about = (message: string | undefined) => (message === undefined ? '' : html` aria-describedby="refusal" aria-invalid="true" autofocus`);
 
 const until = ({ made }: Invite): string => personDay(new Date(Date.parse(made) + LINK_DAYS * 24 * 60 * 60 * 1000).toISOString());
@@ -80,13 +82,15 @@ export function personPage(shown: PersonShown, notes: { saved?: boolean; message
   const { name } = person;
   const action = `/admin/people/${person.id}`;
   const other = person.kind === 'owner' ? 'editor' : 'owner';
+  // What they are now, then what the button would make them. The other kind's words alone read as theirs.
+  const now = person.kind === 'owner' ? 'an owner. An editor only adds and changes entries' : 'an editor. An owner also does types, tokens, people and deleting for good';
   const works = you ? 'Your password works until you use it.' : 'Their password works until they use it.';
   return layout(
     name,
     html`<h1>${name}</h1>
 <p><a href="/admin/people">People</a></p>
 ${notes.saved ? status('Saved.') : ''}
-${alert(notes.message)}
+${alert(notes.message, notes.name === undefined)}
 <p>${standing(person, link)}.</p>
 ${
   person.out !== null
@@ -105,8 +109,8 @@ ${
 <h2>What ${you ? 'you' : 'they'} can do</h2>
 ${
   you
-    ? html`<p>Another owner can make you an editor or take you out.</p>`
-    : html`<p>${KIND[other]}: ${MAY[other]}.</p>
+    ? html`<p>You're an owner. Another owner can make you an editor or take you out.</p>`
+    : html`<p>${name} is ${now}.</p>
 ${other === 'editor' && shown.madeFor.length > 0 ? html`<p>Links they made that nobody has used stop working: ${shown.madeFor.join(', ')}.</p>` : ''}
 ${other === 'editor' && shown.tokens.length > 0 ? html`<p>Tokens they made keep working: ${shown.tokens.join(', ')}. You can delete them under <a href="/admin/tokens">Tokens</a>.</p>` : ''}
 <form method="post" action="${action}">
@@ -126,8 +130,8 @@ export function linkMadePage({ id, name }: Person, address: string): Html {
   return layout(
     `A link for ${name}`,
     html`<h1>A link for ${name}</h1>
-<div role="status"><p id="link-about">Send this to ${name}. It works once, for ${LINK_DAYS} days, and anyone who has it can set ${name}'s password. Leave this page and it can't be shown again.</p>
-${onlyHere ? html`<p id="link-here">This address only works on this computer. Open the admin at the address others use and make a new link.</p>` : ''}</div>
+<div role="status"><p id="link-about">Send this to ${name}. It works once, for ${LINK_DAYS} days, and anyone who has it can set ${name}'s password. Leave this page and it can't be shown again.</p></div>
+${onlyHere ? html`<p id="link-here">This address only works on this computer. Open the admin at the address others use and make a new link.</p>` : ''}
 <div class="sheet"><p><label for="link">Link for ${name}</label><br><input id="link" type="text" value="${address}" readonly autofocus aria-describedby="link-about${onlyHere ? ' link-here' : ''}"></p></div>
 <p><a href="/admin/people/${id}">${name}</a> · <a href="/admin/people">People</a></p>`,
     true,
