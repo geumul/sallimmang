@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { openStore, type Data, type FieldDef } from '../src/store.ts';
-import { couldHave, folded, searchEntries, wordsOf } from '../src/search.ts';
+import { plainAsRich, wordsOfRich, writeRich, type Span } from '../src/rich-text.ts';
+import { couldHave, couldHaveMarked, folded, searchEntries, wordsOf } from '../src/search.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -273,4 +274,38 @@ test('no text with the word in it is passed over, however its letters are writte
     if (!couldHave(word)(text)) assert.fail(`${JSON.stringify(word)} isn't seen in ${JSON.stringify(text)}`);
   }
   assert.ok(there > 90_000);
+});
+
+test('nor is one with marks inside the word', () => {
+  const letters = [...'abiIKs*\\[]()#>-1.|! 그물', '\u212a', '\u0301', '\u0307', '\n'];
+  let seed = 170;
+  const random = (below: number) => Math.floor(((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32) * below);
+  let marked = 0;
+  for (let i = 0; i < 50_000; i++) {
+    const text = Array.from({ length: 1 + random(5) }, (): Span => ({
+      text: Array.from({ length: 1 + random(3) }, () => letters[random(letters.length)]).join(''),
+      bold: random(3) === 0,
+      italic: random(3) === 0,
+      ...(random(3) === 0 && { link: 'https://a.example/b' }),
+    }));
+    const stored = writeRich([{ kind: 'paragraph', text }]);
+    for (const word of folded(wordsOfRich(stored)).split(/\s+/)) {
+      if (word === '') continue;
+      if (!couldHaveMarked(word)(stored)) assert.fail(`${JSON.stringify(word)} isn't seen in ${JSON.stringify(stored)}`);
+      if (!stored.includes(word)) marked++;
+    }
+  }
+  assert.ok(marked > 10_000);
+});
+
+test('a divider of stars, or brackets that never close, take no time to look through', async (t) => {
+  const { store } = world(t);
+  store.createType({ key: 'page', label: 'Page', fields: [field('notes', 'long_text'), field('body', 'rich_text')] });
+  for (const text of ['*'.repeat(80), 'a]('.repeat(100_000)]) store.createEntry('page', { notes: text, body: plainAsRich(text) });
+  const start = performance.now();
+  for (const word of ['***********x', 'ab', 'a](a](x', '\\\\\\\\x']) {
+    assert.deepEqual((await searchEntries(store, store.getType('page')!, [word], { limit: 20 }))!.entries, [], word);
+  }
+  // It was minutes.
+  assert.ok(performance.now() - start < 2000, `${performance.now() - start} ms`);
 });

@@ -8,7 +8,7 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 8. It's changed to when the new version first opens your file, with a copy made first as always. 0.5.0 won't
 open it afterwards.
 
-- Searching a type with a lot of long text is quicker.
+- Searching a type with a lot of long or formatted text is quicker.
 - A field can be formatted text: headings, bold, italic, links, lists and quotes. It's written with buttons, and a paste from a
   document keeps what fits. A website gets it as HTML, in `html` next to `data`.
 - A type file can turn publishing on for a type. There's nothing to press yet: it's the groundwork for saving a change
