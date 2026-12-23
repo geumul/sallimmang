@@ -702,7 +702,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   // so one is added after the tag to keep a value that starts with one.
   const multiline = field.kind === 'long_text' || /[\r\n]/.test(value);
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="6" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`

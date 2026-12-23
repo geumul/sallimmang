@@ -110,6 +110,8 @@ legend { font-weight: 700; padding: 0 0.5rem; background: var(--surface); border
 nav ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
 nav form { margin: 0; }
 input, select, textarea, button { font: inherit; }
+/* Long text grows with what is in it, so nobody writes through a slot (#177). Where field-sizing is unknown it is rows. */
+textarea[name^=f_] { field-sizing: content; min-height: 8lh; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: 0.4rem 0.6rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
 [aria-invalid=true] { outline: 2px solid var(--danger); }

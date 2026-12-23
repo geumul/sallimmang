@@ -10,6 +10,7 @@ File layout: 7.
 - A plain Save from an entry form that was open while someone else saved no longer throws the whole save away. A field only
   one of you changed is saved, and a field you both changed to different things is refused, with nothing saved. Put back and
   bring back are as they were.
+- A long text box grows with what you write, so an article isn't read through a six-line window.
 
 ## 0.3.0
 
