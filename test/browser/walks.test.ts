@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import sharp from 'sharp';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
-import { addPerson, makeLink } from '../../src/people.ts';
+import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Store } from '../../src/store.ts';
 import { issueToken } from '../../src/tokens.ts';
@@ -78,6 +78,18 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   // As long as a name can be, and its link is looked at twice: by a stranger, and by who made it.
   const person = must(addPerson(seeded, { name: LONG.slice(0, 60), kind: 'owner' })).person;
   const link = `/admin/link/${makeLink(seeded, person.id, null)}`;
+  // Somebody with one of everything to leave, and the same for somebody who's out.
+  const leaver = async (name: string) => {
+    const { id } = must(addPerson(seeded, { name, kind: 'owner' })).person;
+    const invited = (whose: string) => makeLink(seeded, must(addPerson(seeded, { name: `${name.slice(0, 50)}${whose}`, kind: 'editor' })).person.id, id)!;
+    must(await setPassword(seeded, invited(' in'), 'a long password'));
+    invited(' waiting');
+    issueToken(seeded, { name: LONG, access: 'read', types: 'every', by: { person: id, name } });
+    return id;
+  };
+  const leaving = await leaver(`y${LONG.slice(0, 59)}`);
+  const left = await leaver(`z${LONG.slice(0, 59)}`);
+  seeded.takeOut(left);
   seeded.close();
   const { page, output } = await open(t, path);
 
@@ -124,6 +136,8 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `/admin/tokens/${token.id}/revoke`,
     '/admin/people',
     `/admin/people/${person.id}`,
+    `/admin/people/${leaving}/out`,
+    `/admin/people/${left}`,
     link,
   ];
   for (const url of pages) await visit(url);

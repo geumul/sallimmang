@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
-import { addPerson, foldName, hashPassword, linkFor, logIn, logOut, makeLink, passwordFits, renamePerson, setPassword, whoIs } from '../src/people.ts';
+import { addPerson, foldName, hashPassword, letBackIn, linkFor, logIn, logOut, makeLink, passwordFits, renamePerson, setPassword, whoIs } from '../src/people.ts';
 import { openStore, type Person, type Store } from '../src/store.ts';
 import { hashOf, issueToken } from '../src/tokens.ts';
 import { createType } from '../src/types.ts';
@@ -266,4 +266,18 @@ test('a new name or kind is for somebody who is in, and a name somebody has stay
   assert.ok(!renamePerson(store, ana.id, 'Chi').ok);
   assert.equal(store.changeKind(ana.id, 'editor'), undefined);
   assert.deepEqual(store.listPeople().map(({ name, kind }) => `${name} ${kind}`), ['Ana owner', 'Bo editor']);
+});
+
+test('letting back in is for somebody who is out, by somebody who is in', (t) => {
+  const { store } = opened(t);
+  const [ana, bo] = [add(store, 'Ana'), add(store, 'Bo')];
+  assert.equal(letBackIn(store, ana.id, { kind: 'owner', by: null, secret: 'one' }), undefined);
+  assert.equal(store.getPerson(ana.id)!.kind, 'editor');
+  store.takeOut(ana.id);
+  store.takeOut(bo.id);
+  assert.equal(letBackIn(store, ana.id, { kind: 'owner', by: bo.id, secret: 'two' }), undefined);
+  assert.ok(store.getPerson(ana.id)!.out);
+  assert.equal(letBackIn(store, 99, { kind: 'owner', by: null, secret: 'three' }), undefined);
+  assert.equal(letBackIn(store, ana.id, { kind: 'owner', by: null, secret: 'four' }), 'four');
+  assert.equal(linkFor(store, 'four')?.kind, 'owner');
 });

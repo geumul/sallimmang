@@ -75,12 +75,13 @@ import { cut, entryName, listNames, textIn } from './entry-name.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
 import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
-import { linkMadePage, peoplePage, personPage, type PersonShown } from './admin-people.ts';
+import { linkMadePage, peoplePage, personPage, takeOutPage, tokenMark, type Left, type PersonNotes, type PersonShown } from './admin-people.ts';
 import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
 import {
   addPerson,
   foldName,
+  letBackIn,
   linkFor,
   linkMark,
   logIn,
@@ -96,7 +97,7 @@ import {
   whoIs,
   type Named,
 } from './people.ts';
-import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, TypeRecord, Writer } from './store.ts';
+import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer } from './store.ts';
 import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
@@ -1217,10 +1218,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return linkMade(request, reply, added.person, secret);
   });
 
-  app.get<{ Params: { id: string }; Querystring: { saved?: string } }>('/people/:id', OWNER, async (request, reply) => {
+  type PersonQuery = { saved?: string; out?: string; too?: string; still?: string };
+  app.get<{ Params: { id: string }; Querystring: PersonQuery }>('/people/:id', OWNER, async (request, reply) => {
     const person = personAt(request.params.id);
     if (!person) return sendHtml(reply, 404, notFoundPage());
-    return sendHtml(reply, 200, personPage(personShown(request, person), { saved: request.query.saved === '1' }));
+    const { query } = request;
+    // What happened to the ones who were ticked is looked up: the address only says who.
+    const ticked = (ids: string | undefined) => peopleIn(String(ids ?? '').split(','));
+    const notes = { saved: query.saved === '1', out: query.out === '1', too: ticked(query.too).filter(leftThings), still: ticked(query.still).filter((other) => other.out === null) };
+    return sendHtml(reply, 200, personPage(personShown(request, person), notes));
   });
 
   // Each button sends only what it changes, so a page left open doesn't undo what another owner did meanwhile.
@@ -1228,14 +1234,24 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const person = personAt(request.params.id);
     if (!person) return sendHtml(reply, 404, notFoundPage());
     const form = formOf(request);
-    const refuse = (message: string, name?: string) => sendHtml(reply, 422, personPage(personShown(request, person), { message, name }));
+    const refuse = (message: string, sent: PersonNotes = {}) => sendHtml(reply, 422, personPage(personShown(request, person), { message, ...sent }));
     const saved = () => reply.redirect(`/admin/people/${person.id}?saved=1`, 303);
+    if (form.get('back') !== null) {
+      const kind = form.get('kind') === 'owner' ? 'owner' : 'editor';
+      const secret = secretFor(form.get('form') ?? '', `back ${person.id}`);
+      if (linkFor(store, secret)?.id === person.id && person.kind === kind) return linkMade(request, reply, person, secret);
+      if (person.out === null) return refuse(`${person.name} is in already, so nothing was changed.`);
+      if (form.get('seen') !== linkMark(store, person) || letBackIn(store, person.id, { kind, by: byWhom(request), secret }) === undefined) {
+        return refuse(`${person.name} wasn't let back in. Since this page was opened, they were in and taken out again. If they should be in, press the button again.`, { kind });
+      }
+      return linkMade(request, reply, person, secret);
+    }
     if (person.out !== null) return refuse(`${person.name} was taken out, so nothing was changed.`);
 
     const name = form.get('name');
     if (name !== null) {
       const renamed = renamePerson(store, person.id, name);
-      return renamed.ok ? saved() : refuse(nameRefused(renamed, name), name);
+      return renamed.ok ? saved() : refuse(nameRefused(renamed, name), { name });
     }
     const kind = form.get('kind');
     if (kind === 'owner' || kind === 'editor') {
@@ -1251,6 +1267,67 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     return linkMade(request, reply, person, secret);
   });
+
+  app.get<{ Params: { id: string } }>('/people/:id/out', OWNER, async (request, reply) => {
+    const person = personAt(request.params.id);
+    if (!person) return sendHtml(reply, 404, notFoundPage());
+    // Out already, or it's their own page, which says who can.
+    if (person.out !== null || byWhom(request) === person.id) return reply.redirect(`/admin/people/${person.id}`, 303);
+    return sendHtml(reply, 200, takeOutPage(personShown(request, person)));
+  });
+
+  // From the page that asks, and from the page of somebody who's out, for what they left. Only the first one says `out`, so
+  // the other, left open, doesn't take out somebody who's back in. A second press does nothing and lands on the same page.
+  app.post<{ Params: { id: string } }>('/people/:id/out', OWNER, async (request, reply) => {
+    const person = personAt(request.params.id);
+    if (!person) return sendHtml(reply, 404, notFoundPage());
+    const refuse = (message: string) => sendHtml(reply, 422, personPage(personShown(request, person), { message }));
+    if (byWhom(request) === person.id) return refuse('Another owner has to do that. Nothing was changed.');
+    const form = formOf(request);
+    const out = form.get('out') !== null;
+    const [tokens, people] = [form.getAll('token'), form.getAll('person')];
+    if (!out && tokens.length + people.length === 0) return refuse('Nothing was ticked, so nothing was changed. Tick what should go, then press the button again.');
+    // Only what's on their list now. Somebody ticked who has had another link since isn't.
+    const left = leftBy(request, person);
+    store.transaction(() => {
+      if (out) store.takeOut(person.id);
+      for (const token of left.tokens) if (tokens.includes(tokenMark(token))) store.deleteToken(token.id);
+      for (const other of left.people) if (people.includes(String(other.id))) store.takeOut(other.id);
+    });
+    const ticked = peopleIn(people);
+    const ids = (some: Person[]) => some.map((other) => other.id).join(',');
+    const to = new URLSearchParams(out ? { out: '1' } : { saved: '1' });
+    const [too, still] = [ids(ticked.filter(leftThings)), ids(ticked.filter((other) => other.out === null))];
+    if (too) to.set('too', too);
+    if (still) to.set('still', still);
+    return reply.redirect(`/admin/people/${person.id}?${to}`, 303);
+  });
+
+  const peopleIn = (ids: string[]): Person[] => ids.flatMap((id) => personAt(id) ?? []);
+
+  function tokensBy(person: Person): Token[] {
+    return store.listTokens().filter(({ by }) => by !== null && typeof by === 'object' && 'person' in by && by.person === person.id);
+  }
+
+  function letInBy(person: Person): Person[] {
+    return store.listPeople().filter((other) => other.password?.from === person.id);
+  }
+
+  // Somebody who's out, and what they made is still there.
+  function leftThings(person: Person): boolean {
+    return person.out !== null && (tokensBy(person).length > 0 || letInBy(person).length > 0);
+  }
+
+  function leftBy(request: FastifyRequest, person: Person): Left {
+    const me = byWhom(request);
+    const people = letInBy(person).sort((a, b) => (a.password!.set < b.password!.set ? 1 : -1));
+    return {
+      tokens: tokensBy(person),
+      people: people.filter((other) => other.id !== me),
+      you: people.some((other) => other.id === me),
+      unknown: store.listTokens().some((token) => token.by === null),
+    };
+  }
 
   function personAt(id: string): Person | undefined {
     return /^\d{1,15}$/.test(id) ? store.getPerson(Number(id)) : undefined;
@@ -1274,7 +1351,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       you: byWhom(request) === person.id,
       link: invites.find((invite) => invite.person === person.id),
       madeFor: invites.filter((invite) => invite.by === person.id && invite.person !== person.id).map((invite) => store.getPerson(invite.person)!.name),
-      tokens: store.listTokens().flatMap(({ by, name }) => (by !== null && typeof by === 'object' && 'person' in by && by.person === person.id ? [name] : [])),
+      left: leftBy(request, person),
       form: newForm(),
       seen: linkMark(store, person),
     };
@@ -1285,8 +1362,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (refused.reason === 'long') return `A name takes up to ${NAME_MAX} characters.`;
     if (refused.reason === 'reserved') return 'The pages already use that for something else. Pick another name.';
     const other = store.personNamed(foldName(typed))!;
-    const there = other.out === null ? `There's already someone called ${other.name}.` : `${other.name} was taken out, and the name stays theirs.`;
-    return `${there} Add something to tell them apart.`;
+    if (other.out === null) return `There's already someone called ${other.name}. Add something to tell them apart.`;
+    return `${other.name} was taken out. Let them back in from their page. If it's somebody else, add something to tell them apart.`;
   }
 }
 

@@ -4,7 +4,7 @@
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import { personDay } from './person-time.ts';
-import { LINK_DAYS, type Invite, type Person, type PersonKind } from './store.ts';
+import { LINK_DAYS, type Invite, type Person, type PersonKind, type Token } from './store.ts';
 
 const KIND = { owner: 'Owner', editor: 'Editor' } as const;
 const MAY = {
@@ -23,6 +23,16 @@ function standing(person: Person, link: Invite | undefined): string {
   return `${KIND[person.kind]}. No password yet, ${link ? `link good until ${until(link)}` : 'link ran out'}`;
 }
 
+function kinds(picked: PersonKind = 'editor'): Html {
+  const radio = (kind: PersonKind) =>
+    html`<p><input type="radio" id="kind_${kind}" name="kind" value="${kind}"${picked === kind ? html` checked` : ''}> <label for="kind_${kind}">${KIND[kind]}: ${MAY[kind]}</label></p>`;
+  return html`<fieldset>
+<legend>They are</legend>
+${radio('editor')}
+${radio('owner')}
+</fieldset>`;
+}
+
 export function peoplePage(
   people: readonly Person[],
   links: readonly Invite[],
@@ -32,8 +42,6 @@ export function peoplePage(
   const { message, sent } = options;
   const linkOf = new Map(links.map((link) => [link.person, link]));
   const rows = [...people.filter((person) => person.out === null), ...people.filter((person) => person.out !== null)];
-  const radio = (kind: PersonKind) =>
-    html`<p><input type="radio" id="kind_${kind}" name="kind" value="${kind}"${(sent?.kind ?? 'editor') === kind ? html` checked` : ''}> <label for="kind_${kind}">${KIND[kind]}: ${MAY[kind]}</label></p>`;
   return layout(
     'People',
     html`<h1>People</h1>
@@ -43,11 +51,7 @@ ${alert(message)}
 <form method="post" action="/admin/people">
 <input type="hidden" name="form" value="${options.form}">
 <div class="sheet"><p><label for="name">Name</label><br><input id="name" name="name" type="text" value="${sent?.name ?? ''}" autocomplete="off" required${about(message)}></p></div>
-<fieldset>
-<legend>They are</legend>
-${radio('editor')}
-${radio('owner')}
-</fieldset>
+${kinds(sent?.kind)}
 <p><button class="main">Add and make a link</button></p>
 </form>
 <h2>Who's here</h2>
@@ -62,6 +66,17 @@ ${
   );
 }
 
+// What somebody made that goes on working without them, so a person has to look at it.
+export type Left = {
+  tokens: readonly Token[];
+  // Who's in with a password from a link of theirs, the newest first: they may have opened that link themselves.
+  people: readonly Person[];
+  // Whoever's looking is one of those, and can't take themselves out.
+  you: boolean;
+  // There are tokens nobody knows the maker of.
+  unknown: boolean;
+};
+
 export type PersonShown = {
   person: Person;
   // It's their own page.
@@ -70,13 +85,28 @@ export type PersonShown = {
   link: Invite | undefined;
   // Names: whose links they made that nobody has used, and the tokens they made.
   madeFor: readonly string[];
-  tokens: readonly string[];
+  left: Left;
   form: string;
   seen: string;
 };
 
-export function personPage(shown: PersonShown, notes: { saved?: boolean; message?: string; name?: string } = {}): Html {
-  const { person, you, link } = shown;
+export type PersonNotes = {
+  saved?: boolean;
+  // They were taken out just now.
+  out?: boolean;
+  // Taken out with them, and they made things too.
+  too?: readonly Person[];
+  // Ticked, and still in: their password has come from somebody else's link since.
+  still?: readonly Person[];
+  message?: string;
+  // A refused form, as it was sent.
+  name?: string;
+  kind?: PersonKind;
+};
+
+export function personPage(shown: PersonShown, notes: PersonNotes = {}): Html {
+  if (shown.person.out !== null) return outPage(shown, notes);
+  const { person, you, link, left } = shown;
   const { name } = person;
   const action = `/admin/people/${person.id}`;
   const other = person.kind === 'owner' ? 'editor' : 'owner';
@@ -85,13 +115,10 @@ export function personPage(shown: PersonShown, notes: { saved?: boolean; message
     name,
     html`<h1>${name}</h1>
 <p><a href="/admin/people">People</a></p>
-${notes.saved ? status('Saved.') : ''}
+${done(notes)}
 ${alert(notes.message)}
 <p>${standing(person, link)}.</p>
-${
-  person.out !== null
-    ? ''
-    : html`<form method="post" action="${action}">
+<form method="post" action="${action}">
 <div class="sheet"><p><label for="name">Name</label><br><input id="name" name="name" type="text" value="${notes.name ?? name}" autocomplete="off" required${notes.name === undefined ? '' : about(notes.message)}></p>
 <p><button>Save name</button></p></div>
 </form>
@@ -108,16 +135,111 @@ ${
     ? html`<p>Another owner can make you an editor or take you out.</p>`
     : html`<p>${KIND[other]}: ${MAY[other]}.</p>
 ${other === 'editor' && shown.madeFor.length > 0 ? html`<p>Links they made that nobody has used stop working: ${shown.madeFor.join(', ')}.</p>` : ''}
-${other === 'editor' && shown.tokens.length > 0 ? html`<p>Tokens they made keep working: ${shown.tokens.join(', ')}. You can delete them under <a href="/admin/tokens">Tokens</a>.</p>` : ''}
+${other === 'editor' && left.tokens.length > 0 ? html`<p>Tokens they made keep working: ${left.tokens.map((token) => token.name).join(', ')}. You can delete them under <a href="/admin/tokens">Tokens</a>.</p>` : ''}
 <form method="post" action="${action}">
 <input type="hidden" name="kind" value="${other}">
 <p><button>Make ${name} ${other === 'owner' ? 'an owner' : 'an editor'}</button></p>
-</form>`
-}`
+</form>
+<h2>Take them out</h2>
+<p>For somebody who shouldn't get in any more. You see what that does first.</p>
+<form method="get" action="${action}/out"><button>Take out ${name}</button></form>`
 }`,
     true,
   );
 }
+
+function done({ saved, too = [], still = [] }: PersonNotes, said = saved ? 'Saved.' : ''): Html | string {
+  if (said === '') return '';
+  return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>
+${too.map(({ id, name }) => html`<p>${name} made things too. Check <a href="/admin/people/${id}">${name}'s page</a>.</p>`)}
+${still.map(({ id, name }) => html`<p>${name} is still in: since you opened that page, their password came from somebody else's link. If they should be out, do it on <a href="/admin/people/${id}">${name}'s page</a>.</p>`)}</div>`;
+}
+
+// The page of somebody who's out: what they left, and the way back in.
+function outPage({ person, left, form, seen }: PersonShown, notes: PersonNotes): Html {
+  const { id, name } = person;
+  const { tokens, people } = left;
+  const go = tokens.length === 0 ? 'Take out the ones I ticked' : people.length === 0 ? 'Delete the ones I ticked' : 'Delete and take out what I ticked';
+  return layout(
+    name,
+    html`<h1>${name}</h1>
+<p><a href="/admin/people">People</a></p>
+${done(notes, notes.out ? `${name} is taken out.` : notes.saved ? 'Done.' : '')}
+${alert(notes.message)}
+<p>${standing(person, undefined)}.</p>
+${notes.out ? serverPassword(name) : ''}
+${
+  tokens.length + people.length === 0 && !left.you
+    ? ''
+    : html`<h2>What ${name} left</h2>
+<form method="post" action="/admin/people/${id}/out">
+${leftBoxes(name, left)}
+${tokens.length + people.length === 0 ? '' : html`<p><button>${go}</button></p>`}
+</form>`
+}
+${unknownTokens(left)}
+<h2>Let ${name} back in</h2>
+<p>You get a new link for them, and they choose a new password with it. The old one stays dead.</p>
+<form method="post" action="/admin/people/${id}">
+<input type="hidden" name="back" value="yes">
+<input type="hidden" name="form" value="${form}">
+<input type="hidden" name="seen" value="${seen}">
+${kinds(notes.kind)}
+<p><button>Let ${name} back in</button></p>
+</form>`,
+    true,
+  );
+}
+
+// Asks before somebody's taken out.
+export function takeOutPage({ person, madeFor, left }: PersonShown): Html {
+  const { id, name } = person;
+  return layout(
+    `Take out ${name}?`,
+    html`<h1>Take out ${name}?</h1>
+<p>${name} is logged out on their next click and can't log in. Their name stays on what they saved.</p>
+${madeFor.length > 0 ? html`<p>Their unused links stop working: ${madeFor.join(', ')}.</p>` : ''}
+<form method="post" action="/admin/people/${id}/out">
+<input type="hidden" name="out" value="yes">
+${leftBoxes(name, left)}
+${unknownTokens(left)}
+${serverPassword(name)}
+<p><button>Take out ${name}</button></p>
+</form>
+<p><a href="/admin/people/${id}">Cancel, keep them in</a></p>`,
+    true,
+  );
+}
+
+const serverPassword = (name: string) => html`<p>If ${name} knows the server password, change that too, and check the tokens and links made with it.</p>`;
+
+const unknownTokens = ({ unknown }: Left) =>
+  unknown ? html`<p>Some tokens were made before people had names. Check them under <a href="/admin/tokens">Tokens</a>.</p>` : '';
+
+// None is ticked: the website may run on one of the tokens. A token's box says when it was made too, because a new one can
+// get a deleted one's id, and a page left open must not delete that one instead.
+function leftBoxes(name: string, { tokens, people, you }: Left): Html {
+  return html`${
+    tokens.length === 0
+      ? ''
+      : html`<fieldset>
+<legend>Tokens ${name} made</legend>
+${tokens.map((token) => html`<p><input type="checkbox" id="token_${token.id}" name="token" value="${tokenMark(token)}"> <label for="token_${token.id}">Delete ${token.name}, made ${personDay(token.created)}. Whatever uses it stops working.</label></p>`)}
+</fieldset>`
+  }
+${
+  people.length === 0
+    ? ''
+    : html`<fieldset>
+<legend>People whose password came from a link ${name} made</legend>
+<p>${name} may have used that link themselves.</p>
+${people.map((other) => html`<p><input type="checkbox" id="person_${other.id}" name="person" value="${other.id}"> <label for="person_${other.id}">Take out ${other.name} too, password set ${personDay(other.password!.set)}</label></p>`)}
+</fieldset>`
+}
+${you ? html`<p>Your own password came from a link ${name} made. If they may have used it themselves, ask another owner for a new link.</p>` : ''}`;
+}
+
+export const tokenMark = (token: Token): string => `${token.id} ${token.created}`;
 
 // The only page with the link on it: we keep a hash.
 export function linkMadePage({ id, name }: Person, address: string): Html {

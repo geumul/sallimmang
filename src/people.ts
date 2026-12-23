@@ -48,7 +48,18 @@ export function foldName(name: string): string {
 // when it was a link before. `by`
 // is who that is, null for the admin password. It must never be in an address we log.
 export function makeLink(store: Store, person: number, by: number | null, secret = randomBytes(32).toString('base64url')): string | undefined {
-  if (wasLink(secret) || !store.invite(person, hashOf(secret), by)) return undefined;
+  return handOut(secret, () => store.invite(person, hashOf(secret), by));
+}
+
+// Somebody who was taken out is in again, once they've used the link this makes. Their old password stays dead. Undefined
+// when they aren't out.
+export function letBackIn(store: Store, person: number, options: { kind: PersonKind; by: number | null; secret: string }): string | undefined {
+  const { kind, by, secret } = options;
+  return handOut(secret, () => store.letBackIn(person, kind, hashOf(secret), by));
+}
+
+function handOut(secret: string, write: () => boolean): string | undefined {
+  if (wasLink(secret) || !write()) return undefined;
   handedOut.add(hashOf(secret));
   return secret;
 }
@@ -68,10 +79,11 @@ export function secretFor(form: string, whom: string): string {
   return createHmac('sha256', LINK_KEY).update(JSON.stringify([form, whom])).digest('base64url');
 }
 
-// How things stand for somebody's password. Another one than on the page that was open: a link was used or made meanwhile.
+// How things stand for somebody's password. Another one than on the page that was open: a link was used or made meanwhile,
+// or they were taken out or let back in.
 export function linkMark(store: Store, person: Person): string {
   const link = store.listInvites().find((invite) => invite.person === person.id);
-  return hashOf(JSON.stringify([person.password?.set, link?.hash])).slice(0, 16);
+  return hashOf(JSON.stringify([person.password?.set, link?.hash, person.out])).slice(0, 16);
 }
 
 // Who a link is for. Chat apps open links to draw a preview, so looking doesn't use it up.

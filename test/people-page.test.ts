@@ -153,7 +153,7 @@ test('names that are refused, with what was typed still there', async (t) => {
     ['The  Admin', /The pages already use that for something else\. Pick another name\./],
     ['SOMEONE', /The pages already use that/],
     ['server password', /The pages already use that/],
-    ['dee', /Dee was taken out, and the name stays theirs\. Add something to tell them apart\./],
+    ['dee', /Dee was taken out\. Let them back in from their page\. If it's somebody else, add something to tell them apart\./],
   ] as const) {
     const res = await server.post('/admin/people', { form: 'x', name, kind: 'owner' });
     assert.equal(res.status, 422, name);
@@ -249,14 +249,16 @@ test('your own page: no button to change what you are, and no way around that', 
   assert.equal(store.getPerson(ana.id)!.kind, 'owner');
 });
 
-test('somebody taken out is last on the list, and their page changes nothing', async (t) => {
+test('somebody taken out is last on the list, and nothing about them changes until they are back in', async (t) => {
   const { store, person, server } = await setUp(t);
   const ana = await person('Ana', 'owner');
   await person('Bo', 'editor');
   store.takeOut(ana.id);
   assert.match(says((await server.get('/admin/people')).html), /Bo, EditorAna, Owner\. Taken out \d+ \w+/);
   const at = `/admin/people/${ana.id}`;
-  assert.doesNotMatch((await server.get(at)).html, /action="\/admin\/people/);
+  const page = says((await server.get(at)).html);
+  assert.match(page, /Owner\. Taken out \d+ \w+\. Let Ana back in You get a new link for them, and they choose a new password with it\. The old one stays dead\./);
+  assert.doesNotMatch(page, /What Ana left|Save name|Make a new link/);
   const before = JSON.stringify([store.listPeople(), store.listInvites()]);
   for (const form of [{ name: 'New' }, { kind: 'editor' }, { form: 'x', seen: 'x' }]) {
     const res = await server.post(at, form as unknown as Record<string, string>);
@@ -264,5 +266,150 @@ test('somebody taken out is last on the list, and their page changes nothing', a
     assert.match(says(res.html), /Ana was taken out, so nothing was changed\./);
   }
   assert.equal(JSON.stringify([store.listPeople(), store.listInvites()]), before);
-  for (const id of ['0', '99', '1e0', 'x', '%20']) assert.equal((await server.get(`/admin/people/${id}`)).status, 404, id);
+  for (const id of ['0', '99', '1e0', 'x', '%20']) {
+    assert.equal((await server.get(`/admin/people/${id}`)).status, 404, id);
+    assert.equal((await server.get(`/admin/people/${id}/out`)).status, 404, id);
+    assert.equal((await server.post(`/admin/people/${id}/out`, { out: 'yes' })).status, 404, id);
+  }
+});
+
+const mark = (token: { id: number; created: string }) => `${token.id} ${token.created}`;
+
+test('taking somebody out: the page says what goes with them, nothing is ticked, and what is left stays on their page', async (t) => {
+  const { store, person, server } = await setUp(t);
+  const ana = await person('Ana', 'owner');
+  const bo = await person('Bo', 'owner', ana.id);
+  const cleo = await person('Cleo', 'editor', ana.id);
+  const dee = await person('Dee', 'editor', bo.id);
+  await ana.post('/admin/people', { form: 'for eve', name: 'Eve', kind: 'editor' });
+  const by = { person: ana.id, name: 'Ana' };
+  const site = issueToken(store, { name: 'website', access: 'read', types: 'every', by }).token;
+  const script = issueToken(store, { name: 'script', access: 'read', types: 'every', by }).token;
+  issueToken(store, { name: 'ours', access: 'read', types: 'every', by: 'admin' });
+  const at = `/admin/people/${ana.id}`;
+  assert.match((await server.get(at)).html, new RegExp(`action="${at}/out"><button>Take out Ana<`));
+
+  const ask = await server.get(`${at}/out`);
+  const words = says(ask.html);
+  assert.match(words, /Ana is logged out on their next click and can't log in\. Their name stays on what they saved\. Their unused links stop working: Eve\./);
+  assert.match(words, /Delete website, made \d+ \w+\. Whatever uses it stops working\./);
+  // The newest first.
+  assert.match(words, /Take out Cleo too, password set \d+ \w+ Take out Bo too, password set/);
+  assert.match(words, /If Ana knows the server password, change that too, and check the tokens and links made with it\./);
+  assert.doesNotMatch(words, /before people had names|ours|Dee|Your own password/);
+  assert.doesNotMatch(ask.html, /type="checkbox"[^>]*checked/);
+  assert.equal(store.getPerson(ana.id)!.out, null);
+
+  const form = { out: 'yes', token: mark(site), person: String(bo.id) };
+  const done = await server.post(`${at}/out`, form);
+  assert.equal(done.status, 303);
+  assert.equal((await ana.get('/admin')).status, 303);
+  assert.equal((await bo.get('/admin')).status, 303);
+  assert.equal((await cleo.get('/admin')).status, 200);
+  assert.deepEqual(store.listTokens().map((token) => token.name), ['script', 'ours']);
+  assert.deepEqual(store.listInvites(), []);
+  const after = await server.get(done.to);
+  assert.match(says(after.html), /Ana is taken out\. Bo made things too\. Check Bo's page\./);
+  assert.match(says(after.html), /What Ana left Tokens Ana made Delete script, .* Take out Cleo too, .* Delete and take out what I ticked/);
+
+  // A second press, and the same words.
+  const was = JSON.stringify([store.listPeople(), store.listTokens()]);
+  const twice = await server.post(`${at}/out`, form);
+  assert.equal(twice.to, done.to);
+  assert.equal(JSON.stringify([store.listPeople(), store.listTokens()]), was);
+
+  // What's left, from there. A token made since the page was opened shows up, and nothing goes that wasn't ticked.
+  const none = await server.post(`${at}/out`, {});
+  assert.equal(none.status, 422);
+  assert.match(says(none.html), /Nothing was ticked, so nothing was changed\. Tick what should go, then press the button again\./);
+  const rest = await server.post(`${at}/out`, { token: mark(script), person: String(cleo.id) });
+  assert.match(says((await server.get(rest.to)).html), /Done\. Owner\. Taken out \d+ \w+\. Let Ana back in/);
+  assert.equal((await cleo.get('/admin')).status, 303);
+  assert.equal((await dee.get('/admin')).status, 200);
+  assert.match(says((await server.get(`/admin/people/${bo.id}`)).html), /What Bo left .*Take out Dee too, [^.]* Take out the ones I ticked/);
+});
+
+test('only what somebody made can go with them, and never a token that got the number of one that was asked about', async (t) => {
+  const { store, person, server } = await setUp(t);
+  const ana = await person('Ana', 'owner');
+  const bo = await person('Bo', 'editor', ana.id);
+  const cleo = await person('Cleo', 'editor');
+  const ours = issueToken(store, { name: 'ours', access: 'read', types: 'every' }).token;
+  const hers = issueToken(store, { name: 'hers', access: 'read', types: 'every', by: { person: ana.id, name: 'Ana' } }).token;
+  const at = `/admin/people/${ana.id}/out`;
+  assert.match(says((await server.get(at)).html), /Some tokens were made before people had names\. Check them under Tokens\./);
+  await server.post(at, { out: 'yes', token: mark(ours), person: String(cleo.id) });
+  await server.post(at, { token: `${hers.id} 2026-01-01T00:00:00.000Z` });
+  assert.equal(store.listTokens().length, 2);
+  assert.equal((await cleo.get('/admin')).status, 200);
+
+  // Bo got another link while the page was open: whoever has Ana's can't get in with it any more.
+  assert.ok((await setPassword(store, makeLink(store, bo.id, null)!, GOOD)).ok);
+  const late = await server.post(at, { person: String(bo.id) });
+  assert.equal(store.getPerson(bo.id)!.out, null);
+  assert.match(says((await server.get(late.to)).html), /Done\. Bo is still in: since you opened that page, their password came from somebody else's link\. If they should be out, do it on Bo's page\./);
+  // The address says who, and what's said is looked up.
+  assert.doesNotMatch(says((await server.get(`/admin/people/${ana.id}?out=1&too=${cleo.id},x,99&still=${ana.id}`)).html), /made things|still in/);
+});
+
+test('nobody takes themselves out, and somebody let in by who they take out hears it', async (t) => {
+  const { store, person } = await setUp(t);
+  const ana = await person('Ana', 'owner');
+  const bo = await person('Bo', 'owner', ana.id);
+  assert.equal((await bo.get(`/admin/people/${bo.id}/out`)).to, `/admin/people/${bo.id}`);
+  const self = await bo.post(`/admin/people/${bo.id}/out`, { out: 'yes' });
+  assert.equal(self.status, 422);
+  assert.match(says(self.html), /Another owner has to do that\. Nothing was changed\./);
+  const ask = await bo.get(`/admin/people/${ana.id}/out`);
+  assert.match(says(ask.html), /Your own password came from a link Ana made\. If they may have used it themselves, ask another owner for a new link\./);
+  assert.doesNotMatch(ask.html, /name="person"/);
+  await bo.post(`/admin/people/${ana.id}/out`, { out: 'yes', person: String(bo.id) });
+  assert.ok(store.getPerson(ana.id)!.out);
+  assert.equal(store.getPerson(bo.id)!.out, null);
+  assert.equal((await bo.get(`/admin/people/${ana.id}/out`)).to, `/admin/people/${ana.id}`);
+  assert.doesNotMatch((await bo.get(`/admin/people/${ana.id}`)).html, /I ticked/);
+});
+
+test('let back in: a kind, a new link, the old password dead, and an old page lets nobody in', async (t) => {
+  const { store, person, server } = await setUp(t);
+  const ana = await person('Ana', 'owner');
+  const at = `/admin/people/${ana.id}`;
+  const back = (html: string, kind = 'editor') => ({ back: 'yes', kind, form: hidden(html, 'form'), seen: hidden(html, 'seen') });
+  await server.post(`${at}/out`, { out: 'yes' });
+  const [page, other] = [await server.get(at), await server.get(at)];
+  assert.match(page.html, /value="editor" checked/);
+  const made = await server.post(at, back(page.html));
+  assert.equal(made.status, 200);
+  assert.equal((await server.post(at, back(page.html))).link, made.link);
+  assert.equal(store.getPerson(ana.id)!.kind, 'editor');
+  assert.equal(await logIn(store, 'Ana', GOOD), undefined);
+  assert.equal((await ana.get('/admin')).status, 303);
+
+  // Another owner had the page open too, or Back and the other kind.
+  for (const form of [back(other.html), back(page.html, 'owner')]) {
+    const res = await server.post(at, form);
+    assert.equal(res.status, 422);
+    assert.match(says(res.html), /Ana is in already, so nothing was changed\./);
+  }
+  assert.ok(linkFor(store, secretIn(made.link)));
+  // What they left, on a page still open from when they were out: it doesn't take them out again.
+  assert.equal((await server.post(`${at}/out`, { token: '1 x' })).status, 303);
+  assert.equal(store.getPerson(ana.id)!.out, null);
+
+  // Used, out again, and then the page with the link is loaded again, or the other one's button pressed.
+  assert.ok((await setPassword(store, secretIn(made.link), 'another long one')).ok);
+  assert.ok(await logIn(store, 'Ana', 'another long one'));
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  await server.post(`${at}/out`, { out: 'yes' });
+  for (const form of [back(page.html, 'owner'), back(other.html, 'owner')]) {
+    const res = await server.post(at, form);
+    assert.equal(res.status, 422);
+    assert.match(says(res.html), /Ana wasn't let back in\. Since this page was opened, they were in and taken out again\. If they should be in, press the button again\./);
+    assert.match(res.html, /value="owner" checked/);
+  }
+  assert.ok(store.getPerson(ana.id)!.out);
+  assert.equal(linkFor(store, secretIn(made.link)), undefined);
+  const again = await server.post(at, back((await server.get(at)).html, 'owner'));
+  assert.ok((await setPassword(store, secretIn(again.link), GOOD)).ok);
+  assert.equal(store.getPerson(ana.id)!.kind, 'owner');
 });

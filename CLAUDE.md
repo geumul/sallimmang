@@ -59,7 +59,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     sallimmang makes has no links and no logins in it, or putting one back lets somebody in who was taken out. Whether a
     login still counts is looked up on every click. The admin password isn't a person and is never in the file.
     A link's secret is in its address, so `app.ts` keeps it out of the log. Whoever made a link can open it, so an owner
-    who's made an editor loses the ones nobody used.
+    who's made an editor loses the ones nobody used, and one that was made is never made again (`handedOut`). Somebody who's
+    let back in starts over: a kind, a link, and the old password dead.
 
 ## Rules for the code
 

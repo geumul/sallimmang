@@ -1063,6 +1063,16 @@ export class Store {
     });
   }
 
+  // The way back for somebody who's out, with the first link in the same go. False when they aren't out, or `by` is.
+  letBackIn(id: number, kind: PersonKind, hash: string, by: number | null): boolean {
+    return this.transaction(() => {
+      if (!this.#personRow('id = ? AND out IS NOT NULL', id)) return false;
+      if (by !== null && !this.#personRow('id = ? AND out IS NULL', by)) return false;
+      this.#db.prepare('UPDATE person SET out = NULL, kind = ? WHERE id = ?').run(kind, id);
+      return this.invite(id, hash, by);
+    });
+  }
+
   // A link to set a password with, instead of the one there was. Changes nothing for the person until it's used. `by` is
   // who made it, null for the server password. False when there's nobody to make it for, or `by` was taken out before the
   // form they sent had arrived.
