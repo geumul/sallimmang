@@ -202,7 +202,7 @@ test('one that doesn\'t fit its type any more is put back through the form, and 
   assert.equal(asked.status, 422);
   assert.match(asked.page, /<h1>Put back an earlier Recipe save<\/h1>/);
   assert.match(asked.page, /Not put back yet\. 2 things to put right\./);
-  assert.match(asked.page, /which is deleted too\. Bring that back first, from the deleted Person entries, then put this back\./);
+  assert.match(asked.page, /which is deleted\. Bring that back first, from the deleted Person entries, then put this back\./);
   assert.match(asked.page, /&quot;Soup&quot; isn&#39;t a choice for &quot;Course&quot; any more\./);
   assert.ok(asked.page.includes(`<form method="post" action="${url}"`), asked.page);
   assert.match(asked.page, element('button', 'Save and put back'));

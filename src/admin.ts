@@ -422,7 +422,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       why.set(
         field.key,
         target
-          ? `"${field.label}" was "${entryName(store, picker.target, target.entry, 'every')}", which is deleted too. ` +
+          ? `"${field.label}" was "${entryName(store, picker.target, target.entry, 'every')}", which is deleted${putting === undefined ? ' too' : ''}. ` +
               `Bring that back first, from the deleted ${picker.target.label} entries, then ${then}. ` +
               `Or ${rest.charAt(0).toLowerCase()}${rest.slice(1)}`
           : `What "${field.label}" pointed at isn't in "${picker.target.label}" any more. ${rest}`,

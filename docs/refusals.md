@@ -487,7 +487,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not put back yet. 1 thing to put right.
 >
-> - "Cook" was "Ana", which is deleted too. Bring that back first, from the deleted Person entries, then put this back. Or pick another, or leave it at No answer yet.
+> - "Cook" was "Ana", which is deleted. Bring that back first, from the deleted Person entries, then put this back. Or pick another, or leave it at No answer yet.
 
 **Putting back after someone else saved**
 
