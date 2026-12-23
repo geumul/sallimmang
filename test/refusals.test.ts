@@ -454,6 +454,25 @@ async function collect(t: TestContext): Promise<string> {
     say('A deleted entry that has since been deleted for good', await back(soup.id));
   }
 
+  section('Earlier saves');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
+    const cook: FieldChange = { label: 'Cook', kind: 'reference', required: false, target: 'person' };
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, cook] }).ok);
+    const ana = createEntry(store, 'person', { name: 'Ana' });
+    assert.ok(ana.ok);
+    const soup = addRecipe(store, { title: 'Soup', cook: ana.entry.id });
+    assert.ok(updateEntry(store, 'recipe', soup.id, 1, { cook: null }).ok);
+    assert.ok(deleteEntry(store, 'person', ana.entry.id, 1, 'every').ok);
+    const saves = `/admin/types/recipe/entries/${soup.id}/saves`;
+    say('Putting back a save that points at an entry deleted since', await admin('POST', `${saves}/1`, { form: { version: '2' } }));
+    assert.ok(updateEntry(store, 'recipe', soup.id, 2, { title: 'Stew' }).ok);
+    say('Putting back after someone else saved', await admin('POST', `${saves}/1`, { form: { version: '2' } }));
+    say('Deleting earlier saves after someone else saved', await admin('POST', `${saves}/remove`, { form: { version: '2' } }));
+    say('A save that is not there any more', await admin('GET', `${saves}/99`));
+  }
+
   section('Admin: pasting rows from a spreadsheet');
   {
     const { admin, store, send, statusOn } = await world(t);

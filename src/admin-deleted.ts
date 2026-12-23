@@ -13,7 +13,7 @@ function when({ at, by }: Deleted): Html {
   return html`<time datetime="${at}">${personTime(at)}</time>${by === null ? '' : ` ${who(by)}`}`;
 }
 
-function who(by: Writer): string {
+export function who(by: Writer): string {
   return by === 'admin' ? 'in the admin' : `by the token ${by.token}`;
 }
 
