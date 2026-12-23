@@ -221,12 +221,13 @@ test('huge entries are read a few at a time', async (t) => {
 for (const [who, leave] of [
   ['a person who leaves', async (app: ReturnType<typeof buildApp>, asked: AbortController) => asked.abort()],
   ['a stop', async (app: ReturnType<typeof buildApp>) => void app.close()],
-] as const) {
-  test(`${who} ends a search that is still going`, async (t) => {
+] as const) for (const what of ['search', 'find'] as const) {
+  test(`${who} ends a ${what} that is still going`, async (t) => {
     const { store, add } = world(t);
     store.transaction(() => {
       for (let i = 0; i < 20_000; i++) add({ title: `Dish ${i}` });
     });
+    store.createType({ key: 'menu', label: 'Menu', fields: [field('starter', 'reference', { target: 'recipe' })] });
     const app = buildApp({ store, password: PASSWORD, wrongGuessDelayMs: 0 });
     const base = await app.listen({ port: 0, host: '127.0.0.1' });
     t.after(() => app.close());
@@ -235,7 +236,11 @@ for (const [who, leave] of [
     const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
     const reads = t.mock.method(store, 'entriesBySaved');
     const asked = new AbortController();
-    const search = fetch(`${base}/admin/types/recipe/entries?q=nowhere`, { headers: { cookie }, signal: asked.signal });
+    const list = `${base}/admin/types/recipe/entries`;
+    const search =
+      what === 'search'
+        ? fetch(`${list}?q=nowhere`, { headers: { cookie }, signal: asked.signal })
+        : fetch(`${base}/admin/types/menu/entries`, { method: 'POST', headers: { ...headers, cookie }, signal: asked.signal, body: new URLSearchParams({ q_starter: 'nowhere', find: 'starter' }) });
     const refused = assert.rejects(search);
     while (reads.mock.callCount() < 5) await new Promise((resolve) => setImmediate(resolve));
     await leave(app, asked);

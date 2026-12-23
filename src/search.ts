@@ -7,6 +7,7 @@
 
 import { dayTimeShown } from './day-time.ts';
 import { namesOf, textIn } from './entry-name.ts';
+import { letOthersIn, readSome, type Placed } from './read-some.ts';
 import type { Entry, EntryPage, FieldDef, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
 
@@ -27,14 +28,6 @@ export function folded(text: string): string {
   return text.normalize('NFC').toLowerCase();
 }
 
-// How much is read before the others get a turn, whichever comes first: a word that's nowhere in 60,000 articles held
-// everybody up for most of a second (#171). What they point at is read along with them, and only that: a search that's
-// done after twenty entries shouldn't read the hundred thousand people somebody could have booked.
-const ROWS_AT_ONCE = 200;
-const TEXT_AT_ONCE = 512 * 1024;
-
-type Found = { entry: Entry; seq: number };
-
 // One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
 // word is quick; a word that's nowhere reads them all.
 //
@@ -50,22 +43,22 @@ export async function searchEntries(
   const wanted = words.map(folded);
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   // More than fit: then there is a next page.
-  const found: Found[] = [];
+  const found: Placed[] = [];
   let newest = 0;
   let before = options.before;
   for (;;) {
-    const some = readSome(store, type.key, fields, before);
+    const some = readSome(store.entriesBySaved(type.key, before), fields);
     if (some.length === 0) break;
     newest ||= some[0]!.seq;
     found.push(...matching(store, fields, wanted, some));
     if (found.length > limit) break;
     before = some.at(-1)!.seq;
-    await new Promise((resolve) => setImmediate(resolve));
+    await letOthersIn();
     if (gone?.()) return undefined;
   }
 
   // Nobody gets in between from here on. An entry saved meanwhile has moved to the top, which is the first page's.
-  const since: Found[] = [];
+  const since: Placed[] = [];
   if (options.before === undefined) {
     for (const one of store.entriesBySaved(type.key)) {
       if (one.seq <= newest) break;
@@ -78,18 +71,7 @@ export async function searchEntries(
   return { entries: shown.map(({ entry }) => entry), next: last?.seq ?? null };
 }
 
-function readSome(store: Store, typeKey: string, fields: readonly FieldDef[], before: number | undefined): Found[] {
-  const some: Found[] = [];
-  let size = 0;
-  for (const one of store.entriesBySaved(typeKey, before)) {
-    some.push(one);
-    for (const { key } of fields) size += textIn(one.entry.data, key).length;
-    if (some.length >= ROWS_AT_ONCE || size >= TEXT_AT_ONCE) break;
-  }
-  return some;
-}
-
-function matching(store: Store, fields: readonly FieldDef[], wanted: readonly string[], some: readonly Found[]): Found[] {
+function matching(store: Store, fields: readonly FieldDef[], wanted: readonly string[], some: readonly Placed[]): Placed[] {
   const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, some.map(({ entry }) => entry)) : new Map<string, string>();
   return some.filter(({ entry }) => {
     // A line break between two fields: no word has one in it, so none is found half in one field and half in the next.

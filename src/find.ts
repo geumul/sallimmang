@@ -2,6 +2,7 @@
 // hold gets a box and a Find button on the form instead.
 
 import { namesOf, textIn } from './entry-name.ts';
+import { letOthersIn, readSome } from './read-some.ts';
 import { folded, wordsOf } from './search.ts';
 import type { Entry, Store, TypeRecord } from './store.ts';
 
@@ -10,17 +11,12 @@ export const FOUND_SHOWN = 20;
 
 export type Found = { entries: Entry[]; more: boolean };
 
-// How much is read before everybody else gets a turn, whichever comes first.
-const ROWS_AT_ONCE = 200;
-const TEXT_AT_ONCE = 512 * 1024;
-
-type Seen = { entry: Entry; seq: number };
-
 // The entries whose name has every word in it, newest saved first. One whose name is exactly what was typed comes ahead of
 // them however old it is: "Whitby" can't be narrowed down from "Whitby Library". That takes reading every name, so it
 // reads a few hundred at a time and lets other requests in between. People go on saving meanwhile, so at the end it looks at
 // what moved: what's offered is right for when it's handed over. No words is the newest entries.
-export async function findByName(store: Store, type: TypeRecord, typed: string): Promise<Found> {
+// Undefined when `gone` says nobody is waiting for it any more.
+export async function findByName(store: Store, type: TypeRecord, typed: string, gone?: () => boolean): Promise<Found | undefined> {
   const wanted = wordsOf(typed).map(folded);
   if (wanted.length === 0) {
     const page = store.listEntries(type.key, { limit: FOUND_SHOWN });
@@ -51,7 +47,7 @@ export async function findByName(store: Store, type: TypeRecord, typed: string):
   let newest = 0;
   let before: number | undefined;
   for (;;) {
-    const some = readSome(store, type, before);
+    const some = readSome(store.entriesBySaved(type.key, before), type.fields);
     if (some.length === 0) break;
     newest ||= some[0]!.seq;
     for (const match of matching(some.map(({ entry }) => entry))) {
@@ -60,7 +56,8 @@ export async function findByName(store: Store, type: TypeRecord, typed: string):
       else dropped = true;
     }
     before = some.at(-1)!.seq;
-    await new Promise<void>((resume) => setImmediate(resume));
+    await letOthersIn();
+    if (gone?.()) return undefined;
   }
 
   // Nobody gets in between from here on. What was saved meanwhile has moved to the top, and what was deleted is gone.
@@ -78,15 +75,4 @@ export async function findByName(store: Store, type: TypeRecord, typed: string):
     ...others.filter(still),
   ];
   return { entries: all.slice(0, FOUND_SHOWN), more: dropped || all.length > FOUND_SHOWN };
-}
-
-function readSome(store: Store, type: TypeRecord, before: number | undefined): Seen[] {
-  const some: Seen[] = [];
-  let size = 0;
-  for (const one of store.entriesBySaved(type.key, before)) {
-    some.push(one);
-    for (const { key } of type.fields) size += textIn(one.entry.data, key).length;
-    if (some.length >= ROWS_AT_ONCE || size >= TEXT_AT_ONCE) break;
-  }
-  return some;
 }

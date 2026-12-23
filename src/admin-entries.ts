@@ -136,8 +136,9 @@ export async function pickersOf(
   store: Store,
   type: TypeRecord,
   // What each box holds, the words to find with, and the entry as someone else saved it.
-  { values, finding, current }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry },
-): Promise<Map<string, Picker>> {
+  // `gone` says nobody is waiting for it any more, and then there's nothing.
+  { values, finding, current, gone }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry; gone?: () => boolean },
+): Promise<Map<string, Picker> | undefined> {
   // Two fields may point at the same type, so each type's list is made once.
   const made = new Map<string, Picker>();
   const pickers = new Map<string, Picker>();
@@ -154,7 +155,8 @@ export async function pickersOf(
       continue;
     }
     const words = finding?.words.get(field.key);
-    const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words);
+    const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words, gone);
+    if (!result) return undefined;
     const found = result.entries.map((entry) => entry.id);
     const named = [values.get(field.key)?.trim() ?? '', textIn(current?.data, field.key), ...found];
     const shown = [...new Set(named)].flatMap((id) => store.getEntry(target.key, id) ?? []);

@@ -137,7 +137,7 @@ test('what somebody else saved is shown by name, though the page never listed it
 test('a name longer than a list shows is found by its last word', async (t) => {
   const { store, add } = await bigWorld(t);
   const long = add('person', { name: `${'word '.repeat(30)}harbour` });
-  const found = await findByName(store, store.getType('person')!, 'harbour');
+  const found = (await findByName(store, store.getType('person')!, 'harbour'))!;
   assert.deepEqual(found.entries.map((entry) => entry.id), [long.id]);
 });
 
@@ -146,7 +146,7 @@ test('an entry with no words of its own is found by what it points at', async (t
   assert.ok(createType(store, { label: 'Booking', fields: [{ label: 'Who', kind: 'reference', target: 'person', required: false }, { label: 'Note', kind: 'text', required: false }] }).ok);
   const bare = add('booking', { who: add('person', { name: 'Harbour Ann' }).id });
   const worded = add('booking', { who: add('person', { name: 'Harbour Bo' }).id, note: 'Lunch' });
-  const found = async (words: string) => (await findByName(store, store.getType('booking')!, words)).entries.map((entry) => entry.id);
+  const found = async (words: string) => (await findByName(store, store.getType('booking')!, words))!.entries.map((entry) => entry.id);
   assert.deepEqual(await found('harbour'), [bare.id]);
   assert.deepEqual(await found('lunch'), [worded.id]);
 });
@@ -161,7 +161,7 @@ test('other requests get a turn while every name is read', async (t) => {
     setImmediate(tick);
   };
   setImmediate(tick);
-  const found = await findByName(store, store.getType('person')!, 'no such name');
+  const found = (await findByName(store, store.getType('person')!, 'no such name'))!;
   done = true;
   assert.deepEqual(found, { entries: [], more: false });
   assert.ok(turns >= 2, String(turns));
@@ -210,7 +210,7 @@ test('what was saved or deleted while it looked is as it is when it answers', as
   change(29, 'Harbour'); // not read yet
   change(28, 'Whitby Library 28');
   assert.ok(store.deleteEntry('person', ids[0]!, 1).ok); // the exact one
-  const found = await search;
+  const found = (await search)!;
   const names = found.entries.map((entry) => entry.data.name);
   assert.deepEqual(names.slice(0, 3), ['Whitby Library 28', 'Whitby Pier', 'Whitby Library 27']);
   assert.equal(names.length, 20);
@@ -227,7 +227,7 @@ test('one that was read and then saved or deleted is offered once, or not at all
   assert.ok(store.updateEntry('person', ids[245]!, 1, { name: 'Person 245' }).ok);
   assert.ok(store.updateEntry('person', ids[244]!, 1, { name: 'Somebody' }).ok);
   assert.ok(store.deleteEntry('person', ids[243]!, 1).ok);
-  const found = await search;
+  const found = (await search)!;
   assert.deepEqual(found.entries.map((entry) => entry.data.name), [245, 249, 248, 247, 246, 242, 241, 240, 224, 124].map((i) => `Person ${i}`));
   assert.equal(found.more, false);
 });
@@ -241,7 +241,7 @@ test('deleted after it was read: the next one takes its place, and the exact one
     const search = findByName(store, type, 'ferry');
     await new Promise((resolve) => setImmediate(resolve));
     for (const { id } of entries) assert.ok(store.deleteEntry('person', id, 1).ok);
-    const found = await search;
+    const found = (await search)!;
     return { names: found.entries.map((entry) => entry.data.name), more: found.more };
   };
   const one = await gone(exact, matches[24]!);

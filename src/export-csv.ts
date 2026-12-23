@@ -13,6 +13,7 @@ import { pictureIn } from './admin-picture.ts';
 import { dayTimeShown } from './day-time.ts';
 import { textIn } from './entry-name.ts';
 import { pictureUrl } from './pictures.ts';
+import { letOthersIn, readSome } from './read-some.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 
 // Kinds whose cells are text, so a quote goes on them and paste takes it off again.
@@ -91,11 +92,6 @@ function namedBy(target: TypeRecord): FieldDef | undefined {
   return target.fields.find((field) => !field.hidden && field.kind === 'text');
 }
 
-// How much is read before the others get a turn: whichever comes first, so that neither many small entries nor a few huge
-// ones hold everybody up.
-const ROWS_AT_ONCE = 200;
-const TEXT_AT_ONCE = 512 * 1024;
-
 // People go on working while this runs, so an entry is as it is when its turn comes. The columns are the ones there were at
 // the start; the type is read again each time, for a choice that's been added since. If a name goes missing halfway, it
 // throws, and the browser says the download failed: better than a file with a hole in it that nobody was told about.
@@ -104,22 +100,15 @@ async function* pieces(store: Store, typeKey: string, columns: readonly string[]
   let piece = BOM + rowOf(fieldsOf(store, typeKey, columns).map((field) => field.label));
   while (after !== undefined) {
     const fields = fieldsOf(store, typeKey, columns);
-    const entries: Entry[] = [];
-    let size = 0;
-    let last: number | undefined;
-    for (const { entry, seq } of store.entriesByCreated(typeKey, after)) {
-      entries.push(entry);
-      last = seq;
-      for (const { key } of fields) size += textIn(entry.data, key).length;
-      if (entries.length >= ROWS_AT_ONCE || size >= TEXT_AT_ONCE) break;
-    }
+    const some = readSome(store.entriesByCreated(typeKey, after), fields);
+    const entries = some.map(({ entry }) => entry);
     const names = namesFor(store, fields, entries);
     for (const { data } of entries) piece += rowOf(fields.map((field) => cellOf(field, data, names.get(field.key), site)));
     if (piece !== '') yield piece;
     piece = '';
-    after = last;
+    after = some.at(-1)?.seq;
     // A stream that's read quickly would otherwise never let anybody else in.
-    await new Promise((resolve) => setImmediate(resolve));
+    await letOthersIn();
   }
 }
 
