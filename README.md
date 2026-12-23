@@ -64,7 +64,8 @@ these fields. Leave the Key lines closed.
 | Method | Long text | |
 
 Press **Make type**. Each field now has a key: `title`, `cook_time`, `method`. Scripts use the keys, people see the labels.
-For a type of your own, open a field on the type's page to see its key.
+To see a key later, as you will for a type of your own, go to **Types**, choose **Change Recipe** (or whatever yours is
+called) and open the field.
 
 **5. Add a recipe.** On the page you're on, choose **Entries of this type**, then **Add an entry**. Fill in the title and
 the cook time, in minutes, just the number. Press **Add entry**.
@@ -106,13 +107,17 @@ That's your recipe.
 
   const response = await fetch(`${sallimmang}/api/types/recipe/entries`, {
     headers: { authorization: `Bearer ${token}` },
+  }).catch((error) => {
+    document.body.append("Can't reach sallimmang. Is it still running?");
+    throw error;
   });
   const body = await response.json();
   if (!response.ok) document.body.append(body.error.message);
 
   for (const { data } of body.entries ?? []) {
     const item = document.createElement('li');
-    item.textContent = `${data.title}, ${data.cook_time} minutes`;
+    item.textContent = data.title;
+    if (data.cook_time !== null) item.textContent += `, ${data.cook_time} minutes`;
     // Shows a picture if you give Recipe a field called Photo, of kind Picture.
     if (data.photo) {
       const picture = new Image(240);
