@@ -568,6 +568,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Row 2, "Tester": it says "Ana". More than one "Person" has that as its "Name", so there's no telling which you mean. Rename one of them in "Person" first.
 
+**The button that adds, pressed again**
+
+> Rows from that paste page were added before, so nothing was added now. Look through the entries, and change one here if it needs fixing. To add other rows, choose Paste from a spreadsheet.
+
 **Too much text in one paste**
 
 > Nothing was added. That's too much for one paste, so copy fewer rows at a time.

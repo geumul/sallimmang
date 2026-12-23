@@ -84,7 +84,20 @@ async function world(t: TestContext) {
     return [error.message, ...error.fields.map((field) => `- ${field.message}`)].join('\n');
   }
 
-  return { store, admin, api, close };
+  // A form that is not refused, and the line a page says something happened with.
+  const send = (url: string, values: Form) =>
+    app.inject({
+      method: 'POST',
+      url,
+      headers: { host: HOST, origin: `http://${HOST}`, cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      payload: form(values),
+    });
+  async function statusOn(url: string): Promise<string> {
+    const res = await app.inject({ method: 'GET', url, headers: { host: HOST, cookie } });
+    return wordsOn(`<main>${res.body.match(/<div role="status"[^>]*>([\s\S]*?)<\/div>/)![1]!}</main>`);
+  }
+
+  return { store, admin, api, close, send, statusOn };
 }
 
 // What the page says about the refusal: the paragraphs and field messages of its alert, or of the whole page
@@ -404,7 +417,7 @@ async function collect(t: TestContext): Promise<string> {
 
   section('Admin: pasting rows from a spreadsheet');
   {
-    const { admin, store } = await world(t);
+    const { admin, store, send, statusOn } = await world(t);
     assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
     for (const name of ['Ana', 'Ana', 'Kim']) assert.ok(createEntry(store, 'person', { name }).ok);
     assert.ok(createType(store, { label: 'Box', fields: [{ label: 'Full', kind: 'yes_no', required: false }] }).ok);
