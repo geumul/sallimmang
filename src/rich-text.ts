@@ -351,6 +351,10 @@ export function wordsOfRich(stored: string): string {
     .replace(/\\(.)|\*+|\[|\]\([^)]*\)/g, '$1');
 }
 
+// What can stand between two letters of a word in a text that's kept, as a pattern: the end of a link, bold and italic going on or
+// off, the start of a link, a \ in front of a real mark. In that order, because writeRich writes them so.
+export const MARKS_BETWEEN = String.raw`(?:\]\([^)]*\))?\*{0,3}\[?\\?`;
+
 export function richHtml(blocks: readonly Block[]): Html {
   return html`${blocks.map((block) => {
     switch (block.kind) {
