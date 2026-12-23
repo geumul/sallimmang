@@ -15,7 +15,7 @@ import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
-import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord } from './store.ts';
+import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList } from './admin-saves.ts';
@@ -61,6 +61,8 @@ export type EntryForm = {
   newId?: string;
   failure?: EntryFailure;
   saved?: boolean;
+  // What the other person changed and was kept, said after a save (movedLines).
+  moved?: Html;
   // The entry just added, named above the blank form for the next one.
   added?: { id: string; name: string };
   // How many entries the type has, said next to that name: somebody typing in a stack of them counts.
@@ -160,6 +162,47 @@ export function contentsOf(store: Store, type: TypeRecord, entry: Entry): [label
     return text === undefined ? [] : [[label, field.kind === 'reference' ? text : cut(text.trim(), 80)]];
   });
   return [...fields, ['Saved', personTime(entry.updatedAt)]];
+}
+
+// Who made a save the page says changed a field: a name (`the admin`, a person, `the token website`, or `someone` when
+// it isn't known), or `you`, the person reading the page, whose own save is said as `your own save`.
+export type Saver = { name: string } | 'you';
+
+export function writtenBy(by: Writer | null, you?: number): Saver {
+  if (by === null) return { name: 'someone' };
+  if (by === 'admin') return { name: 'the admin' };
+  if ('person' in by) return by.person === you ? 'you' : { name: by.name };
+  return { name: `the token ${by.token}` };
+}
+
+// Text that is the field's own words is in quotes: a text, a choice's label, a reference's name. A number, yes or no
+// and a date are not. Line breaks stay line breaks.
+const QUOTED = ['text', 'long_text', 'choice', 'reference'];
+function linesOf(text: string): Html {
+  return html`${text.split(/\r?\n/).map((line, i) => (i === 0 ? line : html`<br>${line}`))}`;
+}
+function said(field: FieldDef, text: string): Html {
+  return QUOTED.includes(field.kind) ? html`“${linesOf(text)}”` : linesOf(text);
+}
+
+// What the other person changed, and was kept, said on the entry's page after a save (#127 clauses 9, 13 and 14). One
+// line each. Long text is a short line, with the new text closed under it. A field that's gone since is not named.
+// Undefined when none of the fields is one the form shows.
+export function movedLines(store: Store, type: TypeRecord, entry: Entry, keys: readonly string[], who: Saver): Html | undefined {
+  const fields = visibleFieldsOf(type).filter((field) => keys.includes(field.key));
+  if (fields.length === 0) return undefined;
+  const own = who === 'you';
+  const by = own ? 'your own save' : who.name;
+  const ago = own ? 'after you opened this' : 'while you had this open';
+  const tail = own ? `from ${by} ${ago}.` : `changed by ${by} ${ago}.`;
+  return html`${fields.map((field) => {
+    const text = field.kind === 'picture' ? undefined : filledAs(store, field, entry.data)?.trim();
+    if (field.kind === 'picture') return html`<p>${field.label} was changed by ${by} ${ago}.</p>`;
+    if (text === undefined) return html`<p>${field.label} is empty now, ${tail}</p>`;
+    if (text.length <= 80) return html`<p>${field.label} is ${said(field, text)} now, ${tail}</p>`;
+    return html`<p>${field.label} was changed by ${by} ${ago}.</p>
+<details><summary>Show the new ${field.label}</summary><p>${linesOf(text)}</p></details>`;
+  })}`;
 }
 
 // What a person reads for one filled field: a choice by its label, a reference by name. Nothing for an empty one. A
@@ -520,6 +563,14 @@ export const BACK = {
   cleared: 'Earlier saves deleted.',
 };
 
+// The one box at the top after a save, a Back or a merge. The other person's lines are inside it, after what was said,
+// so a screen reader hears them with it (#179). With nothing saved from this page, it says so first.
+function notice(form: EntryForm): Html | '' {
+  const said = form.saved ? 'Saved.' : form.back ? BACK[form.back] : form.moved ? 'Nothing was saved from this page.' : undefined;
+  if (said === undefined) return '';
+  return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>${form.moved ?? ''}</div>`;
+}
+
 export function entryFormPage(store: Store, form: EntryForm): Html {
   const { type, entry, failure, bringing = false, putting } = form;
   const fields = visibleFieldsOf(type);
@@ -561,8 +612,7 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   return layout(
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
-${form.saved ? status('Saved.') : ''}
-${form.back ? status(BACK[form.back]) : ''}
+${notice(form)}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
 ${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}

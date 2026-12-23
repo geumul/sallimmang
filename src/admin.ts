@@ -62,6 +62,8 @@ import {
   type EntryForm,
   type Lost,
   type Picker,
+  movedLines,
+  writtenBy,
 } from './admin-entries.ts';
 import {
   deletedEntryPage,
@@ -164,6 +166,10 @@ export type AdminOptions = {
   // milliseconds times how many wrong ones in a row there have been, up to ten. Tests set it to 0.
   wrongGuessDelayMs?: number;
 };
+
+// The query of the entry page's address after a plain Save (see movedOn). A parameter that came more than once is no answer.
+type MovedQuery = { moved?: string | string[]; to?: string | string[]; theirs?: string | string[] };
+const one = (value: string | string[] | undefined): string | undefined => (typeof value === 'string' ? value : undefined);
 
 export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
   const { store } = options;
@@ -806,7 +812,27 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // An entry that isn't there, with the way back to it if it was deleted lately.
   const gone = (typeKey: string, id: string) => entryGonePage(typeKey, store.getDeleted(typeKey, id) ? id : undefined);
 
-  app.get<{ Params: { key: string; id: string }; Querystring: { saved?: string; back?: string } }>(
+  // What the other person changed and was kept, from the address a plain Save leaves (#127 clause 9). The address carries
+  // versions and field keys, never names: who made the save is looked up here. Nothing is said once the entry has moved
+  // on from the version the address names, and a parameter that came more than once is ignored.
+  function movedOn(request: FastifyRequest<{ Querystring: MovedQuery }>, type: TypeRecord, entry: Entry): Html | undefined {
+    const keys = one(request.query.moved);
+    const to = one(request.query.to);
+    if (keys === undefined || to === undefined || !/^\d+$/.test(to) || Number(to) !== entry.version) return undefined;
+    const theirsAt = one(request.query.theirs);
+    const theirs = theirsAt !== undefined && /^\d+$/.test(theirsAt) ? Number(theirsAt) : undefined;
+    const by =
+      theirs === undefined
+        ? null
+        : theirs === entry.version
+          ? store.savedBy(type.key, entry.id)
+          : (store.listSaves(type.key, entry.id).find((save) => save.version === theirs)?.by ?? null);
+    const login = loginOf(request);
+    const you = login !== undefined && login !== 'server password' ? login.id : undefined;
+    return movedLines(store, type, entry, keys.split(','), writtenBy(by, you));
+  }
+
+  app.get<{ Params: { key: string; id: string }; Querystring: MovedQuery & { saved?: string; back?: string } }>(
     '/types/:key/entries/:id',
     EDITOR,
     async (request, reply) => {
@@ -817,7 +843,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const back = request.query.back;
       const said = back !== undefined && Object.hasOwn(BACK, back) ? (back as keyof typeof BACK) : undefined;
       const notes = { saved: request.query.saved === '1', back: said };
-      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, marks: marksOf(type, entry), ...notes });
+      const moved = movedOn(request, type, entry);
+      return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, marks: marksOf(type, entry), ...notes, moved });
     },
   );
 
@@ -857,8 +884,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const result =
       version === stored.version || Number.isNaN(version)
         ? updateEntry(store, type.key, request.params.id, version, data, writerOf(request))
-        : mergeEntry(store, type.key, request.params.id, sentBoxes(type, sent), (entry) => valuesOf(type, entry), writerOf(request));
-    if (result.ok) return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}${result.unchanged ? '' : '?saved=1'}`, 303);
+        : mergeEntry(store, type.key, request.params.id, version, sentBoxes(type, sent), (entry) => valuesOf(type, entry), writerOf(request));
+    if (result.ok) {
+      const after = new URLSearchParams();
+      if (!result.unchanged) after.set('saved', '1');
+      if (result.moved) {
+        after.set('moved', result.moved.keys.join(','));
+        after.set('to', String(result.entry.version));
+        if (result.moved.theirs !== undefined) after.set('theirs', String(result.moved.theirs));
+      }
+      const query = after.size > 0 ? `?${after}` : '';
+      return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}${query}`, 303);
+    }
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
     // The entry as it is now, so a stale form can show what someone else saved.
