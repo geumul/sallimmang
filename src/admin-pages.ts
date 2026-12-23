@@ -141,6 +141,12 @@ dl.sheet { padding-top: 0.75rem; }
 .types li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
 .types li > a:first-child { font-size: 1.1rem; font-weight: 700; }
 .types li > a + a { position: relative; padding: 0.25rem 0; text-decoration: underline; }
+.field { margin: 0.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.field > summary { padding: 0.75rem 1rem; cursor: pointer; }
+.field > summary b { margin-right: 0.75rem; font-size: 1.1rem; }
+.field > fieldset { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
+.field:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked) > summary .if-unticked { display: none }
+.field:not(:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked)) > summary .if-ticked { display: none }
 .hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
@@ -243,6 +249,12 @@ export function typeFormPage(draft: TypeDraft, targets: readonly Target[], failu
       return stored ? { ...row, key: stored.key, kind: stored.kind, target: stored.target } : row;
     });
   const added = draft.rows.filter((row) => row.from === undefined);
+  // A saved field is folded to one line. It opens for a refusal about it. A refusal that points at no box, or a form
+  // too old to save, opens them all: what was typed has to be findable.
+  const pointed = failure?.fields ?? [];
+  const all = failure !== undefined && (failure.stale === true || pointed.length === 0);
+  const refused = new Set(pointed.map((pointer) => (pointer.row === undefined ? undefined : draft.rows[pointer.row]?.from)));
+  const opened = (row: FieldRow) => all || refused.has(row.from);
   // Blank new fields after whatever was typed in: five when making a type, so a usual one takes one go, two when changing one.
   const blanks: FieldRow[] = Array.from({ length: current ? 2 : 5 }, () => ({
     key: '',
@@ -264,7 +276,7 @@ ${current ? html`<input type="hidden" name="version" value="${draft.version}">` 
 <p><label for="type_label">Name</label><br><input id="type_label" name="type_label" type="text" value="${draft.label}" required${flag(flagged, 'type_label')}></p>
 ${typeKeyBox(draft, frozen, flagged)}
 <h2>Fields</h2>
-${existing.map((row) => fieldRow(row, targets, frozen, flagged, draft))}
+${existing.map((row) => foldedField(row, targets, opened(row), fieldRow(row, targets, frozen, flagged, draft)))}
 ${[...added, ...blanks].map((row, i) => newFieldRow(i, row, targets, frozen, flagged))}
 <p><button class="main">${current ? 'Save changes' : 'Make type'}</button></p>
 </form>
@@ -307,8 +319,9 @@ function fieldRow(row: FieldRow, targets: readonly Target[], frozen: boolean, fl
   const check = row.checked ? html`checked` : '';
   const filled = draft.filled?.has(from) ?? false;
   const emptied = row.purged && !filled;
+  // The line it folds to says the name already, so the group's own name is for screen readers only.
   return html`<fieldset>
-<legend>${legend}</legend>
+<legend class="hush">${legend}</legend>
 ${
   row.hidden
     ? html`<p>Removed. ${emptied ? 'Its' : 'Its values are kept, and its'} key stays taken.</p>
@@ -320,6 +333,20 @@ ${filled ? html`<p><a href="/admin/types/${draft.current?.key ?? ''}/fields/${fr
 }
 ${fieldInputs(row, targets, frozen, name, flagged, slot)}
 </fieldset>`;
+}
+
+// A native <details>, so it opens with no JavaScript. The line says what the boxes inside say now, not what was saved:
+// a folded field must not hide that it's about to be removed. The tick can change after the page is drawn (by hand, or
+// put back by Back), so the line carries both endings and CSS shows the one that's true.
+function foldedField(row: FieldRow, targets: readonly Target[], open: boolean, inside: Html): Html {
+  const target = targets.find((type) => type.key === row.target);
+  const kind = row.kind === 'reference' && target ? `Reference to ${targetName(target, targets)}` : (KIND_NAMES[row.kind] ?? row.kind);
+  const ticked = row.hidden ? ', coming back when you save' : row.required ? ', required' : '';
+  const unticked = row.hidden ? ', removed' : ', will be removed when you save';
+  return html`<details class="field"${open ? html` open` : ''}>
+<summary><b>${row.label.trim() === '' ? row.key : row.label}</b> <span class="quiet">${kind}<span class="if-ticked">${ticked}</span><span class="if-unticked">${unticked}</span></span></summary>
+${inside}
+</details>`;
 }
 
 function newFieldRow(n: number, row: FieldRow, targets: readonly Target[], frozen: boolean, flagged: ReadonlySet<string>): Html {

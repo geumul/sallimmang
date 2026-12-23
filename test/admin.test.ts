@@ -678,3 +678,39 @@ test('the key line is closed until a refusal is about it, and then it is open', 
   assert.equal(refused.body.split('<details open>').length, 2);
   assert.match(refused.body, /<details open>\s*<summary>[^\n]*<\/summary>\s*<p><label for="new_key_0">/);
 });
+
+test('a saved field is folded to one line, and new ones are not', async (t) => {
+  const { send, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: 'Title', new_kind_0: 'text', new_required_0: 'on', new_label_1: 'Notes', new_kind_1: 'long_text' } });
+  const { body } = await send('GET', '/admin/types/recipe');
+  assert.equal(body.split('<details class="field">').length, 3);
+  assert.match(body, /<summary><b>Title<\/b> <span class="quiet">Text<span class="if-ticked">, required<\/span>/);
+  assert.match(body, /<summary><b>Notes<\/b> <span class="quiet">Long text<span class="if-ticked"><\/span><span class="if-unticked">, will be removed when you save<\/span><\/span><\/summary>/);
+  assert.doesNotMatch(body, /<details class="field"[^>]*>(?:(?!<\/details>)[\s\S])*New field/);
+});
+
+test('a refusal opens the field it is about, and the others still say what will happen to them', async (t) => {
+  const { send, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: 'Title', new_kind_0: 'text', new_label_1: 'Notes', new_kind_1: 'long_text' } });
+  // Title's label is cleared, and Notes' Keep box is unticked.
+  const refused = await send('POST', '/admin/types/recipe', {
+    form: { version: '1', type_label: 'Recipe', label_title: '', kind_title: 'text', keep_title: 'on', label_notes: 'Notes', kind_notes: 'long_text' },
+  });
+  assert.equal(refused.statusCode, 422);
+  assert.equal(refused.body.split('<details class="field" open>').length, 2);
+  assert.match(refused.body, /<details class="field" open>\n<summary><b>title<\/b>/);
+  assert.match(refused.body, /<details class="field">\n<summary><b>Notes<\/b> <span class="quiet">Long text<span class="if-ticked">/);
+});
+
+test('a form too old to save opens every field, so what was typed can be found', async (t) => {
+  const { send, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  await send('POST', '/admin/types', { form: { type_label: 'Recipe', new_label_0: 'Title', new_kind_0: 'text', new_label_1: 'Notes', new_kind_1: 'long_text' } });
+  const stale = await send('POST', '/admin/types/recipe', {
+    form: { version: '0', type_label: 'Recipe', label_title: 'Name', kind_title: 'text', keep_title: 'on', label_notes: 'Notes', kind_notes: 'long_text', keep_notes: 'on' },
+  });
+  assert.equal(stale.statusCode, 422);
+  assert.equal(stale.body.split('<details class="field" open>').length, 3);
+});

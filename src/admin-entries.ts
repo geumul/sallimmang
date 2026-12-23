@@ -161,15 +161,18 @@ export function rowDetails(store: Store, type: TypeRecord, entries: readonly Ent
     return name;
   };
   return entries.map((entry, i) => {
-    // A name of two references, "Ana – Blue", says each of them too.
-    const said = [names[i]![0], more[i]].flatMap((name) => (name === undefined ? [] : [name, ...name.split(' – ')]));
+    const said = [names[i]![0], more[i]].filter((name) => name !== undefined);
+    // A name of two references, "Ana – Blue", says each of them too. Only a reference counts as said by half a name: a
+    // Season of "Winter" isn't in a title "Soup – Winter".
+    const halves = said.flatMap((name) => name.split(' – '));
     const details: [string, string][] = [];
     for (const field of fields) {
       if (details.length === ROW_FIELDS) break;
       const stored = textIn(entry.data, field.key).trim();
       const text = stored === '' ? '' : field.kind === 'reference' ? nameOf(stored) : shownAs(field, stored);
       // A name is cut at 80 characters, so the same is compared with it.
-      if (text === '' || said.includes(cut(text, 80))) continue;
+      const repeats = field.kind === 'reference' ? [...said, ...halves] : said;
+      if (text === '' || repeats.includes(cut(text, 80))) continue;
       details.push([field.label, cut(text, 60)]);
     }
     return details;
