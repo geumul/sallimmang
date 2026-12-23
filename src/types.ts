@@ -6,6 +6,7 @@
 // fields keep their keys reserved and their values, and can be brought back by listing them with `from`.
 
 import { lookupIn } from './entries.ts';
+import { plainAsRich } from './rich-text.ts';
 import { FIELD_KINDS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
 
@@ -228,6 +229,29 @@ export function purgeField(store: Store, typeKey: string, fieldKey: string, vers
     }
     store.removeValues(typeKey, fieldKey);
     const fields = current.fields.map((f) => (f.key === fieldKey ? { ...f, purged: true } : f));
+    return { ok: true, type: store.updateType(typeKey, { label: current.label, fields }) };
+  });
+}
+
+// Turns a long text field into formatted text where it is, under the same key (#212). The one way a kind changes once there
+// are entries, and there's no way back. Every word stays as it was written: what only looks like a mark gets a \ in front
+// of it, in earlier saves, deleted entries and what's waiting too, or bringing one back would turn an old star into bold.
+// Spaces at the start of a line and extra empty lines go, formatted text has none.
+export function turnFormatted(store: Store, typeKey: string, fieldKey: string, version: number): RuleResult {
+  return store.transaction((): RuleResult => {
+    const current = store.getType(typeKey);
+    if (!current) return refuse(`There's no type with the key "${typeKey}".`);
+    if (version !== current.version) {
+      return refuse(`"${current.label}" changed since you opened this page, so nothing was turned into formatted text.`);
+    }
+    const field = current.fields.find((f) => f.key === fieldKey);
+    if (!field) return refuse(`There's no field "${fieldKey}" on this type.`);
+    if (field.hidden) return refuse(`"${field.label}" was removed from this type. Bring it back first, then turn it into formatted text.`);
+    if (field.kind !== 'long_text') {
+      return refuse(`"${field.label}" is a ${kindName(field.kind)} field. Only long text can be turned into formatted text.`);
+    }
+    store.rewriteValues(typeKey, fieldKey, (value) => plainAsRich(value as string));
+    const fields = current.fields.map((f) => (f.key === fieldKey ? { ...f, kind: 'rich_text' as const } : f));
     return { ok: true, type: store.updateType(typeKey, { label: current.label, fields }) };
   });
 }

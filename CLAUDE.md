@@ -20,6 +20,7 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 2. A field has a **key** and a **label**. Values are stored under the key and the API speaks the key. The label can always
    change. The key can be fixed until the type gets its first entry, then it's frozen, even if that entry is deleted. A
    field's kind, a reference's target type and the type's own key freeze at the same moment.
+   One way out: long text can be turned into formatted text where it is, and not back (#212).
 3. Keys are never reused: types, fields, choice values, removed ones included.
 4. Removing a field hides it. Its values stay until someone purges them on purpose, and every save carries them forward.
 5. A type change that would make any existing entry invalid is refused, and the person is shown how many entries and
@@ -46,6 +47,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     can show and drop. It holds nobody back: type changes and deletes don't look at it, so what comes back goes through
     the validator, and its version goes on from the last one. Removing a field's values takes them out of `past` too. A save says nothing
     about a field added after it, so putting it back leaves that field as it is.
+
+    What changes how a field's values are written (`rewriteValues`) does it everywhere they're kept: here, in `past` and in
+    `waiting`. An entry that changes gets a new version, and no day, name, place or earlier save: nobody saved it.
 
 13. The API only grows (#126). No `/v2`: a path, name, status or meaning that scripts have had isn't renamed, removed
     or changed. We may add routes, parameters, properties, field kinds, choices and codes, accept what was refused, and

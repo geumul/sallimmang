@@ -350,6 +350,9 @@ export function htmlOfRich(stored        )         {
 
 // Words from a box that had no marks, such as a long text field: every letter comes out as it was, marks included.
 export function plainAsRich(text        )         {
+  // Most articles have nothing in them to change, and turning a field into formatted text asks this of every one there is.
+  // Says no to more than it has to, never yes to one that would change: a test asks writeRich too.
+  if (text.trim() === text && !/[\\*[\]\r]/.test(text) && !/\n(?:\n\n|[^\S\n]|[#>|!\d-])/.test(text) && !/[^\S\n]\n/.test(text) && !/^[#>|!\d-]/.test(text)) return text;
   return writeRich([{ kind: 'paragraph', text: [{ text }] }]);
 }
 
