@@ -72,7 +72,12 @@ export function pictureGone(label: string): string {
 // `moved`: the fields the other person changed and were kept (#127 clause 9). `theirs` is the version their save made, when
 // that was the one save since the form was opened; otherwise it's not set and the save is said to be someone's.
 export type Moved = { keys: string[]; theirs?: number };
+// Both changed a field, to different things, and the person hasn't said which one to keep (#127 clause 2). Nothing is saved.
+// `clashes` are the fields; `kept` are the ones only the other person changed, which the screen shows as they are saved.
+export type Clashed = { ok: false; reason: 'clash'; currentVersion: number; clashes: string[]; kept: string[] };
 export type Saved = { ok: true; type: TypeRecord; entry: Entry; unchanged?: boolean; moved?: Moved } | Refusal;
+// What a merge gives: a save, a refusal, or a clash the person has to answer first. Only the admin's form merges (#127).
+export type Merged = Saved | Clashed;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
 // the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
@@ -112,14 +117,17 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
 
 // One box the admin's form sent: what it says (`text`), what it was opened on (`opened`, its mark, absent if the
 // form sent none), and the value the validator reads.
-export type SentBox = { key: string; text: string; value: unknown; opened?: string };
+// `pick` is what the clash screen was answered with, and `shown` the mark of what's saved then (`shown` absent when the screen wasn't
+// shown). A pick counts only while what's saved is still `shown`: if it has moved on, the question is asked again.
+export type SentBox = { key: string; text: string; value: unknown; opened?: string; pick?: 'yours' | 'theirs'; shown?: string };
 
 // A plain Save from a form that was opened on an older version (#127). Each box is compared by mark with what it was
 // opened on and with what's saved now, in the same transaction as the write:
 //   - saved now is what the form showed, and the box changed: mine, saved;
 //   - saved now changed since, and the box is still what the form showed: theirs, kept;
 //   - both changed it, to the same thing: nothing to do;
-//   - both changed it, to different things: a clash. Nothing is saved, and it's refused as stale.
+//   - both changed it, to different things: a clash. Nothing is saved; the clash screen asks which one to keep, unless it was
+//     answered already for what's saved now (SentBox.pick).
 // A box with no mark is refused as stale: nothing is guessed about it.
 export function mergeEntry(
   store: Store,
@@ -131,8 +139,8 @@ export function mergeEntry(
   // What the form would show for an entry, so each mark is of what a person saw.
   shownOf: (entry: Entry) => Map<string, string>,
   by?: Writer,
-): Saved {
-  return store.transaction((): Saved => {
+): Merged {
+  return store.transaction((): Merged => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
     const current = store.getEntry(typeKey, id);
@@ -142,6 +150,9 @@ export function mergeEntry(
     const shown = shownOf(current);
     const pairs: [string, unknown][] = [];
     const keys: string[] = [];
+    const clashes: string[] = [];
+    // Changed by them only, and kept: the screen shows these as they are saved.
+    const theirsOnly: string[] = [];
     // Something of ours is in already (a second press): it's saved, so it's said so. Only a save with nothing of ours is quiet.
     let ours = false;
     for (const box of boxes) {
@@ -157,13 +168,27 @@ export function mergeEntry(
       }
       if (mine === box.opened) {
         keys.push(box.key);
+        theirsOnly.push(box.key);
         continue;
       }
       if (mine === there) {
         ours = true;
         continue;
       }
-      return { ok: false, reason: 'stale', currentVersion: current.version };
+      // Both changed it, to different things. Answered on the clash screen for what's saved now: yours is saved over it, theirs is kept.
+      if (box.shown === there && box.pick === 'yours') {
+        pairs.push([box.key, box.value]);
+        ours = true;
+        continue;
+      }
+      if (box.shown === there && box.pick === 'theirs') {
+        keys.push(box.key);
+        continue;
+      }
+      clashes.push(box.key);
+    }
+    if (clashes.length > 0) {
+      return { ok: false, reason: 'clash', currentVersion: current.version, clashes, kept: theirsOnly };
     }
     // Only what's theirs was left: nothing of ours to save, so nothing is written (no new version, no name on it).
     const moved: Moved | undefined = keys.length === 0 ? undefined : { keys, theirs: current.version === version + 1 ? current.version : undefined };
