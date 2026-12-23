@@ -302,9 +302,12 @@ function toEntry(row: EntryRow): Entry {
 export class Store {
   readonly #db: DatabaseSync;
   #depth = 0;
+  // The schema the file had, when opening it changed that. Undefined for a new file and for one that was up to date.
+  readonly layoutBefore: number | undefined;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, layoutBefore?: number) {
     this.#db = db;
+    this.layoutBefore = layoutBefore;
   }
 
   // `secure_delete` misses what SQLite moved from one page to another, a few values in a thousand. Writing the whole
@@ -927,7 +930,7 @@ export function openStore(path: string): Store {
           `PRAGMA application_id = ${APPLICATION_ID};PRAGMA user_version = ${SCHEMA_VERSION};COMMIT;`,
       );
     }
-    const store = new Store(db);
+    const store = new Store(db, version > 0 && version < SCHEMA_VERSION ? version : undefined);
     store.sweep();
     return store;
   } catch (error) {

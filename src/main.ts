@@ -1,7 +1,11 @@
 import { buildApp } from './app.ts';
 import { listenErrorMessage } from './listen-error.ts';
 import { ConfigError, loadConfig, type Config } from './config.ts';
-import { openStore, StoreError, type Store } from './store.ts';
+import { openStore, SCHEMA_VERSION, StoreError, type Store } from './store.ts';
+import { VERSION } from './version.ts';
+
+// Before anything can stop the start, so whoever asks for help can say which one it is.
+console.log(`sallimmang ${VERSION}`);
 
 let config: Config;
 try {
@@ -24,6 +28,13 @@ try {
     process.exit(1);
   }
   throw error;
+}
+
+if (store.layoutBefore !== undefined) {
+  console.log(
+    `sallimmang: ${config.dbPath} has a new layout now (schema ${store.layoutBefore} before, ${SCHEMA_VERSION} now). ` +
+      "Everything's still in it, but an older sallimmang won't open it any more.",
+  );
 }
 
 const app = buildApp({ store, password: config.password, logger: true });
