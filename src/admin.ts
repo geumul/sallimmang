@@ -727,13 +727,20 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // A form that saves to apps at once can't point at what isn't out.
     const unpublished = form.type.publishing === true && !form.bringing && form.putting === undefined;
     const current = form.failure?.current ?? (clash ? form.entry : undefined);
-    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, gone, unpublished, index });
-    // Whoever asked has left, or we're stopping.
-    if (!pickers) return reply.hijack();
     const putting = form.putting !== undefined;
-    const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     // Only the entry's own page leads to them.
     const own = form.entry && !form.bringing && !putting;
+    // Without marks there's nothing to merge by, so no buttons that would.
+    let publishing =
+      own && form.marks
+        ? publishingOf(reply.request, form.type, form.entry!.id)
+        : !form.entry && form.type.publishing
+          ? { waiting: 0, apps: {}, boxes: new Map() }
+          : undefined;
+    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, apps: publishing?.apps, gone, unpublished, index });
+    // Whoever asked has left, or we're stopping.
+    if (!pickers) return reply.hijack();
+    const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     const earlier = own
       ? store.listSaves(form.type.key, form.entry!.id).length > 0 ||
         (form.type.publishing === true && store.listThrown(form.type.key, form.entry!.id).length > 0)
@@ -742,13 +749,6 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
     if (scriptsOf(form.type, pickers).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
-    // Without marks there's nothing to merge by, so no buttons that would.
-    let publishing =
-      own && form.marks
-        ? publishingOf(reply.request, form.type, form.entry!.id)
-        : !form.entry && form.type.publishing
-          ? { waiting: 0, apps: {}, boxes: new Map() }
-          : undefined;
     // What's waiting, as the page was opened on it, goes along with a form that's handed back, as the version does.
     // Publish would otherwise send out what was saved meanwhile and isn't on the screen.
     // A form from before publishing was on came with nothing waiting.

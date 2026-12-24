@@ -7,6 +7,7 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 9, the same as 0.7.0.
 
+- With more than 200 to pick from, `Apps still get` under a changed box says the name, not a long id.
 - Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
 - Where there are more than 20 writers, or anything else, to pick from, you type part of a name and press the one you mean. Without
   JavaScript it's the list or Find, as before.
