@@ -1522,4 +1522,12 @@ test('two pictures in a row: an empty line above the first and between, Delete n
   });
   assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
   assert.ok(!(await page.locator('.box').textContent())!.includes('AA'));
+
+  // Clicking the photo picks the card, with a ring, and a cut leaves it where it is.
+  await page.locator('.box figure img').first().dispatchEvent('click');
+  await page.locator('.box figure.picked').waitFor();
+  await page.keyboard.press('Control+x');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
 });

@@ -764,6 +764,21 @@ function boxFor(area                     )       {
   document.addEventListener('selectionchange', () => {
     if (box.contains(getSelection()?.anchorNode ?? null) || box.querySelector('.picked')) showPicked();
   });
+  const pick = (card             ) => {
+    const range = document.createRange();
+    range.selectNode(card);
+    box.focus();
+    getSelection() .removeAllRanges();
+    getSelection() .addRange(range);
+  };
+  // A click on the photo picks its card, or a Delete after it would act wherever the caret was left.
+  box.addEventListener('click', (event) => {
+    if (event.target instanceof HTMLImageElement && cardAt(event.target)) pick(cardAt(event.target) );
+  });
+  // A held key stops at a picture.
+  let held = false;
+  box.addEventListener('keydown', (event) => (held = event.repeat), true);
+  box.addEventListener('keyup', () => (held = false), true);
   // The card a delete or a typed letter would reach from the caret, or that a selection holds.
   const cardReached = (inputType        )                          => {
     if (!inputType.startsWith('delete') && !inputType.startsWith('insert')) return undefined;
@@ -804,15 +819,12 @@ function boxFor(area                     )       {
     const card = removing ? undefined : cardReached(inputType);
     if (card) {
       event.preventDefault();
+      // A cut would take it where no paste can bring it back from, until there's a paste of our own cards.
       if (!inputType.startsWith('delete') || inputType === 'deleteByCut') return;
-      if (picked(card)) return removeCard(card);
+      if (picked(card)) return held ? undefined : removeCard(card);
       // Only a caret next to a card picks it: a selection that holds other things is left alone.
       if (!getSelection() .isCollapsed) return;
-      const select = document.createRange();
-      select.selectNode(card);
-      getSelection() .removeAllRanges();
-      getSelection() .addRange(select);
-      return;
+      return pick(card);
     }
     // Ctrl+U, or what a phone's menu offers. There's no underline in this text.
     if (inputType.startsWith('format') && inputType !== 'formatBold' && inputType !== 'formatItalic') event.preventDefault();
