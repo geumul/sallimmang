@@ -148,8 +148,6 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .narrow label, .narrow summary { font-weight: 600; }
 .narrow details { margin: 1rem 0; }
 .narrow summary { padding: 0.6rem 0; cursor: pointer; }
-.narrow .days { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.75rem; }
-.narrow .days p { margin-top: 0; }
 #days, .narrow span[id$=-found] { color: var(--muted); font-size: 0.9rem; }
 #days { margin-bottom: 0.25rem; }
 .on { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; padding: 0; list-style: none; }

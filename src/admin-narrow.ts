@@ -5,6 +5,7 @@ import { filledAs, type Finding, type Picker } from './admin-entries.ts';
 import { cut, textIn } from './entry-name.ts';
 import { html, type Html } from './html.ts';
 import { addressOf, datedFields, narrowable, type Narrowing } from './narrow.ts';
+import { CALENDAR_SCRIPT } from './script.ts';
 import { hasWord, searchEntries, SEARCH_LONGEST } from './search.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 
@@ -38,7 +39,8 @@ ${picks.map((field) => (pickers.get(field.key)?.find ? nameBox(field, on, picker
 ${dates.length === 0 ? '' : dayBoxes(dates, on)}
 </details>
 <p><button class="main">Find</button></p>
-</form>`;
+</form>${narrowScripts(type).map((src) => html`
+<script type="module" src="${src}"></script>`)}`;
 }
 
 // The field somebody is looking for a name for.
@@ -84,7 +86,8 @@ ${on ? radio('', 'Any', false) : ''}
 
 function dayBoxes(dates: readonly FieldDef[], { days, wrong }: Narrowing): Html {
   const box = (end: 'from' | 'to', label: string): Html =>
-    html`<p><label for="${end}">${label}</label><br><input id="${end}" name="${end}" type="text" value="${days?.[end] ?? ''}" aria-describedby="days"${wrong?.at.includes(end) ? html` aria-invalid="true"` : ''}></p>`;
+    // Its days are whole ones, also of a field with a time. calendar.ts puts a button and a month under it.
+    html`<div class="dated" data-calendar="date" data-label="${label}"><label for="${end}">${label}</label><br><input id="${end}" name="${end}" type="text" value="${days?.[end] ?? ''}" aria-describedby="days"${wrong?.at.includes(end) ? html` aria-invalid="true"` : ''}></div>`;
   const of = days?.field ?? dates[0]!;
   return html`${
     dates.length === 1
@@ -93,7 +96,12 @@ function dayBoxes(dates: readonly FieldDef[], { days, wrong }: Narrowing): Html 
           (field) => html`<option value="${field.key}"${field.key === of.key ? html` selected` : ''}>${field.label}</option>`,
         )}</select></p><p id="days">Like 2026-12-28</p>`
   }
-<div class="days">${box('from', 'From')}${box('to', 'To')}</div>`;
+${box('from', 'From')}${box('to', 'To')}`;
+}
+
+// The scripts the form of this type has with it.
+export function narrowScripts(type: TypeRecord): string[] {
+  return datedFields(type).length > 0 ? [CALENDAR_SCRIPT] : [];
 }
 
 // What's on, one after the other: what it's called, and the address without it.

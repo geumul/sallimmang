@@ -636,4 +636,22 @@ test('a date is picked from the calendar, by keyboard, and nothing is written un
   await day.press('Enter');
   await page.getByRole('status').getByText('Saved').waitFor();
   assert.deepEqual(withStore(path, (store) => store.getEntry('event', id)!.data), { day: '2027-01-24', doors_open: '2027-01-24T20:30' });
+
+  // From and To over the list are whole days, also of a field with a time. A picked one is looked for with Find.
+  await page.goto('/admin/types/event/entries?data.doors_open.from=2027-01-01');
+  await page.getByText('Narrow by').click();
+  await opener('To').click();
+  await page.getByRole('gridcell', { name: /^\w+ 15 / }).click();
+  assert.match(await page.locator('input[name=to]').inputValue(), /^\d{4}-\d\d-15$/);
+  assert.equal(await focused(), 'Pick a day for To');
+  await opener('From').click();
+  assert.equal(await focused(), 'Friday 1 January 2027');
+  assert.deepEqual(await accessibilityProblems(page), []);
+  assert.equal(await page.evaluate('document.documentElement.scrollWidth'), PHONE.width);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.locator('input[name=to]').fill('');
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
+  await page.getByText('1 entry, soonest Doors open first.').waitFor();
+  assert.equal(new URL(page.url()).search, '?data.doors_open.from=2027-01-08');
 });
