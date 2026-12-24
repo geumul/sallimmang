@@ -328,6 +328,15 @@ const TOOLS = [
 ]         ;
 
 
+// Pictures added to a box (#180, rule 14). The server refuses a bigger one, and a text has 200 at most.
+const PICTURE_MAX = 25 * 1024 * 1024;
+const PICTURES_IN_TEXT = 200;
+// A held picture is dropped a day after it was picked, so one held this long is sent again when Save is pressed.
+const HELD_LONG = 20 * 60 * 60 * 1000;
+const WAIT = "A picture is still being added. Press Save when it's there.";
+// Copy for when the answer isn't the server's: a page from nginx, or none while it restarts. Yusra's line goes here.
+const NOT_HERE = "The picture didn't reach the server, so nothing was kept. Pick it again.";
+
 function boxFor(area                     )       {
   // Somebody was quicker than this script. Taking the box from under their hands is worse than leaving it plain.
   if (document.activeElement === area && area.value !== area.defaultValue) return;
@@ -403,8 +412,9 @@ function boxFor(area                     )       {
 
   const tools = document.createElement('div');
   tools.className = 'tools';
-  tools.innerHTML = html`<div role="toolbar" aria-labelledby="${label.id}">${TOOLS.map(([tool, name]) => html`<button type="button" data-tool="${tool}" ${tool === 'link' ? html`aria-expanded` : html`aria-pressed`}="false" tabindex="${tool === 'h3' ? 0 : -1}">${name}</button>`)}</div>
+  tools.innerHTML = html`<div role="toolbar" aria-labelledby="${label.id}">${TOOLS.map(([tool, name]) => html`<button type="button" data-tool="${tool}" ${tool === 'link' ? html`aria-expanded` : html`aria-pressed`}="false" tabindex="${tool === 'h3' ? 0 : -1}">${name}</button>`)} <button type="button" data-do="picture" tabindex="-1">Add picture</button></div>
 <div class="address" hidden><label for="${id}-address">Address</label> <input type="text" inputmode="url" id="${id}-address" aria-describedby="${id}-wrong"> <button type="button" data-do="add">Add link</button> <button type="button" data-do="remove">Remove link</button> <span id="${id}-wrong" role="alert"></span></div>
+<div class="picturing"><input type="file" accept="image/jpeg,image/png,image/webp" hidden> <span class="picture-wrong" role="alert"></span></div>
 <div class="pasted" role="status"></div>`.toString();
   const buttons = new Map([...tools.querySelectorAll                   ('[data-tool]')].map((button) => [button.dataset['tool']        , button]));
   const row = tools.querySelector             ('.address') ;
@@ -412,6 +422,9 @@ function boxFor(area                     )       {
   const [add, remove] = [...row.querySelectorAll('button')]                                          ;
   const wrong = row.querySelector('span') ;
   const said = tools.querySelector             ('.pasted') ;
+  const addPicture = tools.querySelector                   ('[data-do="picture"]') ;
+  const pictureFile = tools.querySelector                  ('.picturing input') ;
+  const pictureWrong = tools.querySelector             ('.picture-wrong') ;
 
   // Where the caret was last in this box: a button, or the address, takes the keyboard away from it.
   let last                   ;
@@ -547,7 +560,7 @@ function boxFor(area                     )       {
   }
 
   // One stop for Tab, and arrows from one button to the next.
-  const bar = [...buttons.values()];
+  const bar = [...buttons.values(), addPicture];
   for (const button of bar) button.addEventListener('focus', () => bar.forEach((other) => (other.tabIndex = other === button ? 0 : -1)));
   bar[0] .parentElement .addEventListener('keydown', (event) => {
     const now = bar.indexOf(event.target                     );
@@ -920,7 +933,102 @@ function boxFor(area                     )       {
     }
     schedule();
   });
+  // Pictures added here are held by the server as they're picked (rule 14). The file is kept too, for the day it's sent again.
+  const route = area.dataset['pictureRoute'] ?? '';
+  const fieldLabel = area.dataset['label'] ?? '';
+  const heldFiles = new Map                                    ();
+  const again = new Set             ();
+  let inFlight = 0;
+  const complain = (message        ) => (pictureWrong.textContent = message);
+  const sendOne = async (file      )                  => {
+    const body = new FormData();
+    body.append(`file_${area.name.replace(/^f_/, '')}`, file);
+    let reply          ;
+    try {
+      reply = await fetch(route, { method: 'POST', body });
+    } catch {
+      throw new Error(NOT_HERE);
+    }
+    const answer                                                = await reply.json().catch(() => undefined);
+    if (reply.ok && typeof answer?.id === 'string') return answer.id;
+    throw new Error(typeof answer?.error === 'string' ? answer.error : NOT_HERE);
+  };
+  // Counted from the moment it starts, so Save can see it's still going up.
+  const hold = async (file      )                  => {
+    inFlight++;
+    try {
+      const id = await sendOne(file);
+      heldFiles.set(id, { file, at: Date.now() });
+      return id;
+    } finally {
+      inFlight--;
+    }
+  };
+  const insertCard = (id        ) => {
+    if (!last || !box.contains(last.startContainer)) {
+      const end = document.createRange();
+      end.selectNodeContents(box);
+      end.collapse(false);
+      last = end;
+    }
+    back();
+    run('insertHTML', shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + '<p><br></p>');
+    pictureWrong.textContent = '';
+    schedule();
+  };
+  const pickPicture = async () => {
+    const [file] = pictureFile.files ?? [];
+    pictureFile.value = '';
+    if (!file) return;
+    if (file.size > PICTURE_MAX) {
+      return complain(`"${fieldLabel}" takes up to 25 MB, and this one is ${Math.ceil(file.size / (1024 * 1024))} MB. Pick a smaller one.`);
+    }
+    if (box.querySelectorAll(CARD).length + inFlight >= PICTURES_IN_TEXT) {
+      return complain(`A text has ${PICTURES_IN_TEXT} pictures at most. Take one out before adding another.`);
+    }
+    complain('');
+    try {
+      insertCard(await hold(file));
+    } catch (error) {
+      complain(error instanceof Error ? error.message : NOT_HERE);
+    }
+  };
+  // Sent again under a new id, and the card and the box follow it. Only if the card is still here.
+  const sendAgain = async (card             ) => {
+    const old = card.getAttribute('data-picture') ?? '';
+    const { file } = heldFiles.get(old) ;
+    again.add(card);
+    try {
+      const id = await hold(file);
+      heldFiles.delete(old);
+      if (!box.contains(card)) return;
+      card.setAttribute('data-picture', id);
+      card.querySelector('img')?.setAttribute('src', `/admin/pictures/${id}`);
+      write();
+    } catch (error) {
+      complain(error instanceof Error ? error.message : NOT_HERE);
+    } finally {
+      again.delete(card);
+    }
+  };
+  // A box with no route (a page from before this) has no button: there's nowhere to send a picture.
+  addPicture.hidden = route === '';
+  addPicture.addEventListener('click', () => pictureFile.click());
+  pictureFile.addEventListener('change', () => void pickPicture());
+
   const flush = () => waiting !== undefined && write();
+  // Saved while a picture is still going up, or one is held a long time and sent again first: Save is pressed again then.
+  area.form?.addEventListener('submit', (event) => {
+    const now = Date.now();
+    for (const card of box.querySelectorAll             (CARD)) {
+      const was = heldFiles.get(card.getAttribute('data-picture') ?? '');
+      if (was && now - was.at >= HELD_LONG && !again.has(card)) void sendAgain(card);
+    }
+    if (inFlight > 0) {
+      event.preventDefault();
+      complain(WAIT);
+    }
+  });
   area.form?.addEventListener('submit', flush);
   addEventListener('pagehide', flush);
 

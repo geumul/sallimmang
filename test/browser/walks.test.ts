@@ -1563,3 +1563,94 @@ test('two pictures in a row: an empty line above the first and between, Delete n
   const dragged = await page.locator('.box figure img').evaluate((img) => img.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })));
   assert.equal(dragged, false);
 });
+
+test('Add picture in formatted text sends the picture as it is picked, Save waits while it goes up, and a refused one says so (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'The harbour.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('input[name=f_title]').fill('The pier');
+
+  // A picture the server answers with a page of its own, not JSON: nothing is kept, and the box says so.
+  await page.route('**/admin/types/article/fields/body/picture', (route) =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' }),
+  );
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.getByRole('alert').filter({ hasText: "didn't reach the server" }).waitFor();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 0);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+
+  // Held while it goes up: Save says to wait and doesn't save, then the card is there and Save saves it.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.locator('.picturing input').setInputFiles(photo);
+  // Held back: the page doesn't load, so it's a click, not a press that waits for one.
+  await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'still being added' }).waitFor();
+  assert.equal(withStore(path, (store) => store.getEntry('article', made.id)!.data.body), 'The harbour.');
+  release();
+  await page.locator('.box figure[data-picture]').waitFor();
+  await page.unroute('**/admin/types/article/fields/body/picture');
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  const id = /picture:([\w-]+)\)/.exec(saved.data.body as string)?.[1];
+  assert.ok(id, `saved without the picture: ${saved.data.body}`);
+  assert.ok(withStore(path, (store) => store.pictureBytes(id)), 'the picture was not kept');
+  assert.equal(await page.locator('.picture-wrong').textContent(), '');
+});
+
+test('a picture held for 20 hours is sent again when Save is pressed, and the card and the saved text get the new one (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'The harbour.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  // The page's clock runs on, and is moved on by 21 hours after the picture is held.
+  await page.clock.install({ time: new Date('2026-12-24T10:00:00Z') });
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('input[name=f_title]').fill('The pier');
+  await page.locator('.picturing input').setInputFiles(photo);
+  const card = page.locator('.box figure[data-picture]');
+  await card.waitFor();
+  const first = await card.getAttribute('data-picture');
+  await page.clock.fastForward('21:00:00');
+
+  // Sent again: Save waits while it goes up, and the card is given the new id when it's there.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'still being added' }).waitFor();
+  assert.equal(withStore(path, (store) => store.getEntry('article', made.id)!.data.body), 'The harbour.');
+  release();
+  await page.waitForFunction((old) => {
+    const now = document.querySelector('.box figure[data-picture]')?.getAttribute('data-picture');
+    return now !== undefined && now !== old;
+  }, first);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+  const second = await card.getAttribute('data-picture');
+  assert.notEqual(second, first);
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, new RegExp(`picture:${second}\\)`));
+  assert.ok(withStore(path, (store) => store.pictureBytes(second!)), 'the sent-again picture was not kept');
+});
