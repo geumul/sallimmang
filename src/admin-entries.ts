@@ -20,7 +20,8 @@ import type { Pasted } from './paste.ts';
 import { clockDayTime, clockTime, personTime } from './person-time.ts';
 import { formattedOf, picturesIn, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
 import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT, UNSAVED_SCRIPT } from './script.ts';
-import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
+import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type Timed, type TypeRecord, type Writer } from './store.ts';
+import { timedLost } from './timed-words.ts';
 import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
@@ -230,6 +231,8 @@ export type EntryForm = {
   // Said once, on the way back: a deleted entry came back just now, it was back already, or it was back and so wasn't
   // deleted for good; an earlier save was put back; the earlier saves were deleted.
   back?: keyof typeof BACK;
+  // Unpublishing it took a time off that the page hadn't said (#225): when it was set for, and by whom.
+  lost?: { due: string; by: Saver };
 };
 
 export async function pickersOf(
@@ -673,6 +676,13 @@ export function entryRows(type: TypeRecord, { entries, names, details, waiting }
   )}</ul>`;
 }
 
+// Of a type, how many go out by themselves. They're all on one of the lists above it, what waits or what's unpublished.
+function timedLine(timed: { set: number; refused: number } | undefined): Html | '' {
+  if (!timed || timed.set + timed.refused === 0) return '';
+  const many = (n: number, one: string, more: string) => (n === 0 ? [] : [n === 1 ? `1 entry ${one}.` : `${n} entries ${more}.`]);
+  return html`<p>${[...many(timed.refused, "didn't go out", "didn't go out"), ...many(timed.set, 'is set to go out', 'are set to go out')].join(' ')}</p>`;
+}
+
 // One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
 export function entryListPage(
   type: TypeRecord,
@@ -682,8 +692,8 @@ export function entryListPage(
   // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
   // `kept` is whether there are deleted entries to bring back. `waiting` is how many have changes that aren't published,
   // `unpublished` how many are off the site.
-  // `others`: there are other types to look in.
-  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; unpublished?: number; others?: boolean },
+  // `timed` is how many are set to go out, and how many couldn't (#225). `others`: there are other types to look in.
+  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; unpublished?: number; timed?: { set: number; refused: number }; others?: boolean },
   // On a type with something to narrow by, when there's a form for it.
   narrowed?: Narrowed,
 ): Html {
@@ -721,6 +731,7 @@ ${
     : html`<p>${notes.waiting === 1 ? '1 entry has' : `${notes.waiting} entries have`} changes that aren't published. <a href="${waitingList(type.key)}">Show them</a></p>`
 }
 ${notes.unpublished ? html`<p>${notes.unpublished === 1 ? '1 entry is' : `${notes.unpublished} entries are`} unpublished. <a href="${unpublishedList(type.key)}">Show ${notes.unpublished === 1 ? 'it' : 'them'}</a></p>` : ''}
+${timedLine(notes.timed)}
 ${
   // With one page of entries there is nothing to look for that isn't on it.
   total <= LIST_SHOWN && !searching && !on
@@ -901,6 +912,12 @@ export function backSaid(back: string | undefined, { off, waiting }: { off: bool
   return said === 'againSaved' && !waiting ? 'again' : said;
 }
 
+function lostSaid(lost: EntryForm['lost'], way: 'out' | 'back'): string {
+  if (!lost) return '';
+  const who = lost.by === 'you' ? 'You' : `${lost.by.name.charAt(0).toUpperCase()}${lost.by.name.slice(1)}`;
+  return ` ${who} had set it to go ${way} ${clockDayTime(new Date(lost.due))}. It won't now.`;
+}
+
 // The one box at the top after a save, a Back or a merge. The other person's lines are inside it, after what was said,
 // so a screen reader hears them with it (#179). With nothing saved from this page, it says so first.
 function notice(form: EntryForm): Html | '' {
@@ -911,9 +928,9 @@ function notice(form: EntryForm): Html | '' {
     : form.saved
       ? 'Saved.'
       : form.back === 'offAlready' && off
-        ? `It was already unpublished, since ${off.since}.`
+        ? `It was already unpublished, since ${off.since}.${lostSaid(form.lost, 'back')}`
         : form.back
-          ? ((form.back === 'unpublished' && form.time && savedLine(form.time)) || BACK[form.back])
+          ? ((form.back === 'unpublished' && form.time && savedLine(form.time)) || `${BACK[form.back]}${form.back === 'off' ? lostSaid(form.lost, 'out') : ''}`)
           : form.moved
             ? 'Nothing was saved from this page.'
             : undefined;
@@ -1490,7 +1507,7 @@ export function entryDeletePage(
   version: number,
   // What to ask about, or why nothing was deleted.
   state:
-    | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean; neverOut?: boolean }
+    | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean; neverOut?: boolean; timed?: Timed }
     | { stale: true }
     | { pointed: readonly PointingGroup[]; moveLink?: string },
 ): Html {
@@ -1517,6 +1534,7 @@ ${
     ? html`<p>"${state.name}" will be kept for ${DAYS_KEPT} days under Deleted entries, then deleted for good.</p>
 ${state.waiting ? html`<p>Changes that aren't published are deleted with it, and come back if it does.</p>` : ''}
 ${state.neverOut ? html`<p>It was never published. Brought back, it still isn't.</p>` : ''}
+${timedLost(state.timed)}
 <dl class="sheet">${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="${state.neverOut ? 'w' : 'version'}" value="${version}">

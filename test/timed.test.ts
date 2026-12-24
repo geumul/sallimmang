@@ -274,8 +274,8 @@ test('taken off the site, it stays off at six, unless the time was set while it 
   assert.deepEqual(setTime(store, 'story', id, '2031-01-17T06:00', page, null, NOW), { ok: false, reason: 'stale' });
 
   // Set to go back on, and somebody else presses Unpublish on a page from before: it was off already, and it stays off.
-  timed(id, '2031-01-17T06:00');
-  assert.deepEqual(unpublish(store, 'story', id), { ok: true, already: true });
+  const lost = timed(id, '2031-01-17T06:00');
+  assert.deepEqual(unpublish(store, 'story', id), { ok: true, already: true, lost });
   assert.equal(store.getTimed(id), undefined);
 
   timed(id, '2031-01-17T06:00');

@@ -104,7 +104,7 @@ test('the list of what waits goes on to older changes', async (t) => {
   const first = await open(`${list}?waiting=1`);
   assert.match(first, /23 in all/);
   assert.match(first, /<b>Dish 22<\/b>/);
-  const older = unquoted(/<a href="([^"]*before=\d+)">Older changes/.exec(first)![1]!);
+  const older = unquoted(/<a href="([^"]*before=\d+[^"]*)">Older changes/.exec(first)![1]!);
   const second = await open(older);
   assert.deepEqual([...second.matchAll(/<b>(Dish \d+)<\/b>/g)].map((match) => match[1]), ['Dish 2', 'Dish 1', 'Dish 0']);
 });
