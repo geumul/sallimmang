@@ -319,6 +319,31 @@ test('Save, then Back to the kept page, then typing and leaving asks (#308)', as
   await until(async () => asked.length === 1);
 });
 
+test('typing, leaving, Back, then leaving again still asks (#310)', async (t) => {
+  const path = recipes();
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  let answer: 'accept' | 'dismiss' = 'dismiss';
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    if (answer === 'accept') void dialog.accept();
+    else void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  answer = 'accept';
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  await back(page);
+  await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
+  answer = 'dismiss';
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 2);
+  assert.deepEqual(titles(path), [], 'nothing was saved');
+});
+
 // The photo is the one thing a person can't type again. Chrome drops the page from the back/forward cache when the
 // cookies change, so there's only one way Back goes here.
 test('logged out with a photo picked, Back still has it', async (t) => {

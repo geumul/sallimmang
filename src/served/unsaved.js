@@ -30,11 +30,11 @@ if (form) {
     saving = true;
   });
 
-  // Back to a page the browser kept (Save, then Back): it's not a submit any more, and what it shows is what's there now.
+  // Back to a page the browser kept (Save, then Back): it's not a submit any more. The start stays what the page first loaded
+  // with, not what it shows now, so words typed on a page that was left unsaved still ask on the next leave.
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
     saving = false;
-    snapshot();
   });
 
   window.addEventListener('beforeunload', (event) => {
