@@ -3,6 +3,14 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 9, the same as 0.6.0.
+
+- A search takes a few milliseconds, also for a word that's nowhere: with 60,000 long articles that was 2 seconds. After a start it's
+  as slow as before for a while, a minute or two with that many, while sallimmang makes a list of the words. That list is in a temporary
+  file, about a fifteenth of the size of yours, and it's gone when sallimmang stops.
+
 ## 0.6.0
 
 File layout: 9. It's changed to when the new version first opens your file, with a copy made first as always. 0.5.0 won't

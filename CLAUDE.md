@@ -92,8 +92,11 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 
 ## Rules for the code
 
-- All SQL lives in the storage module: `store.ts`, and `store-copy.ts` and its helper, which make copies. Nothing else
-  imports `node:sqlite`, so the driver can be swapped.
+- All SQL lives in the storage module: `store.ts`, `store-copy.ts` and its helper, which make copies, and `store-words.ts`. Nothing
+  else imports `node:sqlite`, so the driver can be swapped.
+- The index of words (`word-index.ts`, #236) is in a temporary database and never in the file: nothing to migrate, copy or wipe. It's
+  told of a save by a trigger, and only says which entries could have a word. What a search finds is decided in `search.ts`, the
+  same with the index as without it. A change to what a search reads (`readAs`) has to go in `#asWords` too, or it isn't found.
 - `journal_mode=delete`, not WAL. The one file is our export, and WAL can leave finished saves in a second one: a copy of
   the main file alone misses them without a word.
 - **Stop it first, or use the copy sallimmang makes. Never `cp` a running one** (#135). Nor one with a `-journal` next to

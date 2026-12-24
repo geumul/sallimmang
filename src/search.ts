@@ -104,8 +104,10 @@ const LOOSE = /[^\u0000-\u02ff\u2010-\u2027\u3041-\u3096\u30a1-\u30fa\u4e00-\u9f
 // done after twenty entries shouldn't read the hundred thousand people somebody could have booked.
 const ROWS_AT_ONCE = 200;
 const TEXT_AT_ONCE = 512 * 1024;
-// And of the ones the index gives, which nearly all have the words.
-const INDEXED_AT_ONCE = 50;
+// Of the ones the index gives nearly all have the words, so a page's worth is read first. When they turn out not to, there's more
+// at a time, and past so many it's quicker to read them all from there.
+const INDEXED_AT_ONCE = 200;
+const INDEXED_AT_MOST = 2000;
 
 type Wanted = { could: (text: string) => boolean; couldMarked: (text: string) => boolean; isIn: (text: string) => boolean };
 type Found = { entry: Entry; seq: number };
@@ -125,15 +127,17 @@ export async function searchEntries(
   const { limit, gone } = options;
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   const wanted = words.map(folded).map(wantedFor);
+  let asked = 0;
   let could = options.index?.could(type, words.map(folded));
   // More than fit: then there is a next page.
   const found: Found[] = [];
   const newest = store.lastSave();
   let before = options.before;
   for (;;) {
-    const seqs: number[] | undefined = could?.(before ?? Number.MAX_SAFE_INTEGER, Math.min(limit + 1, INDEXED_AT_ONCE));
+    const seqs: number[] | undefined = could?.(before ?? Number.MAX_SAFE_INTEGER, Math.min(asked + limit + 1, INDEXED_AT_ONCE));
+    asked += seqs?.length ?? 0;
     // From here on it reads, down from where it is.
-    if (!seqs) could = undefined;
+    if (!seqs || asked > INDEXED_AT_MOST) could = undefined;
     const some = seqs ? store.entriesAt(seqs) : readSome(store, type.key, fields, before);
     if (some.length === 0) break;
     found.push(...matching(store, fields, wanted, some));

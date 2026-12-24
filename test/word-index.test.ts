@@ -11,6 +11,7 @@ import { createEntry, deleteEntry, restoreEntry, updateEntry } from '../src/entr
 import { searchEntries, wordsOf } from '../src/search.ts';
 import { openStore, type Data, type Store } from '../src/store.ts';
 import { changeType, createType, purgeField, turnFormatted, type FieldChange } from '../src/types.ts';
+import { StoreWords } from '../src/store-words.ts';
 import { WordIndex } from '../src/word-index.ts';
 
 const field = (label: string, kind: string, more: Partial<FieldChange> = {}): FieldChange => ({ label, kind, required: false, ...more });
@@ -148,6 +149,27 @@ test('with the index filled, a search reads only the entries that could have the
   assert.equal((await found(store, 'article', 'storms', 20, index)).length, 1);
   assert.equal((await found(store, 'article', 'nowhere', 20, index)).length, 0);
   assert.equal((await found(store, 'article', 'much', 20, index)).length, 299);
+});
+
+test('it breaks, on a full disk for one: saves and searches go on, and it is filled again later', async (t) => {
+  const { store, index } = setup(t);
+  assert.ok(createEntry(store, 'article', { headline: 'A storm' }).ok);
+  settle(index);
+  for (const broken of ['change', 'find'] as const) {
+    const { [broken]: works } = StoreWords.prototype;
+    StoreWords.prototype[broken] = () => {
+      throw new Error('database or disk is full');
+    };
+    assert.ok(createEntry(store, 'article', { headline: 'Another storm' }).ok);
+    const before = await found(store, 'article', 'storm', 20);
+    assert.deepEqual(await found(store, 'article', 'storm', 1, index), before);
+    index.work();
+    assert.deepEqual(await found(store, 'article', 'storm', 20, index), before);
+    Object.assign(StoreWords.prototype, { [broken]: works });
+    settle(index);
+    assert.notEqual(index.could(store.getType('article')!, ['storm']), undefined);
+    assert.deepEqual(await found(store, 'article', 'storm', 20, index), before);
+  }
 });
 
 test('another process writes in the file: it starts over, and searches are right meanwhile', async (t) => {

@@ -30,8 +30,11 @@ const pointsMark = (id: string) => `\ue000r${id.replaceAll('-', '')}`;
 
 const ROWS_AT_ONCE = 20;
 const TICK_MS = 1000;
-// Past this many different words to ask for, or things with a fitting name, reading is quicker: it finds its page soon.
-const MOST_WORDS = 3000;
+// After something went wrong with it. On a full disk it would only fill that again.
+const RETRY_MS = 60_000;
+// Past this many different words to ask for, or things with a fitting name, that part of a search isn't asked for: nearly every
+// entry has it. If nothing else is left of it, reading is quicker, it finds its page soon.
+const MOST_WORDS = 1000;
 const MOST_NAMES = 1000;
 
 export class WordIndex {
@@ -58,7 +61,7 @@ export class WordIndex {
       const began = performance.now();
       const more = this.work();
       const took = performance.now() - began;
-      this.#timer = setTimeout(step, more ? took : TICK_MS).unref();
+      this.#timer = setTimeout(step, more ? took : this.#words ? TICK_MS : RETRY_MS).unref();
     };
     step();
   }
@@ -96,8 +99,8 @@ export class WordIndex {
       for (let tries = 0; this.#words && this.#keepUp(); tries++) if (tries === 3) return undefined;
       if (!this.#words || this.#low > 0) return undefined;
       const every = words.map((word) => this.#waysTo(type, word, 0)).filter((ways) => ways !== 'any');
-      if (every.length === 0 || every.includes(undefined)) return undefined;
-      const asked = [[[[typeMark(type.key)]]], ...(every as Way[][])];
+      if (every.length === 0) return undefined;
+      const asked = [[[[typeMark(type.key)]]], ...every];
       if (asked.some((ways) => ways.length === 0)) return () => [];
       return (before, limit) => {
         try {
@@ -165,7 +168,8 @@ export class WordIndex {
     let fresh = '';
     for (const word of words) {
       if (this.#known.has(word)) continue;
-      this.#known.add(word);
+      // A copy: a word that's cut out of an article keeps all of the article in memory.
+      this.#known.add(Buffer.from(word).toString());
       fresh += `${word}\n`;
     }
     this.#all += fresh;
@@ -173,34 +177,39 @@ export class WordIndex {
     return { seq, words };
   }
 
-  // Every way an entry can have one word of a search. 'any' when there's no letter in it to look for, undefined when there are
-  // too many. `level` 0 is the entry, 1 what it points at, by name, and 2 what that points at: a booking that's called after a
+  // Every way an entry can have one word of a search. 'any' when there's no letter in it to look for, or when too many entries
+  // could have it. `level` 0 is the entry, 1 what it points at, by name, and 2 what that points at: a booking that's called after a
   // person. A name goes no further than that (namesOf).
-  #waysTo(type: TypeRecord, word: string, level: number): Way[] | 'any' | undefined {
-    const pieces = piecesOf(word);
-    if (pieces.length === 0) return 'any';
+  #waysTo(type: TypeRecord, word: string, level: number): Way[] | 'any' {
     const ways: Way[] = [];
-    const add = (way: string[][]) => way.every((some) => some.length > 0) && ways.push(way);
-    add(pieces.map((piece) => this.#with(piece)));
+    let any = false;
+    const add = (parts: string[][]) => {
+      // The o of o'brien is in half of the words there are, and brien will do.
+      const way = parts.filter((some) => some.length <= MOST_WORDS);
+      if (way.length === 0) any = true;
+      else if (way.every((some) => some.length > 0)) ways.push(way);
+    };
+    add(piecesOf(word).map((piece) => this.#with(piece)));
     for (const form of word.length <= 30 ? otherForms(word) : []) {
       const parts = piecesOf(form);
       add(parts.map((part, i) => this.#with(part, i === parts.length - 1)));
     }
+    if (any) return 'any';
     const fields = type.fields.filter((field) => !field.hidden);
     const could = (text: string) => [word, ...otherForms(word)].some((one) => folded(text).includes(one));
     const marks = fields.filter(({ kind }) => kind === 'choice').flatMap(({ key, choices }) => (choices ?? []).filter(({ label }) => could(label)).map((choice) => choiceMark(key, choice.key)));
     if (level < 2) {
       for (const target of new Set(fields.flatMap(({ kind, target }) => (kind === 'reference' ? [target!] : [])))) {
         const named = this.#waysTo(this.#store.getType(target)!, word, level + 1);
-        if (named === undefined || named === 'any') return undefined;
+        if (named === 'any') return 'any';
         if (named.length === 0) continue;
         const found = this.#words!.find([[[[typeMark(target)]]], named], Number.MAX_SAFE_INTEGER, MOST_NAMES + 1);
-        if (found.length > MOST_NAMES) return undefined;
+        if (found.length > MOST_NAMES) return 'any';
         marks.push(...this.#store.idsAt(found).map(pointsMark));
       }
     }
     if (marks.length > 0) ways.push([marks]);
-    return ways.flat(2).length > MOST_WORDS ? undefined : ways;
+    return ways;
   }
 
   // The words there are with this in them, or that have it where a word ends: before a number counts too, see wantedFor.
