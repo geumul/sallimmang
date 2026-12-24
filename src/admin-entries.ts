@@ -950,7 +950,7 @@ function addedLine(type: TypeRecord, entry: { id: string; name: string; neverOut
   const total = `${type.label} has ${count} ${count === 1 ? 'entry' : 'entries'} now.`;
   const stop = /[.!?…]$/.test(entry.name) ? '' : '.';
   const said = entry.neverOut
-    ? `Saved ${entry.name}, not published.`
+    ? `Saved ${entry.name}${stop} Not published.`
     : `${type.publishing ? 'Published' : 'Added'} ${entry.name}${stop}`;
   return html`<div role="status" id="added"><p>${said} ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
