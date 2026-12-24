@@ -207,7 +207,7 @@ test('the admin makes one only while something can be saved without publishing, 
   assert.equal(made.status, 200);
   const kept = store.listTokens().find((token) => token.name === 'site preview')!;
   assert.deepEqual([kept.access, kept.preview, kept.types], ['read', true, ['dish']]);
-  assert.match((await send('GET', '/admin/tokens')).page, /<b>site preview<\/b> <span class="when">Preview, made/);
+  assert.match((await send('GET', '/admin/tokens')).page, /<b>site preview<\/b> <span class="when">preview, made/);
   assert.match((await send('GET', `/admin/tokens/${kept.id}/revoke`)).page, /<dt>Access<\/dt><dd>Preview<\/dd>/);
 
   const nameless = await send('POST', '/admin/tokens', { name: '', access: 'preview', types: 'dish' });

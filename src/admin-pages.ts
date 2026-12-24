@@ -976,7 +976,7 @@ ${
 <p><input type="radio" id="access_write" name="access" value="read+write"${sent?.access === 'read+write' ? html` checked` : ''}> <label for="access_write">Read and write: see, add, change and delete entries</label></p>
 ${
   publishing
-    ? html`<p><input type="radio" id="access_preview" name="access" value="preview"${previewing ? html` checked` : ''}> <label for="access_preview">Preview: see entries as they'd be if everything saved were published</label><br><span class="quiet">For your preview page's server. Never put it in a web page.</span></p>`
+    ? html`<p><input type="radio" id="access_preview" name="access" value="preview"${previewing ? html` checked` : ''} aria-describedby="access_preview_note"> <label for="access_preview">Preview: see entries with everything saved, published or not</label><br><span class="quiet" id="access_preview_note">One entry at a time, by its id: it can't list yet. Only for a server, never put it in a web page.</span></p>`
     : ''
 }
 </fieldset>
@@ -996,7 +996,7 @@ ${
     : html`<p>A token's types can't be changed. For other types, make a new token, give it to the program, then delete the old one.</p>
 <ul class="rows" role="list">${tokens.map(
         (token) => html`<li>
-<b>${token.name}</b> <span class="when">${token.preview ? 'Preview' : token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</span>
+<b>${token.name}</b> <span class="when">${token.preview ? 'preview' : token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</span>
 <p>Types: ${named(token.types)}</p>
 <form method="get" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
 </li>`,
