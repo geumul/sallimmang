@@ -335,6 +335,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Web address" can't be "No two the same" yet: 2 entries have a value that another one has too. Change them, then tick it. "budget": 2 entries
 
+## Admin: the settings of a field
+
+**A note that goes on too long**
+
+> The note for "Title" can be 300 letters at most. This one is 301. Make it shorter.
+
 ## Admin: turning long text into formatted text
 
 **A field that isn't long text (only a hand-made request can do this)**
@@ -401,7 +407,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: the number at the top**
 
-> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 8.
+> Nothing was loaded, because this file can't be read as types. "sallimmang" at the top has to be a number from 1 to 9.
 
 **Changed by hand: no list of types**
 
@@ -425,7 +431,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Changed by hand: a misspelled name**
 
-> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, target, choices, unique.
+> Nothing was loaded, because this file can't be read as types. Field 1 of "recipe" has "requierd", which doesn't belong there. It can have key, label, kind, required, removed, target, choices, unique, note.
 
 **Changed by hand: something missing**
 

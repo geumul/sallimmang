@@ -6,8 +6,9 @@
 // fields keep their keys reserved and their values, and can be brought back by listing them with `from`.
 
 import { lookupIn } from './entries.ts';
+import { plannedSettings, UNIQUE_LETTERS, type FieldSettings, type SettingName } from './field-settings.ts';
 import { plainAsRich } from './rich-text.ts';
-import { FIELD_KINDS, UNIQUE_LETTERS, validateEntry } from './validate.ts';
+import { FIELD_KINDS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
 
 // A choice of a choice field, as listed. `from` is the key it has now, absent for a new choice.
@@ -16,7 +17,8 @@ export type ChoiceChange = { from?: string; label: string; key?: string };
 // A choice that was removed on another sallimmang. Its key is taken here too, like a removed field's.
 export type RemovedChoice = { key: string; label: string };
 
-export type FieldChange = {
+// A setting (field-settings.ts) that's absent keeps what the field has now.
+export type FieldChange = FieldSettings & {
   // The key this field has now. Absent for a new field.
   from?: string;
   label: string;
@@ -31,13 +33,11 @@ export type FieldChange = {
   choices?: ChoiceChange[];
   // Only for a choice field: choices removed on another sallimmang, whose keys are reserved here.
   removedChoices?: RemovedChoice[];
-  // Only a text field can be "No two the same". Absent keeps what the field has now.
-  unique?: boolean;
 };
 
 // A field that was removed on another sallimmang, listed in a type file. Its key is taken here too, or a new field could
 // get it, and later pick up the removed field's old values where the two meet.
-export type RemovedField = {
+export type RemovedField = FieldSettings & {
   key: string;
   label: string;
   kind: string;
@@ -45,7 +45,6 @@ export type RemovedField = {
   target?: string;
   // Each choice keeps whether it was taken off on its own, so a choice that was still on the list comes back on it.
   choices?: { key: string; label: string; hidden: boolean }[];
-  unique?: boolean;
 };
 
 export type TypeChange = {
@@ -62,7 +61,7 @@ export type TypeChange = {
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
-export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices' | 'target';
+export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices' | 'target' | SettingName;
 
 // Where a refusal points on the form: one part of the field at `change`, the index in the list of fields that
 // was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
@@ -211,7 +210,8 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
     });
     for (const field of ticking) {
       const doubled = doubledValues(store, key, field);
-      if (doubled) return doubled;
+      const sent = change.fields.findIndex((one) => one.from === field.key);
+      if (doubled) return { ...doubled, pointers: sent < 0 ? [] : [{ part: 'unique', change: sent }] };
     }
     for (const field of ticking) {
       store.rewriteValues(key, field.key, (value) => (typeof value === 'string' ? value.trim() : value));
@@ -440,11 +440,8 @@ function planFields(
 
     const planned = planChoices(before, change, { label, index, hasEntries });
     if (!planned.ok) return planned;
-    const unique = change.unique ?? before?.unique === true;
-    if (unique) {
-      const problem = uniqueProblem(label, change.kind);
-      if (problem) return refuse(problem, at('kind'));
-    }
+    const set = plannedSettings(label, change.kind, change, before);
+    if (!set.ok) return refuse(set.problem.message, at(set.problem.name));
     const field: FieldDef = {
       key,
       label,
@@ -453,7 +450,7 @@ function planFields(
       hidden: false,
       ...(change.kind === 'reference' ? { target: target! } : {}),
       ...(planned.choices === undefined ? {} : { choices: planned.choices }),
-      ...(unique ? { unique: true } : {}),
+      ...set.settings,
     };
     kept.push(field);
 
@@ -486,10 +483,8 @@ function planFields(
       if (choiceProblem) return refuse(choiceProblem);
     }
     const choices = field.choices?.map((choice): ChoiceDef => ({ key: choice.key, label: choice.label, hidden: choice.hidden }));
-    if (field.unique) {
-      const problem = uniqueProblem(field.label, field.kind);
-      if (problem) return refuse(problem);
-    }
+    const set = plannedSettings(field.label, field.kind, field);
+    if (!set.ok) return refuse(set.problem.message);
     kept.push({
       key: field.key,
       label: field.label,
@@ -498,7 +493,7 @@ function planFields(
       hidden: true,
       ...(field.kind === 'reference' ? { target: field.target! } : {}),
       ...(choices === undefined ? {} : { choices }),
-      ...(field.unique ? { unique: true } : {}),
+      ...set.settings,
     });
   }
   return { ok: true, fields: kept, stricter };
@@ -736,12 +731,6 @@ function entriesBlocking(
     }
   }
   return { ok: false, message: sentences.join(' '), entries: [...ids], pointers };
-}
-
-// "No two the same" is only for a text field.
-function uniqueProblem(label: string, kind: string): string | undefined {
-  if (kind !== 'text') return `"${label}" isn't a text field, so it can't be "No two the same". Take that off, or make it a text field.`;
-  return undefined;
 }
 
 // Ticking "No two the same" on a field with values (#219): each value is taken with its ends trimmed, as it will be kept.

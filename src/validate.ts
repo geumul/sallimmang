@@ -2,6 +2,7 @@
 // "would every entry still pass" check through it too. No database: it takes values and returns values.
 
 import { dayTimeFrom, isDayTime, isRealDay } from './day-time.ts';
+import { keptBy, problemBy } from './field-settings.ts';
 import { richToKeep } from './rich-text.ts';
 import type { Data, FieldDef } from './store.ts';
 
@@ -69,7 +70,7 @@ export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored
       // "No two the same" compares what's stored, so the ends go before it is (#219): `budget ` is `budget`.
       data.set(key, value.trim());
     } else {
-      data.set(key, isBlank(value) ? null : value);
+      data.set(key, isBlank(value) || value === null ? null : keptBy(field, value));
     }
   }
 
@@ -97,17 +98,8 @@ export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | un
   if (value === null || isBlank(value)) {
     return field.required ? `${field.label} is required. Fill it in.` : undefined;
   }
-  // A "No two the same" value is looked up whole, and only text up to this long has a row to look up (store.ts, field_item).
-  // A half of a surrogate pair can't be looked up as what was stored, so it's refused rather than let in twice (#219).
-  if (field.unique && typeof value === 'string' && !value.isWellFormed()) {
-    return `${field.label} is "No two the same", and has a character that can't be read. Take it out, and type it again.`;
-  }
-  if (field.unique && typeof value === 'string' && [...value].length > UNIQUE_LETTERS) {
-    return (
-      `${field.label} is "No two the same", so it can be ${UNIQUE_LETTERS} letters at most. ` +
-      `This one is ${[...value].length}. Make it shorter.`
-    );
-  }
+  const problem = problemBy(field, value);
+  if (problem !== undefined) return problem;
   switch (field.kind) {
     case 'text':
     case 'long_text':

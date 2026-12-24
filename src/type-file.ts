@@ -7,6 +7,7 @@
 // People have these files in git and in chats, so an old one has to stay readable. What a file may hold is only
 // changed together with FILE_VERSION, below.
 
+import { SETTINGS, settingsFolded, settingsOf, settingsTurned, type FieldSettings } from './field-settings.ts';
 import type { FieldDef, Store, TypeRecord } from './store.ts';
 import {
   changeType,
@@ -17,17 +18,16 @@ import {
   type RuleResult,
 } from './types.ts';
 
-// Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
-// is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
-// plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
-export const FILE_VERSION = 8;
-
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
 const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4, reference: 5, picture: 6, date_time: 7, rich_text: 8 };
 
-// And what can hold a type with publishing on, or a text field that is "No two the same". Absent is off, as in every older file.
+// And what can hold a type with publishing on. A field's settings say it themselves (field-settings.ts). Absent is off, as in every older file.
 const VERSION_OF_PUBLISHING = 8;
-const VERSION_OF_UNIQUE = 8;
+
+// Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
+// is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
+// plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
+export const FILE_VERSION = Math.max(...Object.values(VERSION_OF_KIND), VERSION_OF_PUBLISHING, ...SETTINGS.map((setting) => setting.fileVersion));
 
 function versionFor(types: readonly TypeRecord[]): number {
   let version = 1;
@@ -35,14 +35,14 @@ function versionFor(types: readonly TypeRecord[]): number {
     if (type.publishing) version = Math.max(version, VERSION_OF_PUBLISHING);
     for (const field of type.fields) {
       version = Math.max(version, VERSION_OF_KIND[field.kind] ?? FILE_VERSION);
-      if (field.unique) version = Math.max(version, VERSION_OF_UNIQUE);
+      for (const setting of SETTINGS) if (field[setting.name]) version = Math.max(version, setting.fileVersion);
     }
   }
   return version;
 }
 
 export type FileChoice = { key: string; label: string; removed: boolean };
-export type FileField = {
+export type FileField = FieldSettings & {
   key: string;
   label: string;
   kind: string;
@@ -52,8 +52,6 @@ export type FileField = {
   target?: string;
   // Only a choice field has choices. Removed ones are in the file too, so their keys stay taken.
   choices?: FileChoice[];
-  // Only a text field. Absent is off, as in every older file.
-  unique?: boolean;
 };
 export type FileType = { key: string; label: string; fields: FileField[]; publishing?: boolean };
 
@@ -95,7 +93,7 @@ export function writeTypeFile(types: readonly TypeRecord[]): string {
         kind: field.kind,
         required: field.required,
         ...(field.hidden ? { removed: true } : {}),
-        ...(field.unique ? { unique: true } : {}),
+        ...settingsOf(field),
         ...(field.target === undefined ? {} : { target: field.target }),
         ...(field.choices === undefined
           ? {}
@@ -160,11 +158,12 @@ export function readTypeFile(text: string): TypeFile {
               'Otherwise, save the file again from a sallimmang that has this kind, or change the field.',
           );
         }
-        if (field.unique && file.sallimmang < VERSION_OF_UNIQUE) {
+        for (const { name, fileVersion, words } of SETTINGS) {
+          if (!field[name] || fileVersion <= file.sallimmang) continue;
           throw new NotReadable(
-            `Field "${field.key}" of "${type.key}" is "No two the same", which a file saved as version ${file.sallimmang} can't hold. ` +
-              `If you wrote it by hand, change "sallimmang" at the top to ${VERSION_OF_UNIQUE} and load it again. ` +
-              'Otherwise, save the file again from a sallimmang that has "No two the same", or turn it off.',
+            `Field "${field.key}" of "${type.key}" ${words.has}, which a file saved as version ${file.sallimmang} can't hold. ` +
+              `If you wrote it by hand, change "sallimmang" at the top to ${fileVersion} and load it again. ` +
+              `Otherwise, save the file again from a sallimmang that has ${words.called}, or ${words.undo}.`,
           );
         }
       }
@@ -195,7 +194,7 @@ function readType(value: unknown, i: number): FileType {
   const fields = value.fields.map((field: unknown, n): FileField => {
     const spot = `Field ${n + 1} of "${key}"`;
     if (!isObject(field)) throw new NotReadable(`${spot} has to be an object, in { }.`);
-    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed', 'target', 'choices', 'unique'], spot);
+    onlyNames(field, ['key', 'label', 'kind', 'required', 'removed', 'target', 'choices', ...SETTINGS.map((setting) => setting.name)], spot);
     const choices = 'choices' in field ? readChoices(field.choices, spot) : undefined;
     return {
       key: textIn(field, 'key', spot),
@@ -203,13 +202,18 @@ function readType(value: unknown, i: number): FileType {
       kind: textIn(field, 'kind', spot),
       required: yesNoIn(field, 'required', spot),
       removed: yesNoIn(field, 'removed', spot),
-      ...(yesNoIn(field, 'unique', spot) ? { unique: true } : {}),
+      ...readSettings(field, spot),
       ...('target' in field ? { target: textIn(field, 'target', spot) } : {}),
       ...(choices === undefined ? {} : { choices }),
     };
   });
   refuseTwice(fields.map((field) => field.key), `"${key}"`);
   return { key, label, fields, ...(yesNoIn(value, 'publishing', where) ? { publishing: true } : {}) };
+}
+
+function readSettings(field: Record<string, unknown>, spot: string): FieldSettings {
+  const read = SETTINGS.map(({ name, takes }) => [name, takes === 'tick' ? yesNoIn(field, name, spot) : name in field ? textIn(field, name, spot) : '']);
+  return settingsOf(Object.fromEntries(read) as FieldSettings);
 }
 
 function readChoices(value: unknown, spot: string): FileChoice[] {
@@ -335,8 +339,8 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
         required: field.required,
         ...(has.has(field.key) ? { from: field.key } : {}),
         ...(field.target === undefined ? {} : { target: field.target }),
-        // Absent from the file is off, so a file that leaves it out turns it off, as `publishing` does.
-        unique: field.unique === true,
+        // Absent from the file is off, so a file that leaves a setting out turns it off, as `publishing` does.
+        ...Object.fromEntries(SETTINGS.map(({ name, takes }) => [name, field[name] ?? (takes === 'tick' ? false : '')])),
       };
       if (field.choices !== undefined) {
         const had = new Set(before?.fields.find((f) => f.key === field.key)?.choices?.map((choice) => choice.key));
@@ -349,12 +353,12 @@ function write(store: Store, type: FileType, before: TypeRecord | undefined): Ru
     });
   const removed = type.fields
     .filter((field) => field.removed)
-    .map(({ key, label, kind, required, target, choices, unique }) => ({
+    .map(({ key, label, kind, required, target, choices, ...more }) => ({
       key,
       label,
       kind,
       required,
-      ...(unique ? { unique: true } : {}),
+      ...settingsOf(more),
       ...(target === undefined ? {} : { target }),
       ...(choices === undefined ? {} : { choices: choices.map(({ key, label, removed }) => ({ key, label, hidden: removed })) }),
     }));
@@ -373,8 +377,8 @@ function visible(fields: readonly FieldDef[]): FieldDef[] {
 // only here stays removed, and doesn't count as a difference.
 function isSame(here: TypeRecord, there: FileType): boolean {
   // Choices are part of a field's shape: the visible ones, in order.
-  const shape = (field: { key: string; label: string; kind: string; required: boolean; unique?: boolean; target?: string; choices?: { key: string; label: string }[] }) =>
-    JSON.stringify([field.key, field.label, field.kind, field.required, field.unique === true, field.target, (field.choices ?? []).map((c) => [c.key, c.label])]);
+  const shape = (field: FieldSettings & { key: string; label: string; kind: string; required: boolean; target?: string; choices?: { key: string; label: string }[] }) =>
+    JSON.stringify([field.key, field.label, field.kind, field.required, settingsOf(field), field.target, (field.choices ?? []).map((c) => [c.key, c.label])]);
   const mine = visible(here.fields).map((field) => shape({ ...field, choices: field.choices?.filter((c) => !c.hidden) }));
   const theirs = there.fields
     .filter((field) => !field.removed)
@@ -414,7 +418,7 @@ function kindAndTarget(field: FieldDef): string {
 }
 
 function newField(field: FieldDef): TypeLoadChange {
-  return plain(`New field "${field.label}": ${kindAndTarget(field)}${field.required ? ', has to be filled in' : ''}.`);
+  return plain(`New field "${field.label}": ${kindAndTarget(field)}${field.required ? ', has to be filled in' : ''}${settingsFolded(field)}.`);
 }
 
 // The visible choices of a choice field, compared by key. A choice that's new, back, or gone is said by its label.
@@ -458,6 +462,7 @@ function changesTo(store: Store, before: TypeRecord, after: TypeRecord): TypeLoa
     if (old.required !== field.required) {
       changes.push(plain(`"${field.label}" ${field.required ? 'has to be filled in' : 'can be left empty'} now.`));
     }
+    changes.push(...settingsTurned(field.label, old, field).map(plain));
     if (field.kind === 'reference' && old.kind === 'reference' && old.target !== field.target) {
       changes.push(plain(`"${field.label}" points at "${field.target}" now.`));
     }

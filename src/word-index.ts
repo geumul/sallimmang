@@ -22,7 +22,7 @@ import type { PictureRef } from './validate.ts';
 // Writing without spaces has no words to see, and a whole sentence as one would make every sentence a new word. So there each letter
 // is one: 東京 asks for 東 and for 京, and search.ts sees if they're next to each other.
 const NO_SPACES = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((script) => `\\p{sc=${script}}`).join('');
-const WORD = new RegExp(`[${NO_SPACES}]|(?:(?![${NO_SPACES}])[\\p{L}\\p{M}\\p{N}])+`, 'gu');
+const WORD = new RegExp(`[[\\p{L}\\p{M}\\p{N}]--[${NO_SPACES}]]+|[${NO_SPACES}]`, 'gv');
 const piecesOf = (text: string): string[] => text.match(WORD) ?? [];
 
 // Some things that aren't words but are looked up the same way. They start with a letter that's in no word.

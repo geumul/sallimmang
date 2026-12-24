@@ -80,7 +80,7 @@ test('added and not published: no app hears of it, by list or by id, and the adm
 
   const done = await add('dish', { f_name: 'Dal', f_price: '12' }, 'save', blank);
   assert.equal(done.status, 303);
-  assert.equal(said(await open(done.to)), 'Saved Dal, not published. Dish has 1 entry now. <a href="' + `${DISHES}/${done.id}` + '">Open it</a>');
+  assert.equal(said(await open(done.to)), 'Saved Dal. Not published. Dish has 1 entry now. <a href="' + `${DISHES}/${done.id}` + '">Open it</a>');
 
   assert.deepEqual(await listed('dish'), []);
   assert.equal((await api('GET', `/types/dish/entries/${done.id}`)).status, 404);

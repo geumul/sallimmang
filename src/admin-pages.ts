@@ -2,6 +2,7 @@
 // reaches the page unescaped. Works without JavaScript: only the box for formatted text
 // has any (box.ts), and there's a plain one under it.
 
+import { SETTINGS, settingsFolded, settingsFor, type FieldSettings, type SettingName } from './field-settings.ts';
 import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
 import type { FieldDef, Opens, Token, TypeRecord } from './store.ts';
@@ -20,6 +21,8 @@ export type FieldRow = {
   label: string;
   kind: string;
   required: boolean;
+  // What's ticked and typed in the boxes of field-settings.ts.
+  settings?: FieldSettings;
   // Removed earlier: shown as a field to bring back, not one to keep.
   hidden: boolean;
   // Removed, and its values removed too.
@@ -89,7 +92,16 @@ const PART_NAMES: Record<FieldPart, string> = {
   keep: 'Keep or bring back',
   choices: 'Choices',
   target: 'Points at',
+  ...(Object.fromEntries(SETTINGS.map(({ name, box }) => [name, box.part])) as Record<SettingName, string>),
 };
+
+// Hides the box of a setting that the picked kind can't have. Made from the list, like the box: `name` and the kinds are ours.
+const KIND_RULES = html`${SETTINGS.map((setting) =>
+  setting.kinds === 'every'
+    ? ''
+    : html`fieldset:has(> p > select.kind):not(:has(> p > select.kind > option:is(${setting.kinds.only.map((kind, i) => html`${i === 0 ? '' : ', '}[value=${kind}]`)}):checked)) .set-${setting.name} { display: none }
+`,
+)}`;
 
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
 // Colours are named once, at the top: a rule below never writes one of its own, or dark mode misses it.
@@ -197,10 +209,11 @@ dl.sheet { padding-top: 0.75rem; }
 .field > fieldset { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
 .field:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked) > summary .if-unticked { display: none }
 .field:not(:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked)) > summary .if-ticked { display: none }
+.more { margin: 1rem 0; }
 .hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
-fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at) { display: none }
+${KIND_RULES}fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at) { display: none }
 [role=alert], [role=status] { border: 2px solid var(--danger); border-left-width: 6px; border-radius: 6px; background: var(--surface); padding: 0.25rem 1rem; margin: 1rem 0; }
 [role=status] { border-color: var(--ok); }
 /* A new token's secret: one click takes all of it. */
@@ -445,7 +458,7 @@ ${fieldInputs(row, targets, frozen, name, flagged, slot, row.hidden ? undefined 
 function foldedField(row: FieldRow, targets: readonly Target[], open: boolean, inside: Html): Html {
   const target = targets.find((type) => type.key === row.target);
   const kind = row.kind === 'reference' && target ? `Reference to ${targetName(target, targets)}` : (KIND_NAMES[row.kind] ?? row.kind);
-  const ticked = row.hidden ? ', coming back when you save' : row.required ? ', required' : '';
+  const ticked = row.hidden ? ', coming back when you save' : `${row.required ? ', required' : ''}${settingsFolded(row.settings ?? {})}`;
   const unticked = row.hidden ? ', removed' : ', will be removed when you save';
   return html`<details class="field"${open ? html` open` : ''}>
 <summary><b>${row.label.trim() === '' ? row.key : row.label}</b> <span class="quiet">${kind}<span class="if-ticked">${ticked}</span><span class="if-unticked">${unticked}</span></span></summary>
@@ -480,7 +493,31 @@ ${key}
 ${kindBox}
 ${frozen && !isNew ? fixedTarget(row, targets) : targetBox(row, targets, name('target'), flagged)}
 <p><input type="checkbox" id="${name('required')}" name="${name('required')}" ${row.required ? html`checked` : ''}${flag(flagged, name('required'))}> <label for="${name('required')}">Required: every entry needs a value here</label></p>
+${settingBoxes(row, frozen && !isNew, name, flagged)}
 ${frozen && !isNew && row.kind !== 'choice' ? '' : choicesBlock(slot, row, frozen && !isNew, flagged)}`;
+}
+
+// A box for each setting. Of the ones only some kinds can have, a kind that's still open gets them all, and the CSS rules
+// from KIND_RULES show the ones that go with what Kind says. Behind one line, or five blank fields go on for ever, and open when
+// there's something in it.
+function settingBoxes(row: FieldRow, frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>): Html {
+  const open = SETTINGS.some((setting) => row.settings?.[setting.name] || flagged.has(name(setting.name)));
+  const boxes = (frozen ? settingsFor(row.kind) : SETTINGS).map((setting) => {
+    const box = name(setting.name);
+    const { label, about } = setting.box;
+    const more = about === undefined ? '' : html`<br><span id="${box}-about">${about}</span>`;
+    const tied = about === undefined ? '' : html` aria-describedby="${box}-about"`;
+    const value = row.settings?.[setting.name];
+    return html`<div class="set-${setting.name}"><p>${
+      setting.takes === 'tick'
+        ? html`<input type="checkbox" id="${box}" name="${box}"${value === true ? html` checked` : ''}${tied}${flag(flagged, box)}> <label for="${box}">${label}</label>${more}`
+        : html`<label for="${box}">${label}</label>${more}<br><textarea id="${box}" name="${box}" rows="3"${tied}${flag(flagged, box)}>${typeof value === 'string' ? value : ''}</textarea>`
+    }</p></div>`;
+  });
+  return html`<details class="more"${open ? html` open` : ''}>
+<summary>More settings</summary>
+${boxes}
+</details>`;
 }
 
 // What a reference field points at, under its kind. Hidden by the CSS rule above unless Kind says Reference.
