@@ -28,6 +28,16 @@ DELETE /api/types/:type/entries/:id?version=3
 
 A deleted entry isn't in the API any more. For 30 days it can be brought back in the admin.
 
+An **unpublished** entry, one taken off the site to be fixed, isn't in it either, until it's published again:
+
+- A read token gets the same 404 as for a deleted one, and it isn't in any list. Its pictures' addresses stop answering.
+- A read and write token is told: reading, changing or deleting it is a 409 with the code `unpublished`. It's still there,
+  so don't add it again. (**No two the same** on a field you look entries up by makes sure you can't.)
+- A reference that points at it reads as `null`, **also one that's Required**, and `?data.<key>=<its id>` finds nothing.
+  Send that `null` back and the reference stays as it was. So you can't empty one while what it points at is unpublished.
+- Unpublishing is nobody's save: `updatedAt` doesn't move, on it or on what points at it. A script that only fetches what's
+  newer won't notice. When it's published again, what points at it gets a new `version`.
+
 An entry is `{ "id", "type", "version", "createdAt", "updatedAt", "data" }`. Send back the version you read when you change or delete
 one. If somebody saved in between, that's a 409 and nothing is lost: read the entry again, and if you still want the change,
 send it with the version you just got.
@@ -126,11 +136,12 @@ pictures at most.
 What can't be read is refused, with the line. Empty lines and spaces that do nothing are tidied, so `data` may come back spelled a
 little differently from what you sent.
 
-A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`. The two kinds of 409 have an `error.code` as
-well, because a script should do different things about them:
+A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`. A 409 has an `error.code` as well, because a
+script should do different things about each:
 
 - `stale`: somebody saved in between. Read the entry again.
 - `pointed_at`: something points at the entry you're deleting. Trying again won't help until that's changed.
+- `unpublished`: the entry is taken off the site. Leave it alone until it's published.
 
 Anything after the `?` that a request doesn't take is refused, so a `?dry_run=true` can't save for real by being ignored.
 The same goes for a body on a delete: send none.

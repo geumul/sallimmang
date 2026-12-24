@@ -22,12 +22,12 @@ function fresh() {
   return { dir, path, store };
 }
 
-test('a new file is in rollback-journal mode, with foreign keys on and schema 14', () => {
+test('a new file is in rollback-journal mode, with foreign keys on and schema 15', () => {
   const { path, store } = fresh();
   store.close();
   const raw = new DatabaseSync(path);
   assert.equal((raw.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'delete');
-  assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 14);
+  assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 15);
   raw.close();
 });
 
@@ -35,11 +35,11 @@ test('a file written by a newer release is refused, and the refusal says what to
   const { path, store } = fresh();
   store.close();
   const raw = new DatabaseSync(path);
-  raw.exec('PRAGMA user_version = 15');
+  raw.exec('PRAGMA user_version = 16');
   raw.close();
   assert.throws(() => openStore(path), (error: unknown) => {
     assert.ok(error instanceof StoreError);
-    assert.match(error.message, /written by a newer sallimmang \(schema 15\)/);
+    assert.match(error.message, /written by a newer sallimmang \(schema 16\)/);
     assert.match(error.message, /SALLIMMANG_DB/);
     return true;
   });
@@ -208,7 +208,7 @@ test('a newer file in WAL mode is refused before its journal mode is changed', (
   store.close();
   const raw = new DatabaseSync(path);
   raw.exec('PRAGMA journal_mode = wal');
-  raw.exec('PRAGMA user_version = 15');
+  raw.exec('PRAGMA user_version = 16');
   raw.close();
   assert.throws(() => openStore(path), StoreError);
   const after = new DatabaseSync(path);
@@ -220,7 +220,7 @@ test('a stranger\'s database with a high user_version is told it is not ours, no
   const dir = mkdtempSync(join(tmpdir(), 'sallimmang-photos-'));
   const path = join(dir, 'photos.sqlite');
   const raw = new DatabaseSync(path);
-  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 15');
+  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 16');
   raw.close();
   assert.throws(() => openStore(path), (error: unknown) => {
     assert.ok(error instanceof StoreError);

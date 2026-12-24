@@ -20,7 +20,7 @@ const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 200;
 
 // A code is for good once it's sent. Add one only where a script would act on it.
-type Code = 'stale' | 'pointed_at';
+type Code = 'stale' | 'pointed_at' | 'unpublished';
 
 class ApiError extends Error {
   readonly statusCode: number;
@@ -77,6 +77,8 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
   const opensOf = (request: FastifyRequest): Opens => opened.get(request) ?? [];
   // The requests whose token reads what isn't published (#248).
   const previews = new WeakSet<FastifyRequest>();
+  // The requests whose token can write. It's told that an entry is unpublished (#295), and no other is.
+  const writable = new WeakSet<FastifyRequest>();
   // And who it writes as, for what's kept of an entry.
   const writers = new WeakMap<FastifyRequest, Writer>();
 
@@ -137,6 +139,7 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
       );
     }
     opened.set(request, token.types);
+    if (token.access === 'read+write') writable.add(request);
     writers.set(request, { token: token.name, made: token.created });
     // Where a token is kept to its types, for every route with a :type, ones added later too. The router has already
     // decoded it. A type that isn't there is answered here as well, not passed on: it could be made while the body is
@@ -221,7 +224,13 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
     // With a sort a "next" always carries a value, without one it never does.
     if (cursor && (cursor.value !== undefined) !== (sort !== undefined)) throw badCursor();
     if (sort && cursor && beforeValue === undefined) throw badCursor();
-    const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
+    // An unpublished entry isn't listed, and nothing is listed as pointing at one: its box reads as empty.
+    const atUnpublished = filters.some(
+      ({ key, value }) => type.fields.find((field) => field.key === key)!.kind === 'reference' && store.getUnpublished(String(value)) !== undefined,
+    );
+    const page = atUnpublished
+      ? { entries: [], next: null }
+      : store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue, out: true });
     const last = page.entries.at(-1);
     return {
       entries: await presentAll(store, type, page.entries, siteOf(request), fields),
@@ -236,8 +245,15 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
     const preview = previews.has(request) ? previewOf(store, type, id) : undefined;
     const entry = previews.has(request) ? preview?.entry : store.getEntry(type.key, id);
     if (!entry) throw refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
+    if (!previews.has(request) && store.getUnpublished(id)) {
+      // To a token that only reads it's like anything else that isn't out.
+      throw writable.has(request) ? unpublished(request.params, 'Not read') : refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
+    }
     // Only a preview token is ever told, and only when it's so.
-    return { ...present(store, type, entry, siteOf(request), fields), ...(preview?.unpublished ? { unpublished: true } : {}) };
+    return {
+      ...present(store, type, entry, siteOf(request), fields, previews.has(request)),
+      ...(preview?.unpublished ? { unpublished: true } : {}),
+    };
   });
 
   app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {
@@ -261,6 +277,7 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
     const sent = dataOf(body, ['version', 'data']);
     const { type: typeKey, id } = request.params;
     const result = store.transaction(() => {
+      if (store.getEntry(typeKey, id) && store.getUnpublished(id)) throw unpublished(request.params, 'Not saved');
       const read = fromScript(store, store.getType(typeKey), sent, store.getEntry(typeKey, id)?.data);
       return updateEntry(store, typeKey, id, version, read, writers.get(request), opensOf(request));
     });
@@ -282,7 +299,12 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
         'Not deleted: add ?version=, the whole number from the entry you read, like ?version=3.',
       );
     }
-    const result = deleteEntry(store, request.params.type, request.params.id, version, opensOf(request), writers.get(request));
+    const { type: typeKey, id } = request.params;
+    const result = store.transaction(() => {
+      // A script that tidies up what it doesn't know mustn't take the one that was just pulled.
+      if (store.getEntry(typeKey, id) && store.getUnpublished(id)) throw unpublished(request.params, 'Not deleted');
+      return deleteEntry(store, typeKey, id, version, opensOf(request), writers.get(request));
+    });
     if (!result.ok) throw refused(result, request.params, 'Not deleted');
     return reply.code(204).send();
   });
@@ -321,6 +343,17 @@ function refused(result: Refusal | PointedAt, params: { type: string; id?: strin
   }
 }
 
+// 409, and never "may have been deleted": a sync that takes it for gone would add it again, under a new id.
+function unpublished(params: { type: string; id?: string }, what: string): ApiError {
+  return new ApiError(
+    409,
+    `${what}: the "${params.type}" entry with id "${params.id}" is unpublished. It's still there, so don't add it again. ` +
+      'Once somebody publishes it in the admin, a script can read and change it as before.',
+    [],
+    'unpublished',
+  );
+}
+
 function noType(key: string): string {
   return `There is no type "${key}". GET /api/types lists the ones this token can open.`;
 }
@@ -357,14 +390,17 @@ function fieldsOf(type: TypeRecord, asked: unknown): TypeRecord['fields'] {
   return all.filter((field) => names.includes(field.key));
 }
 
-function present(store: Store, type: TypeRecord, entry: Entry, site: string, fields = visibleFields(type)): Presented {
-  return { ...withoutHtml(store, entry, fields), ...htmlOf(store, type, entry, site, fields) };
+function present(store: Store, type: TypeRecord, entry: Entry, site: string, fields = visibleFields(type), preview = false): Presented {
+  return { ...withoutHtml(store, entry, fields, preview), ...htmlOf(store, type, entry, site, fields) };
 }
 
-function withoutHtml(store: Store, entry: Entry, fields: TypeRecord['fields']): Entry {
+// `preview`: to a preview token a pick that's unpublished is its id, as it will be once that's published. To anybody
+// else it's empty, so no id goes out that reading would not answer.
+function withoutHtml(store: Store, entry: Entry, fields: TypeRecord['fields'], preview = false): Entry {
   const data = Object.fromEntries(
     fields.map(({ key, kind }) => {
       const value = Object.hasOwn(entry.data, key) ? entry.data[key] : null;
+      if (kind === 'reference' && !preview && typeof value === 'string' && store.getUnpublished(value)) return [key, null];
       return [key, kind === 'picture' && isPicture(value) ? picture(store, value.id, value.description) : value];
     }),
   );
@@ -409,17 +445,22 @@ function picture(store: Store, id: string, description: string): Record<string, 
 }
 
 
-// What a script sent, with each picture turned back into what's stored. A script can't upload yet, so the only picture
+// What a script sent, without the empty boxes that are only how an unpublished pick reads (#295), and with each picture
+// turned back into what's stored. A script can't upload yet, so the only picture
 // it can send is the one the field has: by its address, with any description. Anything else is left as something the
 // validator refuses, `{ id }` too, or a script could move a picture from one entry to another.
 function fromScript(store: Store, type: TypeRecord | undefined, sent: unknown, stored: Data = {}): unknown {
   if (!type || typeof sent !== 'object' || sent === null) return sent;
-  const pictures = new Set(type.fields.filter((field) => field.kind === 'picture').map((field) => field.key));
+  const kinds = new Map(visibleFields(type).map((field) => [field.key, field.kind]));
   return Object.fromEntries(
-    Object.entries(sent).map(([key, value]): [string, unknown] => {
-      if (!pictures.has(key) || value === null || (typeof value === 'string' && value.trim() === '')) return [key, value];
+    Object.entries(sent).flatMap(([key, value]): [string, unknown][] => {
+      const kind = kinds.get(key);
       const has = Object.hasOwn(stored, key) ? stored[key] : null;
-      return [key, isPicture(has) ? (sameAs(store, has.id, value) ?? false) : false];
+      const empty = value === null || (typeof value === 'string' && value.trim() === '');
+      // Read as empty and sent back as empty: the pick stays.
+      if (kind === 'reference' && empty && typeof has === 'string' && store.getUnpublished(has)) return [];
+      if (kind !== 'picture' || empty) return [[key, value]];
+      return [[key, isPicture(has) ? (sameAs(store, has.id, value) ?? false) : false]];
     }),
   );
 }

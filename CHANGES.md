@@ -5,7 +5,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 14, the same as 0.11.0.
+File layout: 15. It's changed to when the new version first opens your file: a table for unpublished entries is added, and
+nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.11.0 won't open it after.
 
 - **`SALLIMMANG_URL`** says where your website's visitors reach sallimmang, for the addresses of pictures in formatted text.
   Set it if your site reads the API at another one, such as `http://127.0.0.1:3000`.
