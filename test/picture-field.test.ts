@@ -142,7 +142,11 @@ test('Add pressed twice saves one entry with one picture', async (t) => {
 test('Add again after Back, with something changed, gives the second entry a picture of its own', async (t) => {
   const { send, list, blank, added, entries, held } = await serve(t);
   const { id } = await added('');
-  assert.equal((await send(list, { ...blank, f_title: 'Stew', f_photo: id })).statusCode, 303);
+  // It's asked about first (#379), and the picture is still on the page that asks.
+  const asked = await send(list, { ...blank, f_title: 'Stew', f_photo: id });
+  assert.equal(asked.statusCode, 422);
+  assert.equal(entries().length, 1);
+  assert.equal((await send(list, { ...blank, f_title: 'Stew', f_photo: valueOf(asked.body, 'f_photo')!, second: valueOf(asked.body, 'second')! })).statusCode, 303);
   const ids = entries().map((entry) => held(entry)!.id);
   assert.equal(ids.length, 2);
   assert.equal(ids[0], id);

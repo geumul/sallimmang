@@ -199,7 +199,9 @@ export type EntryForm = {
   // This page was made from what's there now, not handed back, so what it was opened on is now.
   fresh?: boolean;
   // Said instead of saving or publishing, above the form, with nothing wrong in any box.
-  refusal?: string;
+  refusal?: string | Html;
+  // The add form's id, once its person has been told it made an entry already (#379): the next press adds another.
+  second?: string;
   // The page was drawn from what was sent, and nothing from it is saved: a refusal, a clash, Update the lists (#308). Its
   // words are a change to whoever leaves, however they look like what was saved.
   unsaved?: boolean;
@@ -1057,6 +1059,7 @@ ${
   finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">${save}</button>`
 }
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
+${form.second === undefined ? '' : html`<input type="hidden" name="second" value="${form.second}">`}
 ${publishing ? html`<input type="hidden" name="w" value="${publishing.waiting}">${publishing.saw === undefined ? '' : html`<input type="hidden" name="u" value="${publishing.saw}">`}` : ''}
 ${
   entry && form.marks
