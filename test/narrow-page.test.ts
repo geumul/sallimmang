@@ -186,16 +186,12 @@ test('two fields with a day: one is picked, and what is on says which. Nothing t
   assert.equal(page.on[0]!.said, 'Stop narrowing by Ends to 2026-12-10 ×');
   assert.match(page.page, /<option value="ends" selected>Ends<\/option>/);
 
-  // A choice that's removed is out of the dropdown, but what has it can still be found by it.
-  story('Match', { section: 'sport' });
   const type = store.getType('story')!;
   const kept = type.fields.map(({ key, label, kind, required, target }): FieldChange => ({ from: key, label, kind, required, target, ...(key === 'section' && { choices: [{ from: 'news', label: 'News' }] }) }));
   const done = changeType(store, 'story', { version: type.version, label: 'Story', fields: kept });
   assert.ok(done.ok, JSON.stringify(done));
   assert.doesNotMatch((await read(`${LIST}?q=one`)).page, /Sport<\/option>/);
-  const removed = await read(`${LIST}?data.section=sport`);
-  assert.deepEqual(removed.rows, ['Match']);
-  assert.match(removed.page, /<option value="sport" selected>Sport<\/option>/);
+  assert.match(plain((await read(`${LIST}?data.section=sport`)).page), /Section isn't narrowed: what was picked isn't there any more\./);
 
   for (let i = 0; i < 25; i++) add('person', { name: `P${i}` });
   const people = await read('/admin/types/person/entries');

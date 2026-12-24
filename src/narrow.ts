@@ -65,8 +65,8 @@ export function narrowingIn(store: Store, type: TypeRecord, sent: URLSearchParam
 }
 
 function isThere(store: Store, field: FieldDef, value: string): boolean {
-  // A removed choice too: there can be entries that still have it.
-  if (field.kind === 'choice') return field.choices?.some((choice) => choice.key === value) === true;
+  // No entry has a removed one.
+  if (field.kind === 'choice') return field.choices?.some((choice) => choice.key === value && !choice.hidden) === true;
   return field.kind === 'reference' && (store.getEntry(field.target!, value) ?? store.getNewEntry(field.target!, value)) !== undefined;
 }
 

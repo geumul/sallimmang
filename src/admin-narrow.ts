@@ -49,8 +49,7 @@ export function soughtIn(finding: Finding | undefined): string | undefined {
 function dropdown(field: FieldDef, { picked }: Narrowing, picker: Picker | undefined): Html {
   const id = `by-${field.key}`;
   const value = picked.get(field.key);
-  // A choice that's been removed is only there when it's on: entries can still have it.
-  const options = picker?.options ?? (field.choices ?? []).filter((choice) => !choice.hidden || choice.key === value).map((choice) => ({ id: choice.key, name: choice.label }));
+  const options = picker?.options ?? (field.choices ?? []).filter((choice) => !choice.hidden).map((choice) => ({ id: choice.key, name: choice.label }));
   return html`<p><label for="${id}">${field.label}</label><br><select id="${id}" name="f_${field.key}"><option value="">Any</option>${options.map(
     (option) => html`<option value="${option.id}"${option.id === value ? html` selected` : ''}>${option.name}</option>`,
   )}</select></p>`;
