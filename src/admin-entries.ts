@@ -12,6 +12,7 @@ import { layout, status } from './admin-pages.ts';
 import { dayTimeFrom, dayTimeShown } from './day-time.ts';
 import type { PointingGroup, SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
+import { previewLinkOf } from './preview.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { keptBy, linesUnder, placeholderBy } from './field-settings.ts';
 import { findByName } from './find.ts';
@@ -1011,13 +1012,21 @@ ${
       ? html`<p><a href="${list}/${entry!.id}">Cancel, keep it as it is</a></p>`
       : html`${entry && form.pointing ? pointingLines(entry, entryName(store, type, entry, 'every'), form.pointing) : ''}${
           form.moveLink ? html`<p><a href="${form.moveLink}">Move them to another ${type.label}</a></p>` : ''
-        }<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
+        }${previewLine(type, entry)}<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
           entry && form.earlier ? html` <a href="${savesList(type.key, entry.id)}">Earlier saves</a>` : ''
         }${entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''}</p>`
 }${scriptsOf(type, form.pickers).map((src) => html`
 <script type="module" src="${src}"></script>`)}`,
     true,
   );
+}
+
+// The preview page's link for this entry, when the type has an address for it (#248). It shows what's saved, not what's typed,
+// and a new entry isn't saved yet, so it has no link.
+function previewLine(type: TypeRecord, entry: Entry | undefined): Html {
+  if (!type.publishing || !type.previewAddress) return html``;
+  if (!entry) return html`<p class="quiet">Not there yet: save it, then you can preview it.</p>`;
+  return html`<p><a href="${previewLinkOf(type.previewAddress, entry.id)}" target="_blank" rel="noopener">Preview what's saved (opens in a new tab)</a></p>`;
 }
 
 // On a type with publishing on it says Published, never only that it's saved (#201).

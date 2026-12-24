@@ -309,8 +309,9 @@ To see on your own site what's saved and not published, the site needs a page th
 the recipe from the [Quickstart](#quickstart). It asks for a login before it shows anything, pictures included, because
 whoever gets past that sees what you haven't published.
 
-First, in the admin: under **Setup**, open **Recipe**, tick **Let people save without publishing** and save. Then under
-**Tokens** make one with **Preview** and Recipe ticked, and copy it.
+First, in the admin: under **Setup**, open **Recipe**, tick **Let people save without publishing**, and in **Preview page
+address** type `http://127.0.0.1:4000/preview?id={id}`, the address of the page below. Save. Then under **Tokens** make one
+with **Preview** and Recipe ticked, and copy it. Once the page is on a server, change the address to that one.
 
 Save this as `preview.mjs`:
 
@@ -384,9 +385,8 @@ Windows, in PowerShell:
 $env:PREVIEW_TOKEN='paste-it-here'; $env:PREVIEW_LOGIN='editors:change-me'; node preview.mjs
 ```
 
-Change something on a recipe and press **Save, don't publish**. The long id in that page's address, right after
-`/entries/`, is the recipe's. Open `http://127.0.0.1:4000/preview?id=` with that id on the end, and log in as `editors`
-with your password.
+Change something on a recipe and press **Save, don't publish**. On that recipe's page, **Preview what's saved** opens the
+page in a new tab. Log in as `editors` with your password.
 
 **For other people to open it**, it has to be on `https`, like anything with a password. Behind the Caddy from
 [Put it on a server](#put-it-on-a-server), give it a name of its own that points at the server, such as

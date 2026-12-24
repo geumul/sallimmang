@@ -5,8 +5,10 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 10, the same as 0.9.0.
+File layout: 11. Opening it adds one column to the table of types and changes nothing else. A copy is made first, as always.
 
+- A publishing type can have the address of its preview page (**Preview page address** on its Setup page, with `{id}` where
+  the entry's id goes). Its entry form then has **Preview what's saved**, which opens that entry's page in a new tab.
 - On an entry that other entries point at, **Move them to another** moves all of them to another of its type. You pick the other
   one, look at the count, then press. Each one keeps its earlier saves. A move stopped halfway can be pressed again to finish it.
   Only published entries can be picked.

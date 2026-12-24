@@ -7,6 +7,7 @@
 
 import { lookupIn } from './entries.ts';
 import { asKind, plannedSettings, UNIQUE_LETTERS, type FieldSettings, type SettingName } from './field-settings.ts';
+import { previewAddressProblem } from './preview.ts';
 import { plainAsRich } from './rich-text.ts';
 import { FIELD_KINDS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
@@ -58,6 +59,8 @@ export type TypeChange = {
   removed?: RemovedField[];
   // Whether a change can be saved without apps getting it (#160). Absent keeps what the type has.
   publishing?: boolean;
+  // The preview page's address (#248). Absent keeps what the type has, '' takes it away.
+  previewAddress?: string;
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
@@ -159,6 +162,8 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
     if (label === '') {
       return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`, [{ part: 'label' }]);
     }
+    const addressProblem = change.previewAddress === undefined ? undefined : previewAddressProblem(change.previewAddress);
+    if (addressProblem) return refuse(addressProblem);
 
     let newKey = key;
     const wantedKey = givenKey(change.key);
@@ -222,7 +227,12 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
     }
 
     if (newKey !== key) store.renameType(key, newKey);
-    const type = store.updateType(newKey, { label, fields: planned.fields, publishing: change.publishing });
+    const type = store.updateType(newKey, {
+      label,
+      fields: planned.fields,
+      publishing: change.publishing,
+      previewAddress: change.previewAddress?.trim(),
+    });
     // Whoever pointed at the old key follows. Their version goes up, so a form that was open on one is stale.
     if (newKey !== key) {
       for (const other of store.listTypes()) {

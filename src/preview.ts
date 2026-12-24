@@ -47,3 +47,29 @@ export function previewPicture(store: Store, id: string, opens: (type: string) =
   const value = data && Object.hasOwn(data, field.key) ? data[field.key] : null;
   return isPicture(value) && value.id === id ? store.pictureBytes(id) : undefined;
 }
+
+// The address of a type's preview page (#248), typed by an owner. `{id}` is where an entry's id goes, once. The address is
+// the owner's own site, so only web addresses are taken: a link on the form is the only thing it's ever used for.
+export function previewAddressProblem(text: string): string | undefined {
+  const address = text.trim();
+  if (address === '') return undefined;
+  const example = 'like https://preview.example.com/preview?id={id}';
+  if (address.split('{id}').length !== 2) {
+    return `The preview page address needs {id} once, where the entry's id goes, ${example}.`;
+  }
+  let web: URL;
+  try {
+    web = new URL(address.replace('{id}', '00000000-0000-0000-0000-000000000000'));
+  } catch {
+    return `The preview page address isn't a web address. Start it with https://, ${example}.`;
+  }
+  if (web.protocol !== 'https:' && web.protocol !== 'http:') {
+    return `The preview page address has to start with https:// (or http:// on this computer), ${example}.`;
+  }
+  return undefined;
+}
+
+// The link for one entry, from a type's address. The id is a UUID, so it needs no escaping, but it's escaped anyway.
+export function previewLinkOf(address: string, id: string): string {
+  return address.trim().replace('{id}', encodeURIComponent(id));
+}

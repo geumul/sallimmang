@@ -532,6 +532,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       label: draft.label,
       fields: changesOf(draft.rows),
       publishing: draft.publishing,
+      previewAddress: draft.previewAddress,
     });
     return showOutcome(reply, result, draft);
   });
@@ -2181,6 +2182,7 @@ export function draftOf(current: TypeRecord): TypeDraft {
     label: current.label,
     version: current.version,
     publishing: current.publishing === true,
+    previewAddress: current.previewAddress ?? '',
     rows: current.fields.map((field) => ({
       from: field.key,
       key: field.key,
@@ -2259,6 +2261,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
     version: current === undefined ? 0 : versionText === null ? Number.NaN : Number(versionText),
     rows,
     publishing: sent.has('publishing'),
+    previewAddress: sent.get('preview_address') ?? undefined,
   };
 }
 
