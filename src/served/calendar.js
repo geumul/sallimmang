@@ -144,6 +144,7 @@ function calendarFor(field             )       {
   };
   const pick = (date      ) => {
     input.value = afterPick(input.value, date, withTime);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
     close();
     const needsTime = input.value.endsWith(' ');
     line.textContent = `${saidAs(date)}${needsTime ? '. Now write the time after it, like 19:00.' : ''}`;

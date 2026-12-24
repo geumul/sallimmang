@@ -388,7 +388,7 @@ test('a name after the "?" that a route does not take is refused, and nothing is
   const change = { version: 1, data: { minutes: 5 } };
   const cases: [string, string, unknown, string][] = [
     ['GET', '/api/types?_=1', undefined, 'There is no "?_=" here. Take it out of the address.'],
-    ['GET', `${one}?fields=name`, undefined, 'There is no "?fields=" here. Take it out of the address.'],
+    ['GET', `${one}?only=name`, undefined, 'There is no "?only=" here. Take it out of the address.'],
     ['POST', `${ENTRIES}?dry_run=true`, { data: { name: 'Soup' } }, 'Not saved: there is no "?dry_run=" here. Take it out of the address.'],
     ['PATCH', `${one}?dry_run=true`, change, 'Not saved: there is no "?dry_run=" here. Take it out of the address.'],
     ['DELETE', `${one}?version=1&dry_run=true`, undefined, 'Not deleted: there is no "?dry_run=" here. Delete takes ?version= and nothing else.'],

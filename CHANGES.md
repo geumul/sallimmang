@@ -6,7 +6,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 ## Not released yet
 
 File layout: 14. It's changed to when the new version first opens your file: an index on earlier saves and a table for
-copied pictures are added, and nothing else changes. A copy is made first, as always. 0.10.0 won't open it after.
+copied pictures are added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise
+make your own. 0.10.0 won't open it after.
 
 - A person's page under **People** lists what they saved in the last 30 days, also what has been saved over or deleted since.
   **Take out** first says what they saved last that isn't published.
@@ -14,6 +15,8 @@ copied pictures are added, and nothing else changes. A copy is made first, as al
   ([how](docs/api.md)). `html` in the API then has `<figure>` and `<img>`: give your pages `img { max-width: 100%; height: auto }`.
   Behind a proxy other than Caddy, have it send `X-Forwarded-Proto`, or the pictures' addresses start with `http://`.
 - After **Save, don't publish** on a type with a preview page, **Preview what's saved** is right there under **Saved, not published.**
+- The API can send only the fields a script names, on a list or one entry: `?fields=title,day`. A list of headlines no longer
+  carries the stories.
 
 ## 0.10.0
 
@@ -27,6 +30,10 @@ entries, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY
   Only published entries can be picked.
 - An entry form asks before it's left with something typed or picked on it: a reload, a closed tab or a link like **Writing**. Saving
   doesn't ask, and a form nobody typed in doesn't either. A form that's back after a refused save, or **Update the lists**, always asks. It needs JavaScript on, as the box and the calendar do.
+- An entry form keeps the words typed in it, in this browser, for the person who typed them. They're gone once a save of the entry has
+  gone through, on publish or Log out, when they're thrown away, and after a week. A save that didn't reach the server keeps them.
+  Opening the form again offers them back: **Get them back** puts them in the form, still not saved, and changes only what was
+  typed, so what someone else saved meanwhile stays; **Throw them away** drops them. It needs JavaScript on, as the box and the calendar do.
 - **Writing** lists **Not published yet**: the five newest changes that aren't published, of every kind, with who changed them and when. It's not there when nothing is waiting. Each kind shows how many entries it has.
 - **Writing** lists **You saved last**: your five newest saves, of every kind, with what's not published yet counted as a save. What's already under **Not published yet** isn't listed again. On the server password it's **Saved last**, everyone's. It's not there when nothing was saved.
 

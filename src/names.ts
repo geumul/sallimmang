@@ -139,6 +139,7 @@ function pickerFor(holder: HTMLElement): void {
     close();
     box.value = '';
     render();
+    sent.dispatchEvent(new Event('change', { bubbles: true }));
     (now ? change : box).focus();
   };
 
@@ -243,7 +244,7 @@ function pickerFor(holder: HTMLElement): void {
   // Words in the box look like an answer and aren't one, whether nothing is picked or another is about to be.
   form.addEventListener('submit', (event) => {
     const name = (event.submitter as HTMLButtonElement | null)?.name;
-    if ((picked && !changing) || box.value.trim() === '' || box.name !== '' || name === 'find' || name === 'lists') return;
+    if ((picked && !changing) || box.value.trim() === '' || box.name !== '' || name === 'find' || name === 'lists' || name === 'restore') return;
     event.preventDefault();
     notYet = true;
     box.focus();

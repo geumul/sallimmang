@@ -322,6 +322,7 @@ function boxFor(area                     )       {
     clearTimeout(waiting);
     waiting = undefined;
     area.value = written = writeRich(blocksIn(box));
+    area.dispatchEvent(new Event('change', { bubbles: true }));
   };
   // After Back, Chrome puts what was typed into the plain box, and only once the page has loaded.
   addEventListener('pageshow', () => {
