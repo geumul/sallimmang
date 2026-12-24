@@ -43,7 +43,7 @@ test('a press moves a field one place, says where it is in its own row, and touc
   assert.equal(moved.status, 303);
   assert.deepEqual(keys(), ['title', 'course', 'note', 'cook']);
   const page = await read(moved.to);
-  assert.deepEqual(page.rows, ['Title Down', 'Course "Course" is 2nd of 4 now. Up Down', 'Note Up Down', 'Cook Up']);
+  assert.deepEqual(page.rows, ['Title Down', '"Course" is 2nd of 4 now. Course Up Down', 'Note Up Down', 'Cook Up']);
   assert.equal(page.page.match(/ autofocus/g)?.length, 1);
   assert.doesNotMatch(page.text, /not "/);
 
@@ -59,7 +59,7 @@ test('moving what names the entries says so, and a file takes the order along', 
   const { store, add, press, read, recipe } = await kitchen(t);
   const soup = add('recipe', { title: 'Soup', note: 'Boil it' });
   const page = await read((await press('down', 'title')).to);
-  assert.match(page.rows[1]!, /^Title "Title" is 2nd of 4 now\. Entries are called by "Note" now, not "Title"\. Up Down$/);
+  assert.match(page.rows[1]!, /^"Title" is 2nd of 4 now\. Entries are called by "Note" now, not "Title"\. Title Up Down$/);
   assert.match(page.text, /An entry is called by its "Note"\./);
   assert.equal(entryName(store, recipe(), store.getEntry('recipe', soup.id)!, 'every'), 'Boil it');
 

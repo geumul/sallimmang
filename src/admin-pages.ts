@@ -143,9 +143,11 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .quiet { color: var(--muted); }
 /* The fields of a type with a way to move each, see admin-order.ts. */
 .order { padding-left: 2rem; }
-.order li { padding: 0.5rem 0; border-top: 1px solid var(--edge); overflow-wrap: anywhere; }
+.order li { padding: 0.5rem 0; border-top: 1px solid var(--edge); }
 .order li::marker { color: var(--muted); }
-.order .ways { display: flex; gap: 0.5rem; margin-top: 0.35rem; }
+.order li > div:last-child { display: grid; grid-template-columns: minmax(0, 1fr) 4rem 5.75rem; align-items: center; gap: 0.5rem; overflow-wrap: anywhere; }
+.order button { justify-content: center; padding: 0.25rem 0; }
+.order [name=down] { grid-column: 3; }
 .find { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: 1.5rem 0 1rem; }
 .find label { flex-basis: 100%; font-weight: 600; }
 .find input { flex: 1; width: auto; min-width: 0; }

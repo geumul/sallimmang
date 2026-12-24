@@ -22,7 +22,7 @@ ${named ? html`<p>An entry is called by its "${named.label}".</p>` : ''}
 <input type="hidden" name="version" value="${type.version}">
 <ol class="order">${fields.map(
       (field, i) => html`
-<li><span>${field.label}</span>${
+<li>${
         // In the row, so that its buttons are the next thing for the keyboard.
         field.key === notes.moved && notes.refusal === undefined
           ? status(
@@ -31,7 +31,7 @@ ${named ? html`<p>An entry is called by its "${named.label}".</p>` : ''}
               }`,
             )
           : ''
-      }<span class="ways">${i === 0 ? '' : way('up', 'Up', field)}${i === fields.length - 1 ? '' : way('down', 'Down', field)}</span></li>`,
+      }<div><span>${field.label}</span> ${i === 0 ? '' : way('up', 'Up', field)} ${i === fields.length - 1 ? '' : way('down', 'Down', field)}</div></li>`,
     )}
 </ol>
 </form>
