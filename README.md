@@ -517,6 +517,12 @@ Text a spreadsheet would change (a formula, or digits and marks such as `0101234
 the file, and paste takes it off again. A phone number with dashes, such as `010-1234-5678`, is left as it is. Words such
 as `Jan 5` and `true` a spreadsheet still changes. Excel hasn't been tried with the file either.
 
+## Find an entry
+
+The first page of the admin has a box that looks in every type at once, by words that are in an entry. A type with more
+than 20 entries has a box on its list too. There you can also narrow the list, if the type has something to narrow by:
+to everything by one writer, say, to one choice, or from one day to another.
+
 ## Get a deleted entry back
 
 A deleted entry is kept for 30 days, whether a person or a script deleted it. At the end of its type's list of entries,
