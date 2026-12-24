@@ -87,8 +87,8 @@ export type Publishing = {
   waiting: number;
   // What apps get, all of it.
   apps: Data;
-  // By key, the boxes that are waiting: the mark of what apps get there (sent back as l_<key>), and who changed it.
-  boxes: ReadonlyMap<string, { live: string; by: Saver; own: boolean }>;
+  // By key, the boxes that are waiting, and who changed each.
+  boxes: ReadonlyMap<string, { by: Saver; own: boolean }>;
   // Set for an entry that's saved and was never published: apps get nothing of it (#201). Who changed it last.
   neverOut?: { by: string };
   // Set while it's unpublished (#295): apps get nothing of it, and `apps` is what they got last.
@@ -210,6 +210,8 @@ export type EntryForm = {
   under?: ReadonlyMap<string, Saver>;
   // The entry has earlier saves to look at.
   earlier?: boolean;
+  // Somebody else threw away changes of the reader's, and they're still there to bring back (#357).
+  threwYours?: { name: string; at: string };
   // Only on an entry's own page: what points at it.
   pointing?: readonly Pointing[];
   // Where to move what points here, when there's another published entry of this type to move it to (#278).
@@ -1012,6 +1014,7 @@ ${
         }`
 }
 ${fixing ? html`<p id="at-once">This is what apps get now. What you change here goes to them at once. Changes that aren't published stay waiting.</p>` : ''}
+${entry && form.threwYours ? html`<p>${form.threwYours.name} threw away your changes, <time datetime="${form.threwYours.at}">${personTime(form.threwYours.at)}</time>. You can bring them back from <a href="${savesList(type.key, entry.id)}">Earlier saves</a>.</p>` : ''}
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
@@ -1061,11 +1064,9 @@ ${
         // It goes along with every page that hands the form back, a refusal too.
         const theirMark = form.clash?.kept?.get(field.key);
         const keptMark = theirMark === undefined ? '' : html`<input type="hidden" name="k_${field.key}" value="${theirMark}">`;
-        // The mark of what the page says apps get.
-        const liveMark = waits === undefined ? '' : html`<input type="hidden" name="l_${field.key}" value="${waits.live}">`;
         // What a clashed box is set beside: the entry as it's saved, or as apps get it.
         const beside = clashed?.apps ? { ...entry!, data: publishing!.apps } : entry;
-        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined)}${keptMark}${liveMark}`;
+        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined)}${keptMark}`;
       })
 }
 ${others.length > 0 ? html`<p id="also">Publishing also sends out ${listed(others)}.</p>` : ''}
@@ -1307,7 +1308,7 @@ const listed = (names: readonly string[]): string => (names.length < 2 ? names.j
 // Under a box of what's published that has a change waiting on top (#356).
 function underLine(by: Saver): Html {
   const who = by === 'you' ? 'You have' : `${by.name.charAt(0).toUpperCase()}${by.name.slice(1)} has`;
-  return html`${who} a change waiting in this box. If you change it here too, Publish asks which one to keep.`;
+  return html`${who} a change waiting in this box. If you change it here too, publishing that one asks which to keep.`;
 }
 
 // Under a box that's waiting: what apps get instead, or got last from one that's unpublished (`off`). A long text is too much for one line, so it's closed under the box.

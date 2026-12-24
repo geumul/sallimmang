@@ -62,7 +62,7 @@ function forms(store: Store) {
       const boxes = sentBoxes(type(), sent).map((box) => {
         const live = markOf(published.get(box.key) ?? '');
         const pick = Object.hasOwn(answers, box.key) ? answers[box.key] : undefined;
-        return { ...box, live, ...(pick ? { pick, shown: live } : {}) };
+        return { ...box, ...(pick ? { pick, shown: live } : {}) };
       });
       return saveWaiting(store, 'dish', id, boxes, (of) => valuesOf(type(), of), by);
     };
@@ -217,6 +217,21 @@ test('a page from before the script wrote does not say its price was seen', asyn
   script(dal.id, { price: 14 });
   assert.ok(older({ price: '16' }).ok);
   assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['price'] });
+});
+
+test('typing on in a box after apps got a fix there is no answer: Publish asks, and the fix stays until somebody picks', async (t) => {
+  const { store, add, save, out, script } = await shop(t);
+  const dal = add('dish', { name: 'Dal, £45', price: 12 });
+  save(dal.id, { name: 'Dal, £45, rewritten TK' });
+  script(dal.id, { name: 'Dal, £4.50' });
+  // Opened after the fix, with what apps get on the page. Under a long text that's folded shut.
+  save(dal.id, { name: 'Dal, £45, rewritten' });
+  assert.deepEqual(out(dal.id), { ok: false, reason: 'clash', keys: ['name'] });
+  assert.equal(store.getEntry('dish', dal.id)!.data.name, 'Dal, £4.50');
+  // The fix typed in, and yours picked: asked once, not again.
+  save(dal.id, { name: 'Dal, £4.50, rewritten' }, null, { name: 'yours' });
+  assert.ok(out(dal.id).ok);
+  assert.equal(store.getEntry('dish', dal.id)!.data.name, 'Dal, £4.50, rewritten');
 });
 
 test('publish is refused on a page that is out of date, the waiting change or the entry', async (t) => {

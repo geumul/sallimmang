@@ -1193,7 +1193,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const target = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? store.getEntry(type.key, request.query.to!) : undefined;
       const movedCount = /^\d{1,6}$/.test(request.query.moved ?? '') ? Number(request.query.moved) : undefined;
       const moveDone = target && movedCount !== undefined ? movedLine(store, type, entry, target, movedCount) : undefined;
-      return sendForm(reply, 200, { ...ownForm(type, entry), ...notes, moved, moveDone });
+      return sendForm(reply, 200, { ...ownForm(type, entry), ...notes, moved, moveDone, threwYours: threwYours(request, type, withWaiting(type, entry)) });
     },
   );
 
@@ -1529,6 +1529,26 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return login !== undefined && login !== 'server password' ? login.id : undefined;
   }
 
+  // The last time somebody else threw away changes of the reader's. Brought back, they're not thrown any more, and written again
+  // by hand there's nothing to bring back. `now` is the entry with what's waiting on top.
+  function threwYours(request: FastifyRequest, type: TypeRecord, now: Entry): EntryForm['threwYours'] {
+    if (!type.publishing) return undefined;
+    const you = youOf(request);
+    const yours = (writer: Writer | null) =>
+      you === undefined ? writer === 'admin' : writer !== null && writer !== 'admin' && 'person' in writer && writer.person === you;
+    const found = store
+      .listThrown(type.key, now.id)
+      .find(
+        (one) =>
+          !yours(one.thrown!.by) &&
+          differing(type, { ...now.data, ...one.data }, now.data).some(({ key }) => yours(one.was[key]!.by)),
+      );
+    if (!found) return undefined;
+    const by = writtenBy(found.thrown!.by, you);
+    const name = by === 'you' ? 'You' : by.name;
+    return { name: name.charAt(0).toUpperCase() + name.slice(1), at: found.thrown!.at };
+  }
+
   // What the form says about publishing, as things are now.
   function publishingOf(request: FastifyRequest, type: TypeRecord, id: string): Publishing | undefined {
     if (!type.publishing) return undefined;
@@ -1540,15 +1560,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const by = writtenBy(last?.by ?? null, youOf(request));
       return { waiting: waiting.version, apps: {}, boxes: new Map(), neverOut: { by: by === 'you' ? 'you' : by.name } };
     }
-    const published = valuesOf(type, apps);
     const you = youOf(request);
     // With nobody added yet, the server password is one person: what it changed is the reader's own.
     const alone = loginOf(request) === 'server password' && !store.hasPeople();
-    const boxes = visibleFieldsOf(type).flatMap(({ key }): [string, { live: string; by: Saver; own: boolean }][] => {
+    const boxes = visibleFieldsOf(type).flatMap(({ key }): [string, { by: Saver; own: boolean }][] => {
       if (!waiting || !Object.hasOwn(waiting.data, key)) return [];
       const writer = waiting.was[key]!.by;
       const by = writtenBy(writer, you);
-      return [[key, { live: markOf(published.get(key) ?? ''), by, own: by === 'you' || (alone && writer === 'admin') }]];
+      return [[key, { by, own: by === 'you' || (alone && writer === 'admin') }]];
     });
     const off = offOf(request, id);
     return { waiting: waiting?.version ?? 0, apps: apps.data, boxes: new Map(boxes), off, saw: off && String(off.n) };
@@ -1564,8 +1583,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   ) {
     const { id } = request.params;
     const own = `/admin/types/${type.key}/entries/${id}`;
-    // A box that apps get something else in says what was on the screen for that (l_<key>).
-    const boxes = sentBoxes(type, sent).map((box) => ({ ...box, live: sent.get(`l_${box.key}`) ?? undefined }));
+    const boxes = sentBoxes(type, sent);
     const shownOf = (entry: Entry) => valuesOf(type, entry);
     const seenWaiting = sent.get('w') === null ? Number.NaN : Number(sent.get('w'));
     const result = sent.has('publish')

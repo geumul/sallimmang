@@ -93,7 +93,7 @@ test('a correction goes out alone, the rewrite stays waiting, and publishing the
   // What apps get is in the boxes, and none of the rewrite is on the page.
   assert.equal(formIn(page).sent.f_story, 'It costs £45.');
   assert.doesNotMatch(page, /rewrite, TK|New title|name="w"|name="publish"|Apps still|Unpublish/);
-  assert.match(words(page), /Ana has a change waiting in this box\. If you change it here too, Publish asks which one to keep\./);
+  assert.match(words(page), /Ana has a change waiting in this box\. If you change it here too, publishing that one asks which to keep\./);
 
   const done = await ben.press(page, { f_story: 'It costs £4.50.' });
   assert.equal(done.at, `${own}?back=fixed`);
@@ -101,7 +101,8 @@ test('a correction goes out alone, the rewrite stays waiting, and publishing the
   assert.deepEqual(await reads(), { title: 'Ferry fares', price: 45, story: 'It costs £4.50.' });
   assert.deepEqual(waiting(), before);
 
-  const refused = await ana.press(await ana.open(), { publish: '1' });
+  // Ana types one more word, and it still asks (#363).
+  const refused = await ana.press(await ana.open(), { f_story: 'A rewrite, £45', publish: '1' });
   assert.equal(refused.status, 422);
   assert.match(said(refused.page), /^Not published\. Story was changed since this change was made\./);
   assert.equal((await reads())!.story, 'It costs £4.50.');
