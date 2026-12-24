@@ -15,6 +15,7 @@ File layout: 9, the same as 0.6.0.
   first. With words or without. What you're looking at is in the page's address, so it can be bookmarked or sent.
 - An entry's page says how many point at it and leads to the list of them.
 - With publishing on, a search also finds what's saved and not published yet.
+- A date box has a **Pick a day** button under it, which opens a calendar. Typing works as before.
 - A field can have a note, on its type's page. It's shown under the label to whoever fills it in.
 - A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is
   refused, and told which entry. Ticking it takes spaces off the ends of the values that are there, and is refused if two are the same.

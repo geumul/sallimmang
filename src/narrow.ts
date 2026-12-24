@@ -1,8 +1,8 @@
 // A list that's narrowed (#236): by what an entry points at, by a choice, or from one day to another. What's on is in the page's
 // address, in the API's names (?data.writer=…&data.day.from=2026-12-01), so it can be kept and sent to somebody.
 //
-// Somebody can have an address from before something was deleted or removed. That part is left out and said, and the rest still
-// counts: this is for reading, not for a script (filter.ts), where a filter that's ignored would be dangerous.
+// Somebody can have an address from before something was deleted or removed, or one typed by hand. A part that can't be done is left
+// out and said, and the rest still counts: this is for reading, not for a script (filter.ts), where a filter that's ignored would be dangerous.
 
 import { isRealDay } from './day-time.ts';
 import type { FieldDef, Filter, Store, TypeRecord } from './store.ts';
@@ -15,8 +15,8 @@ export type Narrowing = {
   picked: Map<string, string>;
   // As they were typed, also when that isn't a day.
   days?: Days;
-  // The labels of what isn't there any more.
-  gone: string[];
+  // What was asked for and isn't done, a sentence for each.
+  left: string[];
   // Why there's nothing to show, and at which box.
   wrong?: { message: string; at: readonly ('from' | 'to')[] };
 };
@@ -36,12 +36,12 @@ export function datedFields(type: TypeRecord): FieldDef[] {
 }
 
 // Or was meant to be, by something that's gone.
-export function isNarrowed({ picked, days, gone }: Narrowing): boolean {
-  return picked.size > 0 || days !== undefined || gone.length > 0;
+export function isNarrowed({ picked, days, left }: Narrowing): boolean {
+  return picked.size > 0 || days !== undefined || left.length > 0;
 }
 
 export function narrowingIn(store: Store, type: TypeRecord, sent: URLSearchParams): Narrowing {
-  const found: Narrowing = { where: [], picked: new Map(), gone: [] };
+  const found: Narrowing = { where: [], picked: new Map(), left: [] };
   const typed = new Map<string, Days>();
   for (const [name, value] of sent) {
     const match = /^data\.([^.]+)(?:\.(from|to))?$/.exec(name);
@@ -54,12 +54,14 @@ export function narrowingIn(store: Store, type: TypeRecord, sent: URLSearchParam
     } else if (field && end === undefined && isThere(store, type, field, value)) {
       found.picked.set(field.key, value);
     } else {
-      found.gone.push(type.fields.find((one) => one.key === key)?.label ?? key!);
+      found.left.push(`${type.fields.find((one) => one.key === key)?.label ?? key!} isn't narrowed: what was picked isn't there any more.`);
     }
   }
   for (const [key, value] of found.picked) found.where.push({ key, is: 'exactly', value });
   // One field has days at a time: the list can only be in order of one.
-  found.days = typed.values().next().value;
+  const [days, ...others] = typed.values();
+  found.days = days;
+  for (const { field } of others) found.left.push(`${field.label} isn't narrowed: a list has the days of one field at a time, and this one has ${days!.field.label}.`);
   if (found.days) readDays(found, found.days);
   return found;
 }

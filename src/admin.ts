@@ -48,7 +48,6 @@ import {
   entryListPage,
   filledAs,
   formattedIn,
-  hasScript,
   formattedKeys,
   inMarks,
   lineEndings,
@@ -60,6 +59,7 @@ import {
   type Listed,
   handedBack,
   pickersOf,
+  scriptsOf,
   marksOf,
   clashedIn,
   type Publishing,
@@ -123,7 +123,7 @@ import {
 } from './people.ts';
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
-import { searchEntries, wordsOf, type SearchPage } from './search.ts';
+import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
 import { everythingForm, everythingPage, OF_EACH } from './admin-everything.ts';
 import { notYet, pointingHere } from './admin-narrow.ts';
 import { askedIn, narrowable, narrowingIn, type Narrowing } from './narrow.ts';
@@ -134,7 +134,7 @@ import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadRes
 import { beforeFormatting } from './before-formatting.ts';
 import { changeType, createType, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
-// What a page may load. No script, but on a form with formatted text in it (#209), and then only one of ours.
+// What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, and then only ours.
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
 const SCRIPT_POLICY = `${POLICY}; script-src 'self'`;
 
@@ -717,7 +717,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const pointing = own ? await pointingHere(store, form.entry!) : undefined;
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
-    if (hasScript(form.type)) reply.header('content-security-policy', SCRIPT_POLICY);
+    if (scriptsOf(form.type).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
     // Without marks there's nothing to merge by, so no buttons that would.
     let publishing =
       own && form.marks
@@ -812,7 +812,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         waiting: type.publishing ? store.countWaiting(type.key) : 0,
         others: store.listTypes().length > 1,
       };
-      const narrowed = narrowable(type).length === 0 ? undefined : { on, pickers, finding, total: words.length > 0 || on.where.length > 0 ? page.total : countAll(type), undated: words.length === 0 ? undated(type, on) : 0 };
+      const undated = on.by && words.length === 0 ? countWithout(store, type, on.by.key, on.where.filter(({ key }) => key !== on.by!.key)) : 0;
+      const narrowed = narrowable(type).length === 0 ? undefined : { on, pickers, finding, total: words.length > 0 || on.where.length > 0 ? page.total : countAll(type), undated };
       return sendHtml(reply, 200, entryListPage(type, page, listed(type, page.entries, words, on), countAll(type), notes, narrowed));
     },
   );
@@ -848,14 +849,6 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
     return sendHtml(reply, 200, everythingPage(words, found));
   });
-
-  // How many that fit the rest have nothing in the field the list is in order of, so they aren't in it.
-  function undated(type: TypeRecord, { where, by }: Narrowing): number {
-    if (!by) return 0;
-    const rest = where.filter(({ key }) => key !== by.key);
-    const all = rest.length === 0 ? store.countEntries(type.key) : store.countFitting(type.key, rest);
-    return all - store.countFitting(type.key, [...rest, { key: by.key, is: 'from', value: '' }]);
-  }
 
   // Every entry of a type as a csv file, in the shape paste reads back (#121). A download, so nothing is changed by it.
   app.get<{ Params: { key: string } }>('/types/:key/export.csv', EDITOR, async (request, reply) => {
@@ -1668,7 +1661,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?back=cleared`, 303);
   });
 
-  // The script of the box for formatted text. Its address changes with what's in it.
+  // The scripts of an entry form. Their address changes with what's in them.
   app.get<{ Params: { mark: string; file: string } }>('/script/:mark/:file', EDITOR, async (request, reply) => {
     const { mark, file } = request.params;
     const script = mark === SCRIPT_MARK ? files.get(file) : undefined;

@@ -9,7 +9,7 @@ import { findByName } from '../src/find.ts';
 import { readPaste } from '../src/paste.ts';
 import { searchEntries, wordsOf } from '../src/search.ts';
 import { issueToken } from '../src/tokens.ts';
-import { BOX_SCRIPT, files, made } from '../src/script.ts';
+import { BOX_SCRIPT, CALENDAR_SCRIPT, files, made } from '../src/script.ts';
 import { readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 import { world } from './world.ts';
@@ -212,11 +212,11 @@ test('the admin shows it formatted, one heading level down, with links in a new 
   }
 });
 
-test('the script in src/served is what src/box.ts says: if not, run node src/script.ts', () => {
+test('the scripts in src/served are what src says: if not, run node src/script.ts', () => {
   for (const [name, served] of files) assert.equal(served, made(name), name);
 });
 
-test('only a form with formatted text on it may run a script, and only one of ours', async (t) => {
+test('only a form with formatted text or a date on it may run a script, and only ours', async (t) => {
   const { app, store, send } = await paper(t);
   assert.ok(createType(store, { label: 'Tool', fields: [title] }).ok);
   const policy = async (url: string) => {
@@ -225,10 +225,20 @@ test('only a form with formatted text on it may run a script, and only one of ou
     assert.equal(res.status, 200, url);
     return { page: res.page, script: /script-src[^;]*/.exec(String(res.headers['content-security-policy']))?.[0] };
   };
+  assert.ok(createType(store, { label: 'Fair', fields: [title, { label: 'Day', kind: 'date', required: false }] }).ok);
+  assert.ok(createType(store, { label: 'Show', fields: [{ label: 'Doors open', kind: 'date_time', required: false }] }).ok);
+  for (const key of ['fair', 'show']) {
+    const dated = await policy(`/admin/types/${key}/entries/new`);
+    assert.equal(dated.script, "script-src 'self'", key);
+    assert.ok(dated.page.includes(`<script type="module" src="${CALENDAR_SCRIPT}"></script>`), key);
+    assert.ok(!dated.page.includes(BOX_SCRIPT), key);
+  }
+  assert.equal((await send('GET', CALENDAR_SCRIPT)).status, 200);
   const form = await policy(`${ENTRIES}/new`);
   assert.equal(form.script, "script-src 'self'");
   assert.ok(form.page.includes(`<script type="module" src="${BOX_SCRIPT}"></script>`));
-  for (const url of ['/admin', ENTRIES, '/admin/types/article', '/admin/types/tool/entries/new']) {
+  assert.ok(!form.page.includes(CALENDAR_SCRIPT));
+  for (const url of ['/admin', '/admin/types/fair/entries', '/admin/types/fair', ENTRIES, '/admin/types/article', '/admin/types/tool/entries/new']) {
     const { page, script } = await policy(url);
     assert.equal(script, undefined, url);
     assert.doesNotMatch(page, /<script/, url);

@@ -150,7 +150,7 @@ export function narrowedLine(
           : `${count} ${count === 1 ? 'entry' : 'entries'}, ${order}.`;
   const start = addressOf(words, on);
   return html`<p id="found" tabindex="-1"${soughtIn(finding) === undefined ? html` autofocus` : ''}>${line}</p>
-${on.gone.map((label) => html`<p>${label} isn't narrowed: what was picked isn't there any more.</p>`)}
+${on.left.map((said) => html`<p>${said}</p>`)}
 ${
   all.length === 0
     ? ''

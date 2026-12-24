@@ -2,6 +2,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { DROPDOWN_MOST } from '../src/admin-entries.ts';
 import { deleteEntry } from '../src/entries.ts';
 import type { Data } from '../src/store.ts';
@@ -146,6 +147,27 @@ test('what is saved and not published is in the list too, and the row says what 
   assert.deepEqual((await read(`${LIST}?data.writer=${ana}`)).rows, []);
 });
 
+test('who has no day is counted with what waits, as the list is', async (t) => {
+  const { store, story, read, ana, kim } = await desk(t);
+  const waits = (id: string, data: Data, isNew = false) => store.putWaiting({ type: 'story', id, isNew, data, was: {} }, true);
+  const none = async (at = '') => {
+    const { page, rows } = await read(`${LIST}?data.starts.from=2026-01-01${at}`);
+    return [rows.length, /(\d+) (?:entry has|entries have) no Starts/.exec(plain(page))?.[1]];
+  };
+  story('Out with a day', { writer: ana, starts: '2026-12-02T19:00' });
+  const later = story('Out, its day waits', { writer: ana });
+  assert.deepEqual(await none(), [1, '1']);
+  waits(later.id, { starts: '2026-12-03T19:00' });
+  assert.deepEqual(await none(), [2, undefined]);
+  // It's by Kim once it's published, and by Ana until then: with either it has a day.
+  waits(later.id, { starts: '2026-12-03T19:00', writer: kim });
+  assert.deepEqual(await none(`&data.writer=${kim}`), [1, undefined]);
+  waits(randomUUID(), { title: 'New, no day', writer: kim }, true);
+  waits(randomUUID(), { title: 'New, a day', writer: kim, starts: '2026-12-04T19:00' }, true);
+  assert.deepEqual(await none(), [3, '1']);
+  assert.deepEqual(await none(`&data.writer=${kim}`), [2, '1']);
+});
+
 test('with more people than a dropdown takes: find one by name, pick, and the rest that was filled in stays', async (t) => {
   const { story, add, send, find, read, ana } = await desk(t);
   for (let i = 0; i <= DROPDOWN_MOST; i++) add('person', { name: `Somebody ${i}` });
@@ -185,6 +207,11 @@ test('two fields with a day: one is picked, and what is on says which. Nothing t
   assert.deepEqual([page.rows, page.saying[0]!.slice(0, 27)], [['Short one'], ', Ends Wednesday 2026-12-02']);
   assert.equal(page.on[0]!.said, 'Stop narrowing by Ends to 2026-12-10 ×');
   assert.match(page.page, /<option value="ends" selected>Ends<\/option>/);
+
+  // Nobody can fill that in, but it can be typed.
+  const both = await read(`${LIST}?data.starts.from=2026-12-02&data.ends.to=2026-12-10`);
+  assert.deepEqual(both.rows, ['Short one']);
+  assert.match(plain(both.page), /Ends isn't narrowed: a list has the days of one field at a time, and this one has Starts\./);
 
   const type = store.getType('story')!;
   const kept = type.fields.map(({ key, label, kind, required, target }): FieldChange => ({ from: key, label, kind, required, target, ...(key === 'section' && { choices: [{ from: 'news', label: 'News' }] }) }));
