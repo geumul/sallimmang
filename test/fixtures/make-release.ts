@@ -119,6 +119,7 @@ const binned = kept(addWaiting(store, 'story', { title: 'Never out', body: stars
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every', by: { person: lee.person.id, name: lee.person.name } });
 store.createToken({ name: 'people', hash: hash('slm_release_people'), access: 'read', types: ['person'] });
+store.createToken({ name: 'preview', hash: hash('slm_release_preview'), access: 'read', preview: true, types: 'every' });
 // What a script does is kept under its token's name, and when that was made.
 const token = store.listTokens().find((one) => one.name === 'every')!;
 const script: Writer = { token: token.name, made: token.created };
@@ -156,6 +157,12 @@ for (const url of [
     const res = await app.inject({ url, headers: { authorization: `Bearer ${token}` } });
     said.push({ url, token, status: res.statusCode, body: res.json() as unknown });
   }
+}
+// A preview token reads what waits, by id. Lists aren't asked: they're refused today and may not always be (rule 13).
+for (const id of [changed.id, thrown.id, fresh.id, binned.id]) {
+  const url = `/api/types/story/entries/${id}`;
+  const res = await app.inject({ url, headers: { authorization: 'Bearer slm_release_preview' } });
+  said.push({ url, token: 'slm_release_preview', status: res.statusCode, body: res.json() as unknown });
 }
 // A picture has no token, its address is enough. Bytes are written down as what they add up to.
 const res = await app.inject({ url: `/pictures/${photoId}` });
