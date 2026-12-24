@@ -8,6 +8,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 12, the same as 0.10.0.
 
 - After **Save, don't publish** on a type with a preview page, **Preview what's saved** is right there under **Saved, not published.**
+- The API can send only the fields a script names, on a list or one entry: `?fields=title,day`. A list of headlines no longer
+  carries the stories.
 
 ## 0.10.0
 
