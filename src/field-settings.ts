@@ -110,6 +110,13 @@ const fits = (setting: Setting, kind: string): boolean => setting.kinds === 'eve
 // The ones a field of this kind can have.
 export const settingsFor = (kind: string): readonly Setting[] => SETTINGS.filter((setting) => fits(setting, kind));
 
+// The field as another kind, without the settings that kind can't have: a type file with one of those in it doesn't load.
+export function asKind<F extends FieldSettings & { kind: string }>(field: F, kind: FieldKind): F {
+  const turned = { ...field, kind };
+  for (const setting of SETTINGS) if (!fits(setting, kind)) delete turned[setting.name];
+  return turned;
+}
+
 // Those of a field that are on. Off is always left out, so two fields with the same settings give the same object.
 export function settingsOf(field: FieldSettings): FieldSettings {
   const on: Record<string, unknown> = {};

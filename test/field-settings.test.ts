@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { SETTINGS, settingsOf } from '../src/field-settings.ts';
 import { loadTypes, readTypeFile, writeTypeFile } from '../src/type-file.ts';
+import { createType, turnFormatted } from '../src/types.ts';
 import { world } from './world.ts';
 
 const TYPE = '/admin/types/recipe';
@@ -142,4 +143,17 @@ test('an example is the placeholder of a text box, read once', async (t) => {
   // A number has no box for it, so the one that's still sent is dropped, as "No two the same" is (see changesOf).
   assert.equal((await save({ kind_title: 'number', example_title: 'Dal' })).status, 303);
   assert.equal(field('title').example, undefined);
+});
+
+test('long text turned into formatted text keeps only what formatted text can have, and its file still loads', async (t) => {
+  const { store } = await world(t);
+  const body = { label: 'Body', kind: 'long_text', required: false, note: 'Kept', example: 'It was raining' };
+  assert.ok(createType(store, { label: 'Story', fields: [{ label: 'Title', kind: 'text', required: false }, body] }).ok);
+  const turned = turnFormatted(store, 'story', 'body', store.getType('story')!.version);
+  assert.ok(turned.ok);
+  assert.deepEqual(settingsOf(turned.type.fields[1]!), { note: 'Kept' });
+  const file = readTypeFile(writeTypeFile([turned.type]));
+  assert.ok(file.ok);
+  const loaded = loadTypes((await world(t)).store, file.types, { story: 0 });
+  assert.ok(loaded.ok, JSON.stringify(loaded));
 });
