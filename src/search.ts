@@ -146,7 +146,8 @@ export async function searchEntries(
   const newest = store.lastSave();
   const some = inTurn(store, type, fields, words.map(folded), { start, limit, index: options.index, where, by });
   for (let next = some.next(); !next.done; next = some.next()) {
-    found.push(...thatFit(next.value).map((one) => ({ entry: one.entry, place: placeOf(one) })));
+    // What's saved since then is for later: it may be somewhere else by now, and the next page would start there.
+    found.push(...thatFit(next.value.filter(({ seq }) => seq <= newest)).map((one) => ({ entry: one.entry, place: placeOf(one) })));
     if (found.length > limit) break;
     await new Promise((resolve) => setImmediate(resolve));
     if (gone?.()) return undefined;
@@ -158,9 +159,7 @@ export async function searchEntries(
     if (one.seq <= newest) break;
     if (thatFit([one]).length > 0) since.push({ entry: one.entry, place: placeOf(one) });
   }
-  // In order of a value it may have been read after that save too.
-  const again = new Set(since.map(({ entry }) => entry.id));
-  const still = found.filter(({ entry }) => !again.has(entry.id) && store.getEntry(type.key, entry.id)?.version === entry.version);
+  const still = found.filter(({ entry }) => store.getEntry(type.key, entry.id)?.version === entry.version);
   // What isn't published goes in by its place, as far down as this page has read (#201).
   const unpublished = type.publishing ? waitingThatFit(store, type, where, thatFit).map(({ shown, as }) => ({ entry: shown.entry, place: placeOf(as) })) : [];
   const last = found.length > limit ? found.at(-1)!.place : undefined;
