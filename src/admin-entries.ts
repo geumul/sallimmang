@@ -13,7 +13,7 @@ import { dayTimeFrom, dayTimeShown } from './day-time.ts';
 import type { PointingGroup, SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
-import { keptBy, linesUnder } from './field-settings.ts';
+import { keptBy, linesUnder, placeholderBy } from './field-settings.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
@@ -1075,6 +1075,9 @@ function fieldBox(field: FieldDef, i: number, value: string, error: Html | undef
   const empty = picker !== undefined && picker.options.length === 0;
   // What whoever made the type says about it, under the label. The box is tied to it, so a screen reader reads it too.
   const under = underLabel(field, id);
+  // An example is the box's placeholder, and a screen reader reads it from there once. Saying it again in the description read it twice.
+  const example = placeholderBy(field);
+  const shownIn = example === undefined ? html`` : html` placeholder="Example: ${example}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
   if (picker?.find) {
@@ -1153,8 +1156,8 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
     }${noteHtml}</div>`;
   }
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
-    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${shownIn}${invalid}${start}>\n${value}</textarea>`
+    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${shownIn}${invalid}${start}>`;
   return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }${noteHtml}</p>`;

@@ -11,6 +11,7 @@ import type { FieldKind } from './validate.ts';
 export type FieldSettings = {
   unique?: boolean;
   note?: string;
+  example?: string;
 };
 
 export type SettingName = keyof FieldSettings;
@@ -41,6 +42,8 @@ type Words = Shared & {
   turned: (label: string, words: string | undefined) => string;
   // A line under the field's label on the entry form.
   line?: (words: string) => string;
+  // The words are shown in the box while it's empty, and said to a screen reader.
+  placeholder?: true;
 };
 
 type NamesOf<V> = { [K in SettingName]-?: Required<FieldSettings>[K] extends V ? K : never }[SettingName];
@@ -86,12 +89,33 @@ export const SETTINGS: readonly Setting[] = [
     turned: (label, words) => (words === undefined ? `"${label}" has no note any more.` : `The note under "${label}" is "${words}" now.`),
     line: (words) => words,
   },
+  {
+    name: 'example',
+    takes: 'words',
+    longest: 200,
+    kinds: {
+      only: ['text', 'long_text'],
+      refusal: (label) => `"${label}" isn't a text box, so it can't have an example. Take that off, or make it a text field.`,
+    },
+    fileVersion: 9,
+    words: { has: 'has an example', called: 'examples', undo: 'take it out' },
+    box: { part: 'Example', label: 'Example', about: 'Shown after “Example:” while the box is empty. It\'s never saved as the answer, and a long one gets cut off.' },
+    turned: (label, words) => (words === undefined ? `"${label}" has no example any more.` : `The example for "${label}" is "${words}" now.`),
+    placeholder: true,
+  },
 ];
 
 const fits = (setting: Setting, kind: string): boolean => setting.kinds === 'every' || setting.kinds.only.some((one) => one === kind);
 
 // The ones a field of this kind can have.
 export const settingsFor = (kind: string): readonly Setting[] => SETTINGS.filter((setting) => fits(setting, kind));
+
+// The field as another kind, without the settings that kind can't have: a type file with one of those in it doesn't load.
+export function asKind<F extends FieldSettings & { kind: string }>(field: F, kind: FieldKind): F {
+  const turned = { ...field, kind };
+  for (const setting of SETTINGS) if (!fits(setting, kind)) delete turned[setting.name];
+  return turned;
+}
 
 // Those of a field that are on. Off is always left out, so two fields with the same settings give the same object.
 export function settingsOf(field: FieldSettings): FieldSettings {
@@ -149,6 +173,14 @@ export function problemBy(field: FieldSettings & { label: string }, value: unkno
   for (const setting of SETTINGS) {
     const problem = field[setting.name] ? setting.problem?.(field.label, value) : undefined;
     if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
+// The words that go in a text box while it's empty, if its field has an example. Only one setting can say so.
+export function placeholderBy(field: FieldSettings): string | undefined {
+  for (const setting of SETTINGS) {
+    if (setting.takes === 'words' && setting.placeholder && field[setting.name]) return field[setting.name];
   }
   return undefined;
 }
