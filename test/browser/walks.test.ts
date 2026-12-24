@@ -722,6 +722,10 @@ for (const [people, plain] of [[30, 'dropdown'], [250, 'Find']] as const) {
     await page.keyboard.press('Enter');
     await page.keyboard.type('cook 3');
     await page.getByRole('button', { name: 'Keep Cook 2' }).waitFor();
+    // Words and nothing pressed: saving now would keep Cook 2 and drop them.
+    await page.getByRole('button', { name: 'Add entry' }).click();
+    await until(async () => (await said.textContent())!.startsWith('Not saved yet.'));
+    assert.deepEqual(bookings(), []);
     await page.keyboard.press('Escape');
     assert.equal(await focused(), 'Change Cook');
     await page.keyboard.press('Enter');

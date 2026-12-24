@@ -240,10 +240,10 @@ function pickerFor(holder: HTMLElement): void {
       box.focus();
     }
   });
-  // With nothing picked, words in the box look like an answer and aren't one.
+  // Words in the box look like an answer and aren't one, whether nothing is picked or another is about to be.
   form.addEventListener('submit', (event) => {
     const name = (event.submitter as HTMLButtonElement | null)?.name;
-    if (picked || box.value.trim() === '' || box.name !== '' || name === 'find' || name === 'lists') return;
+    if ((picked && !changing) || box.value.trim() === '' || box.name !== '' || name === 'find' || name === 'lists') return;
     event.preventDefault();
     notYet = true;
     box.focus();
