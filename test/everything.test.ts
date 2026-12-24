@@ -2,7 +2,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIST_SHOWN } from '../src/admin-entries.ts';
 import { createType } from '../src/types.ts';
 import { element } from './markup.ts';
 import { world } from './world.ts';
@@ -23,13 +22,14 @@ test('five of each type that has it, in the order of the home page, and a way to
     };
   };
   const home = async () => (await send('GET', '/admin')).page;
+  assert.doesNotMatch(await home(), /Find anything/);
 
   for (let i = 1; i <= 6; i++) add('recipe', { title: `Storm soup ${i}` });
   const ana = add('person', { name: 'Ana Gale' }).id;
   add('recipe', { title: 'Bread', cook: ana });
   const fair = add('event', { title: 'Fair' });
   store.putWaiting({ type: 'event', id: fair.id, isNew: false, data: { title: 'Storms and tides' }, was: {} }, true);
-  assert.doesNotMatch(await home(), /Find anything/);
+  assert.match(await home(), /<label for="q">Find anything by words in it<\/label>/);
 
   const storms = await look('storms');
   assert.equal(storms.line, 'Found "storms" in Recipe and Event.');
@@ -51,7 +51,4 @@ test('five of each type that has it, in the order of the home page, and a way to
   const recipes = (await send('GET', '/admin/types/recipe/entries?q=storm')).page;
   assert.match(recipes, /<a href="\/admin\/search\?q=storm">Look in every type<\/a>/);
   assert.match((await send('GET', `/admin/types/recipe/entries?q=storm&data.cook=${ana}`)).page, /<a href="\/admin\/search\?q=storm">Look in every type<\/a>/);
-
-  for (let i = 0; i < LIST_SHOWN; i++) add('person', { name: `P${i}` });
-  assert.match(await home(), /<label for="q">Find anything by words in it<\/label>/);
 });

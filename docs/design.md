@@ -1,14 +1,19 @@
 # How the admin looks
 
-It's for somebody who doesn't code, adding one thing after another. Calm and plain: a warm ground, white sheets on it,
-one deep water colour for what you can press. Light and dark follow the computer.
+It's for somebody who doesn't code, adding one thing after another. Calm, and ours: a warm ground, white sheets on it,
+one deep water colour for what you can press, and the same water across the top of every page with a net's edge under
+it. Light and dark follow the computer.
 
 The styles are one constant, `CSS` in `src/admin-pages.ts`. Use what's there before adding to it. No framework, nothing
-fetched from elsewhere, and the computer's own font. No JavaScript, but for the box formatted text is written in (`src/box.ts`),
+fetched from elsewhere, and the computer's own fonts: its serif for headings and the names of things. No JavaScript, but for the box formatted text is written in (`src/box.ts`),
 and that's a plain box without it.
 
 - **Colours** are the named ones on `:root`, set twice: light and dark. A rule that writes its own colour is wrong in
   one of them.
+- **The mark** is a keepnet with one fish in it (`src/admin-icons.ts`): in the header beside the name, and without its
+  mesh in the browser's tab.
+- **Icons** are few, drawn in `src/admin-icons.ts`, and always beside their words, never instead of them.
+- **Where you are** is underlined and bold in the header, and said with `aria-current`.
 - **Buttons** are outlined unless marked `class="main"`, which fills them. `main` is for the one button that carries the
   page's task on: save, make, load, log in, send again. Deleting, removing, logging out and anything that
   saves nothing stay outlined. At most one filled button in a form. A link that starts the page's main task

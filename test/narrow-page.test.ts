@@ -182,8 +182,8 @@ test('with more people than a dropdown takes: find one by name, pick, and the re
     const looked = await find({ q: 'storm', f_section: 'news', from: '2026-12-01', q_writer: 'ana', ...pressed });
     assert.equal(looked.status, 200);
     assert.match(looked.page, /<details open>/);
-    assert.match(plain(looked.page), /1 found\. Pick one, then press the last Find\./);
-    assert.match(looked.page, new RegExp(`<input type="radio" name="f_writer" value="${ana}"> Ana`));
+    assert.match(plain(looked.page), /1 found\. Press Find below\./);
+    assert.match(looked.page, new RegExp(`<input type="radio" name="f_writer" value="${ana}" checked> Ana`));
     assert.match(looked.page, /<input id="by-writer"[^>]* autofocus>/);
     assert.equal([...looked.page.matchAll(/ autofocus/g)].length, 1);
     assert.match(looked.page, /<option value="news" selected>/);
@@ -195,6 +195,15 @@ test('with more people than a dropdown takes: find one by name, pick, and the re
   assert.match(narrowed.page, new RegExp(`value="${ana}" checked> Ana`));
   assert.equal((await read(picked.to)).on[0]!.said, 'Stop narrowing by Writer: Ana ×');
   assert.match(plain((await find({ q_writer: 'zebra', find: 'writer' })).page), /No Person has "zebra" in its name\./);
+  // The only match was ticked for them. Looking for somebody else doesn't bring it along as if they'd picked it.
+  const ticked = { q_writer: 'ana', was_writer: 'ana', had_writer: '', one_writer: ana, f_writer: ana };
+  assert.equal((await find(ticked)).to, `${LIST}?data.writer=${ana}`);
+  for (const pressed of [{ find: 'writer' }, {}] as Record<string, string>[]) {
+    const again = await find({ ...ticked, q_writer: 'somebody 1', ...pressed });
+    assert.doesNotMatch(again.page, new RegExp(`value="${ana}"`));
+    assert.match(again.page, /<input type="radio" name="f_writer" value="" checked> Any/);
+    assert.match(plain(again.page), /Pick one, then press Find below\./);
+  }
 });
 
 test('two fields with a day: one is picked, and what is on says which. Nothing to narrow by: the box as it was', async (t) => {
