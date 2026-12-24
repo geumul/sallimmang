@@ -1706,6 +1706,33 @@ test('a picture added over a selection goes after it, and a caret in a caption p
   assert.equal([...(saved.data.body as string).matchAll(/!\[[^\]]*\]\(picture:[\w-]+\)/g)].length, 4);
 });
 
+test('Korean typed over a selection with a picture in it keeps the picture: the syllable goes after it (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    const held = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('one') });
+    return must(createEntry(store, 'article', { title: 'Pier', body: `The harbour.\n\n![a boat](picture:${held}) The boat.` })).entry;
+  });
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  // Everything selected, then a Korean syllable is composed over it. The browser would replace the selection, picture and all.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('Control+A');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: '한', selectionStart: 1, selectionEnd: 1 });
+  await cdp.send('Input.insertText', { text: '한' });
+  await page.locator('.box figure[data-picture]').waitFor();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /The harbour\./);
+  assert.match(saved.data.body as string, /!\[a boat\]\(picture:[\w-]+\) The boat\./);
+  assert.match(saved.data.body as string, /한/);
+});
+
 test('a picture still going up does not take the keyboard from the title (#180)', async (t) => {
   const path = newPath();
   const made = withStore(path, (store) => {
