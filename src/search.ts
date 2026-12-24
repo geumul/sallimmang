@@ -208,6 +208,22 @@ function waitingThatFit(
   return [...news, ...changed];
 }
 
+// How many entries fit `where` and aren't in a list in order of `by`, because they have nothing in it: neither what's published
+// that fits, nor what it would be with what's waiting.
+export function countWithout(store: Store, type: TypeRecord, by: string, where: readonly Filter[]): number {
+  const published = where.length === 0 ? store.countEntries(type.key) : store.countFitting(type.key, where);
+  const count = published - store.countFitting(type.key, [...where, { key: by, is: 'from', value: '' }]);
+  if (!type.publishing) return count;
+  const without = (...either: Data[]): number => {
+    const these = either.filter((data) => fits(data, where));
+    return these.length > 0 && these.every((data) => textIn(data, by) === '') ? 1 : 0;
+  };
+  const news = store.newEntries(type.key).map(({ entry }) => without(entry.data));
+  // The published one is counted already.
+  const changed = store.waitingOnEntries(type.key).map(({ over: { entry }, data }) => without(entry.data, { ...entry.data, ...data }) - without(entry.data));
+  return [...news, ...changed].reduce((sum, one) => sum + one, count);
+}
+
 // The entries that could be on the page, in its order, a few at a time. Whoever asks for the next few lets the others go first.
 function* inTurn(
   store: Store,
