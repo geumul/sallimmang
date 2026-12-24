@@ -1,6 +1,7 @@
 // Finding an entry in the admin's list by words somebody remembers from it (#109). An entry is found when every word is
 // somewhere in what a person reads on it: text of any length, numbers and dates, a choice by its label, what a
-// reference points at by its name, and a picture's description. Half a word counts, and capitals don't matter.
+// reference points at by its name, and a picture's description. Half a word counts, and capitals don't matter. An English
+// plural also finds the one, and the other way round (#236).
 //
 // Not a yes or no: that's an answer, and "no" is in half the words there are. Not a removed field either: nobody could
 // see why the entry was found.
@@ -21,6 +22,39 @@ export function wordsOf(text: string): string[] {
   const bare = (word: string) => word.replace(/^["'“”‘’(,;:.!?]+|["'“”‘’),;:.!?]+$/g, '');
   const words = text.slice(0, SEARCH_LONGEST).split(/\s+/).map(bare).filter((word) => word !== '');
   return [...new Map(words.map((word) => [folded(word), word])).values()];
+}
+
+// What else a word is called when there's one of it, or more: "storms" is also "storm", "stories" is "story", "story" is
+// "stories". Worked out from the letters alone, so some come out as no word at all ("viru"), which finds nothing. Only
+// English: anything with another letter in it is left as it is.
+export function otherForms(word: string): string[] {
+  if (!/^[a-z-]+$/.test(word)) return [];
+  const forms = [
+    /ies$/.test(word) && `${word.slice(0, -3)}y`,
+    /(?:s|x|z|ch|sh|o)es$/.test(word) && word.slice(0, -2),
+    /[^s]s$/.test(word) && word.slice(0, -1),
+    /[^aeiou]y$/.test(word) && `${word.slice(0, -1)}ies`,
+  ];
+  // Two letters are in everything: "is" doesn't look for "i".
+  return forms.filter((form): form is string => typeof form === 'string' && form.length >= 3);
+}
+
+// What an entry has to have for one word of a search. The word counts anywhere, half a word too. Another form of it counts
+// only where a word ends, or "cats" would find every "catalogue".
+function wantedFor(word: string): Wanted {
+  const wanted = { could: couldHave(word), couldMarked: couldHaveMarked(word), isIn: (text: string) => text.includes(word) };
+  // Nobody types a plural this long, and looking for one in a megabyte of one letter takes seconds.
+  const forms = word.length <= 30 ? otherForms(word) : [];
+  if (forms.length === 0) return wanted;
+  const ending = (between: string, flags: string) =>
+    new RegExp(`(?:${forms.map((form) => [...form].join(between)).join('|')})(?![\\p{L}\\p{M}])`, flags);
+  // Where it ends is looked at before folding too: "cat" is in the middle of words that are in every article.
+  const [plain, marked, folds] = [ending('', 'iu'), ending(MARKS_BETWEEN, 'iu'), ending('', 'u')];
+  return {
+    could: (text) => wanted.could(text) || plain.test(text),
+    couldMarked: (text) => wanted.couldMarked(text) || marked.test(text),
+    isIn: (text) => wanted.isIn(text) || folds.test(text),
+  };
 }
 
 // Korean can be stored as whole syllables or as their letters. They look the same, so they're found the same.
@@ -70,7 +104,7 @@ const LOOSE = /[^\u0000-\u02ff\u2010-\u2027\u3041-\u3096\u30a1-\u30fa\u4e00-\u9f
 const ROWS_AT_ONCE = 200;
 const TEXT_AT_ONCE = 512 * 1024;
 
-type Wanted = { word: string; could: (text: string) => boolean; couldMarked: (text: string) => boolean };
+type Wanted = { could: (text: string) => boolean; couldMarked: (text: string) => boolean; isIn: (text: string) => boolean };
 type Found = { entry: Entry; seq: number };
 
 // One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
@@ -86,7 +120,7 @@ export async function searchEntries(
 ): Promise<EntryPage | undefined> {
   const { limit, gone } = options;
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
-  const wanted = words.map(folded).map((word) => ({ word, could: couldHave(word), couldMarked: couldHaveMarked(word) }));
+  const wanted = words.map(folded).map(wantedFor);
   // More than fit: then there is a next page.
   const found: Found[] = [];
   let newest = 0;
@@ -145,7 +179,7 @@ function matching(store: Store, fields: readonly FieldDef[], wanted: readonly Wa
     if (!wanted.every(({ could, couldMarked }) => could(text) || (marked !== '' && couldMarked(marked)))) return false;
     // The words, not the marks: "the very best" is in "the **very** best".
     const whole = folded(`${text}\n${wordsOfRich(marked)}`);
-    return wanted.every(({ word }) => whole.includes(word));
+    return wanted.every(({ isIn }) => isIn(whole));
   });
 }
 

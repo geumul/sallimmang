@@ -3,12 +3,13 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.6.0
 
 File layout: 9. It's changed to when the new version first opens your file, with a copy made first as always. 0.5.0 won't
 open it afterwards.
 
 - Searching a type with a lot of long or formatted text is quicker.
+- A search for `storms` also finds `storm`, `stories` finds `story`, and `story` finds `stories`. English plurals only.
 - Looking an entry up by a field, or listing entries sorted by a number or a date, no longer reads every entry in the type. On 60,000
   articles an article by its web address takes under a millisecond, the front page and a section 5 to 7 ms. The first start
   after the update makes a small table for this, about a second for 60,000 entries.

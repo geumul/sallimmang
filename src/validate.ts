@@ -12,6 +12,9 @@ export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export type FieldError = { key: string; message: string };
 
+// The most letters a "No two the same" value can have (#219).
+export const UNIQUE_LETTERS = 200;
+
 // What an entry holds in a picture field (rule 14). The bytes are kept apart, under `id`.
 export type PictureRef = { id: string; description: string };
 
@@ -63,6 +66,9 @@ export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored
       const read = richToKeep(value);
       data.set(key, read.ok ? read.text : value);
       if (!read.ok) unreadable.set(key, `${field.label}, line ${read.line}: ${read.problem}`);
+    } else if (field.unique && typeof value === 'string' && !isBlank(value)) {
+      // "No two the same" compares what's stored, so the ends go before it is (#219): `budget ` is `budget`.
+      data.set(key, value.trim());
     } else {
       data.set(key, isBlank(value) || value === null ? null : keptBy(field, value));
     }

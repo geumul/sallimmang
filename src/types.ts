@@ -405,6 +405,15 @@ function planFields(
         at('kind'),
       );
     }
+    // Mostly a type file saved before the turn. A new field here would leave the words behind in the one that's removed.
+    if (before?.kind === 'rich_text' && change.kind === 'long_text' && hasEntries) {
+      return refuse(
+        `"${before.label}" is formatted text here and long text in what you're loading, and formatted text isn't turned back. ` +
+          `If the file is from before "${before.label}" was turned, save a new one: on the sallimmang it came from, turn ` +
+          `"${before.label}" into formatted text if it isn't yet, then save its types to a file again.`,
+        at('kind'),
+      );
+    }
     if (before !== undefined && change.kind !== before.kind && hasEntries) {
       return refuse(
         `"${before.label}" is a ${kindName(before.kind)} field, and its kind is frozen, because the type already has entries. ` +
