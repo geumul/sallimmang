@@ -20,11 +20,13 @@ import { personTime } from './person-time.ts';
 import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
 import { BOX_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
-import { SEARCH_LONGEST } from './search.ts';
+import { SEARCH_LONGEST, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
 import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, underLabel, type Shot } from './admin-picture.ts';
+import { narrowedLine, narrowedTitle, narrowForm, dayOf, type Narrowed } from './admin-narrow.ts';
+import { addressOf, isNarrowed } from './narrow.ts';
 import type { FieldError } from './validate.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
@@ -376,8 +378,8 @@ const ROW_FIELDS = 3;
 
 // What the list says about each entry under its name: its first few filled fields, leaving out what the name already
 // says. Long text never: a row is for telling entries apart, not for reading them. Reads the page's entries and what
-// they point at, never the whole type.
-export function rowDetails(store: Store, type: TypeRecord, entries: readonly Entry[]): [label: string, text: string][][] {
+// they point at, never the whole type. `without` is a field the row says already.
+export function rowDetails(store: Store, type: TypeRecord, entries: readonly Entry[], without?: FieldDef): [label: string, text: string][][] {
   const names = namesOf(store, type, entries, 'every');
   const more = tellingApart(names);
   const fields = visibleFieldsOf(type).filter((field) => field.kind !== 'long_text' && field.kind !== 'rich_text' && field.kind !== 'picture');
@@ -398,6 +400,7 @@ export function rowDetails(store: Store, type: TypeRecord, entries: readonly Ent
     const halves = said.flatMap((name) => name.split(' – '));
     const details: [string, string][] = [];
     for (const field of fields) {
+      if (field.key === without?.key) continue;
       if (details.length === ROW_FIELDS) break;
       const stored = textIn(entry.data, field.key).trim();
       const text = stored === '' ? '' : field.kind === 'reference' ? nameOf(stored) : shownAs(field, stored);
@@ -589,7 +592,7 @@ export function versionSent(sent: URLSearchParams): number {
 // One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
 export function entryListPage(
   type: TypeRecord,
-  page: { entries: Entry[]; next: number | null },
+  page: SearchPage,
   // What each of the page's entries is called, and what's said under the name, in the same order.
   names: readonly string[],
   details: readonly (readonly [string, string][])[],
@@ -598,15 +601,22 @@ export function entryListPage(
   // `kept` is whether there are deleted entries to bring back.
   notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean },
   // On a type with publishing on: how many entries have changes that aren't published, and which of these do. A new one
-  // that was never published has no version.
-  waiting: { total: number; here: ReadonlySet<string> } = { total: 0, here: new Set() },
+  // that was never published has no version. `lines` say what's waiting where somebody looked, by entry.
+  waiting: { total: number; here: ReadonlySet<string>; lines: ReadonlyMap<string, string> } = { total: 0, here: new Set(), lines: new Map() },
+  // On a type with something to narrow by.
+  narrowed?: Narrowed,
 ): Html {
   const list = `/admin/types/${type.key}/entries`;
   const { words = [], first = true } = notes;
   const searching = words.length > 0;
-  const older = new URLSearchParams({ ...(searching && { q: words.join(' ') }), before: String(page.next) });
+  const looked = words.join(' ');
+  const on = narrowed && isNarrowed(narrowed.on) ? narrowed : undefined;
+  const by = on?.on.by;
+  const older = addressOf(looked, on?.on ?? { picked: new Map() });
+  older.set('before', String(page.next));
+  if (page.at !== undefined) older.set('at', page.at);
   return layout(
-    searching ? `${words.join(' ')} - ${type.label} entries` : `${type.label} entries`,
+    on ? narrowedTitle(type, looked, on) : searching ? `${looked} - ${type.label} entries` : `${type.label} entries`,
     ({ owner }) => html`<h1>${type.label} entries</h1>
 ${notes.deleted ? status(html`Deleted. It's kept for ${DAYS_KEPT} days under <a href="${deletedList(type.key)}">Deleted entries</a>.`) : ''}
 ${notes.added ? status(`Added ${entries(notes.added)}.`) : ''}
@@ -630,30 +640,32 @@ ${
 }
 ${
   // With one page of entries there is nothing to look for that isn't on it.
-  total > LIST_SHOWN || searching
-    ? html`<form method="get" action="${list}" role="search" class="find">
+  total <= LIST_SHOWN && !searching && !on
+    ? ''
+    : narrowed
+      ? narrowForm(type, list, looked, narrowed)
+      : html`<form method="get" action="${list}" role="search" class="find">
 <label for="q">Find an entry by words in it</label>
-<input id="q" name="q" type="text" value="${words.join(' ')}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"> <button>Find</button>
+<input id="q" name="q" type="text" value="${looked}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"> <button>Find</button>
 </form>`
-    : ''
 }
 ${
-  total === 0 && !searching
+  total === 0 && !searching && !on
     ? html`<p>${notes.kept ? 'No entries.' : 'No entries yet.'}</p>`
-    : html`${searching ? foundLine(list, words, page, first, total) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
+    : html`${on ? narrowedLine(type, list, looked, on, page, first) : searching ? foundLine(list, words, page, first, total) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
 ${
   // An "Older entries" link followed after those entries were deleted.
   page.entries.length === 0
-    ? searching
+    ? searching || on
       ? ''
       : html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
     : html`<ul class="rows" role="list">${page.entries.map(
-        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>${entry.version === 0 ? ', not published' : waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
+        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">${by ? dayOf(by, entry.data) : html`saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>`}${entry.version === 0 ? ', not published' : waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
           details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
-        }</li>`,
+        }${waiting.lines.has(entry.id) ? html`<p>${waiting.lines.get(entry.id)!}</p>` : ''}</li>`,
       )}</ul>`
 }
-${page.next === null ? '' : html`<p><a href="${list}?${older}">Older entries</a></p>`}`
+${page.next === null ? '' : html`<p><a href="${list}?${older}">${by ? 'Later' : 'Older'} entries</a></p>`}`
 }
 <p class="actions"><a href="/admin">Back to types</a>${
       notes.kept ? html` <a href="${deletedList(type.key)}">Deleted entries</a>` : ''

@@ -263,6 +263,12 @@ export function readSome(store: Store, typeKey: string, fields: readonly FieldDe
   return some;
 }
 
+// Whether a word of a search is in this one field.
+export function hasWord(store: Store, field: FieldDef, entry: Entry, word: string): boolean {
+  if (field.kind === 'yes_no') return false;
+  return matching(store, [field], [wantedFor(folded(word))], [{ entry, seq: 0, created: 0 }]).length > 0;
+}
+
 function matching(store: Store, fields: readonly FieldDef[], wanted: readonly Wanted[], some: readonly Placed[]): Placed[] {
   const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, fields, some.map(({ entry }) => entry)) : new Map<string, string>();
   const [formatted, plain] = [fields.filter((field) => field.kind === 'rich_text'), fields.filter((field) => field.kind !== 'rich_text')];

@@ -143,6 +143,17 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .find { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: 1.5rem 0 1rem; }
 .find label { flex-basis: 100%; font-weight: 600; }
 .find input { flex: 1; width: auto; min-width: 0; }
+/* The same with what a list can be narrowed by, see admin-narrow.ts. */
+.narrow { margin: 1.5rem 0 1rem; }
+.narrow label, .narrow summary { font-weight: 600; }
+.narrow details { margin: 1rem 0; }
+.narrow summary { padding: 0.6rem 0; cursor: pointer; }
+.narrow .days { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.75rem; }
+.narrow .days p { margin-top: 0; }
+#days, .narrow span[id$=-found] { color: var(--muted); font-size: 0.9rem; }
+#days { margin-bottom: 0.25rem; }
+.on { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; padding: 0; list-style: none; }
+.on a { display: inline-flex; align-items: center; gap: 0.4rem; box-sizing: border-box; min-height: 2.75rem; padding: 0.25rem 1rem; border: 1px solid var(--accent); border-radius: 1.4rem; text-decoration: none; }
 /* It has the keyboard only so that it's read out. There's nothing to press, and a ring makes it look like a second box. */
 #found:focus-visible { outline: none; }
 .formatted { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
@@ -175,10 +186,10 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }
 .sheet label { display: inline-block; margin-bottom: 0.25rem; font-weight: 600; }
-.sheet .picks label { font-weight: 400; }
-.sheet .picks label:has(> input[type=radio]) { display: flex; align-items: baseline; gap: 0.25rem; }
-.sheet .picks label[for] { font-weight: 600; }
-.sheet .picks span.find { margin: 0; }
+:is(.sheet, .narrow) .picks label { font-weight: 400; }
+:is(.sheet, .narrow) .picks label:has(> input[type=radio]) { display: flex; align-items: baseline; gap: 0.25rem; }
+:is(.sheet, .narrow) .picks label[for] { font-weight: 600; }
+:is(.sheet, .narrow) .picks span.find { margin: 0; }
 .sheet label span { color: var(--muted); font-weight: 400; }
 .sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
 .sheet span[id$=-error] { display: inline-block; margin-top: 0.25rem; color: var(--danger); }
