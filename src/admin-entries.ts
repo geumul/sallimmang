@@ -982,12 +982,7 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   const save = publishing ? "Save, don't publish" : fixing ? 'Publish the fix' : 'Save';
   // A new entry that's been saved and never published: apps have nothing of it.
   const neverOut = entry && publishing?.neverOut;
-  // Somebody else's waiting changes go out with Publish, so it says whose, and the button is tied to it.
-  const theirs = new Map<string, string[]>();
-  for (const field of publishing ? fields : []) {
-    const box = publishing!.boxes.get(field.key);
-    if (box && !box.own && box.by !== 'you') theirs.set(box.by.name, [...(theirs.get(box.by.name) ?? []), field.label]);
-  }
+  const also = alsoLine(fields, publishing);
   const off = publishing?.off;
   // Unpublished while the page was open, a fix goes nowhere, and apps get nothing.
   const goesOut = fixing && !store.getUnpublished(entry!.id);
@@ -997,7 +992,6 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
     const out = entry && !off && !neverOut && !bringing && putting === undefined && textIn(publishing?.apps ?? entry.data, field.key) === value;
     return `Unpublished: apps ${out ? 'get' : 'will get'} this box empty.`;
   };
-  const others = [...theirs].map(([name, labels]) => `${name}'s ${labels.length === 1 ? 'change' : 'changes'} to ${listed(labels)}`);
   return layout(
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
@@ -1071,12 +1065,12 @@ ${
         return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined)}${keptMark}`;
       })
 }
-${others.length > 0 ? html`<p id="also">Publishing also sends out ${listed(others)}.</p>` : ''}
+${also}
 ${form.apps ? appsLine(form.apps) : ''}
 ${bringing && type.publishing ? html`<p>Brought back, it isn't published.</p><input type="hidden" name="off" value="1">` : ''}
 ${form.sendsOut ? html`<p id="at-once">This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps.</p><input type="hidden" name="live" value="1">` : ''}
 <p><button class="main"${form.apps || form.sendsOut || goesOut ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing || fixing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
-      publishing ? html` <button name="publish" value="1"${others.length > 0 ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
+      publishing ? html` <button name="publish" value="1"${also ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
     }${
       // After the main button, so that Enter in a box still saves.
       dropdowns.length === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
@@ -1313,6 +1307,18 @@ function underLine({ by: saver, own }: { by: Saver; own: boolean }): Html {
   const who = by === 'you' ? 'You have' : `${by.name.charAt(0).toUpperCase()}${by.name.slice(1)} has`;
   const theirs = by === 'you' ? 'yours' : `${by.name}'s`;
   return html`${who} a change waiting in this box. If you change it here too, publishing ${theirs} will ask which to keep.`;
+}
+
+// Somebody else's waiting changes go out with Publish, so the page with that button says whose, and ties the button to it (id "also").
+export function alsoLine(fields: readonly FieldDef[], publishing: Publishing | undefined): Html | '' {
+  const theirs = new Map<string, string[]>();
+  for (const field of fields) {
+    const box = publishing?.boxes.get(field.key);
+    if (box && !box.own && box.by !== 'you') theirs.set(box.by.name, [...(theirs.get(box.by.name) ?? []), field.label]);
+  }
+  if (theirs.size === 0) return '';
+  const others = [...theirs].map(([name, labels]) => `${name}'s ${labels.length === 1 ? 'change' : 'changes'} to ${listed(labels)}`);
+  return html`<p id="also">Publishing also sends out ${listed(others)}.</p>`;
 }
 
 // Under a box that's waiting: what apps get instead, or got last from one that's unpublished (`off`). A long text is too much for one line, so it's closed under the box.

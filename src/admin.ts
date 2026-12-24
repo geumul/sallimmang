@@ -78,6 +78,7 @@ import {
   type EntryForm,
   type Lost,
   type Picker,
+  alsoLine,
   movedLines,
   pickerOptions,
   writtenBy,
@@ -1492,6 +1493,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return { entry: number('version'), waiting: number('w'), unpublished: number('u') };
   };
 
+  const shownAgain = (request: FastifyRequest, type: TypeRecord, entry: Entry, off: Off, seen: Required<SeenEntry>, again = false): Html => {
+    const also = alsoLine(visibleFieldsOf(type), publishingOf(request, type, entry.id));
+    return publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), { ...off, n: seen.unpublished }, seen, also, again);
+  };
+
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/publish', EDITOR, async (request, reply) => {
     const found = waitingAt(request, reply);
     if (!found) return reply;
@@ -1499,7 +1505,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const seen = askedAbout(new URLSearchParams(request.url.split('?').slice(1).join('?')));
     const off = offOf(request, entry.id);
     if (!off || Object.values(seen).some(Number.isNaN)) return reply.redirect(own, 303);
-    return sendHtml(reply, 200, publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), { ...off, n: seen.unpublished }, seen));
+    return sendHtml(reply, 200, shownAgain(request, type, entry, off, seen));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/publish', EDITOR, async (request, reply) => {
@@ -1513,7 +1519,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const result = publish(store, type.key, entry.id, seen, writerOf(request));
     if (result.ok) return reply.redirect(`${own}?back=published`, 303);
     if (result.reason === 'stale' && seen.entry === entry.version && seen.waiting === (store.getWaiting(type.key, entry.id)?.version ?? 0)) {
-      return sendHtml(reply, 422, publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), off, { ...seen, unpublished: off.n }, true));
+      return sendHtml(reply, 422, shownAgain(request, type, entry, off, { ...seen, unpublished: off.n }, true));
     }
     if (result.reason === 'invalid') {
       return sendForm(reply, 422, { ...ownForm(type, entry), fresh: true, failure: { message: notPublished(result.fields), fields: result.fields } });
