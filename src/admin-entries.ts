@@ -1009,7 +1009,7 @@ ${
       : html`<p>Published: apps get it. <a href="${list}/${entry.id}/unpublish">Unpublish</a></p>${
           publishing.waiting > 0
             ? html`
-<p>To correct what's out and leave the waiting changes waiting, <a href="${list}/${entry.id}/published">fix what's published</a>.</p>`
+<p>Only a correction to send out? You can <a href="${list}/${entry.id}/published">fix what's published</a>, and the waiting changes stay waiting.</p>`
             : ''
         }`
 }
@@ -1308,7 +1308,8 @@ const listed = (names: readonly string[]): string => (names.length < 2 ? names.j
 // Under a box of what's published that has a change waiting on top (#356).
 function underLine(by: Saver): Html {
   const who = by === 'you' ? 'You have' : `${by.name.charAt(0).toUpperCase()}${by.name.slice(1)} has`;
-  return html`${who} a change waiting in this box. If you change it here too, publishing that one asks which to keep.`;
+  const theirs = by === 'you' ? 'yours' : `${by.name}'s`;
+  return html`${who} a change waiting in this box. If you change it here too, publishing ${theirs} will ask which to keep.`;
 }
 
 // Under a box that's waiting: what apps get instead, or got last from one that's unpublished (`off`). A long text is too much for one line, so it's closed under the box.

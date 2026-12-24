@@ -93,7 +93,7 @@ test('a correction goes out alone, the rewrite stays waiting, and publishing the
   // What apps get is in the boxes, and none of the rewrite is on the page.
   assert.equal(formIn(page).sent.f_story, 'It costs £45.');
   assert.doesNotMatch(page, /rewrite, TK|New title|name="w"|name="publish"|Apps still|Unpublish/);
-  assert.match(words(page), /Ana has a change waiting in this box\. If you change it here too, publishing that one asks which to keep\./);
+  assert.match(words(page), /Ana has a change waiting in this box\. If you change it here too, publishing Ana's will ask which to keep\./);
 
   const done = await ben.press(page, { f_story: 'It costs £4.50.' });
   assert.equal(done.at, `${own}?back=fixed`);
