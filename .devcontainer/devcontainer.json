@@ -6,9 +6,9 @@
     "SALLIMMANG_PASSWORD": "demo-sallimmang"
   },
   "postCreateCommand": "npm ci && node src/demo-seed.ts",
-  "postStartCommand": "nohup npm start > sallimmang.log 2>&1 &",
+  "postAttachCommand": "npm start",
   "forwardPorts": [3000],
   "portsAttributes": {
-    "3000": { "label": "sallimmang", "onAutoForward": "openBrowser" }
+    "3000": { "label": "sallimmang", "onAutoForward": "notify" }
   }
 }
