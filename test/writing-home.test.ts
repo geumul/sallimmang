@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createType, type FieldChange } from '../src/types.ts';
 import { createEntry, deleteEntry, restoreEntry } from '../src/entries.ts';
 import { world } from './world.ts';
-import { addPerson } from '../src/people.ts';
+import { addPerson, makeLink, setPassword } from '../src/people.ts';
 
 const unquoted = (text: string) =>
   text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&');
@@ -124,4 +124,27 @@ test('You saved last shows the newest five of everyone for the server password, 
 test('Writing shows no saved list when nothing has been saved', async (t) => {
   const { open } = await kitchen(t);
   assert.doesNotMatch(await open(WRITING), /saved last|Saved last/);
+});
+
+test('logged in as Ana, You saved last lists her saves and not Bo\'s', async (t) => {
+  const { store, app } = await kitchen(t);
+  const ana = addPerson(store, { name: 'Ana', kind: 'editor' });
+  const bo = addPerson(store, { name: 'Bo', kind: 'editor' });
+  assert.ok(ana.ok && bo.ok);
+  assert.ok((await setPassword(store, makeLink(store, ana.person.id, null)!, 'ana and the soup pot')).ok);
+  const by = (person: { id: number; name: string }) => ({ person: person.id, name: person.name }) as const;
+  assert.ok(createEntry(store, 'menu', { title: 'Ana menu' }, undefined, by(ana.person)).ok);
+  assert.ok(createEntry(store, 'menu', { title: 'Bo menu' }, undefined, by(bo.person)).ok);
+  const login = await app.inject({
+    method: 'POST',
+    url: '/admin/login',
+    headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({ name: 'Ana', password: 'ana and the soup pot' }).toString(),
+  });
+  assert.equal(login.statusCode, 303);
+  const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+  const page = (await app.inject({ method: 'GET', url: WRITING, headers: { host: 'localhost:3000', cookie } })).body;
+  const saved = /<h2>You saved last<\/h2>\s*<ul[\s\S]*?<\/ul>/.exec(page)![0];
+  assert.deepEqual([...saved.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name), ['Ana menu']);
+  assert.doesNotMatch(page, /Bo menu/);
 });

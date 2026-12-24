@@ -1078,15 +1078,20 @@ export class Store {
       by: this.#writer(row.saved_by, row.saved_by_made, row.saved_by_person),
       counter: row.seq,
     }));
+    // No data here: only the saves are read, and it stops at the first `limit` that are this person's.
     const rows = this.#db
-      .prepare('SELECT * FROM waiting WHERE thrown IS NULL AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY version DESC')
-      .all() as WaitingRow[];
+      .prepare(
+        'SELECT entry, type, version, was FROM waiting WHERE thrown IS NULL AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY version DESC',
+      )
+      .iterate() as Iterable<Pick<WaitingRow, 'entry' | 'type' | 'version' | 'was'>>;
     const fromWaiting: RecentSave[] = [];
     for (const row of rows) {
       if (fromWaiting.length === limit) break;
       // A row with no box has no one who saved it, so it's no one's last save.
-      const last = Object.values(this.#toWaiting(row).was).sort((a, b) => b.at.localeCompare(a.at))[0];
-      if (last !== undefined && mine(last.by)) fromWaiting.push({ id: row.entry, type: row.type, at: last.at, by: last.by, counter: row.version });
+      const last = Object.values(JSON.parse(row.was) as Record<string, Box>).sort((a, b) => b.at.localeCompare(a.at))[0];
+      if (last === undefined || !mine(last.by)) continue;
+      const by = typeof last.by === 'object' && last.by !== null && 'person' in last.by ? this.#writer(null, null, last.by.person) : last.by;
+      fromWaiting.push({ id: row.entry, type: row.type, at: last.at, by, counter: row.version });
     }
     return [...fromEntries, ...fromWaiting].sort((a, b) => b.counter - a.counter).slice(0, limit);
   }
