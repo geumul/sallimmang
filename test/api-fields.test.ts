@@ -93,6 +93,21 @@ test('a name that is not a field is refused, and so is none', async (t) => {
   }
 });
 
+test('a field that was removed is left out, not refused', async (t) => {
+  const { store, add, get } = await shop(t);
+  const entry = add('Storm', '2026-12-24');
+  const { label, fields } = store.getType('story')!;
+  store.updateType('story', { label, fields: fields.map((field) => (field.key === 'day' ? { ...field, hidden: true } : field)) });
+
+  for (const url of ['?fields=title,day', `/${entry.id}?fields=title,day`]) {
+    const res = await get(url);
+    assert.equal(res.status, 200, url);
+    assert.deepEqual((res.body.entries?.[0] ?? res.body).data, { title: 'Storm' }, url);
+  }
+  // A filter on it is still refused: leaving a filter out would send more than was asked for.
+  assert.equal((await get('?data.day=2026-12-24')).status, 400);
+});
+
 test('a preview token gets the fields it names, as saved, and is still told it is not out', async (t) => {
   const { store, add, get, previewer } = await shop(t);
   const entry = add('Storm', '2026-12-24');

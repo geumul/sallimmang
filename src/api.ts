@@ -336,7 +336,8 @@ function visibleFields(type: TypeRecord): TypeRecord['fields'] {
 // Named one by one: what goes out here can't be taken back, so a new property of Entry isn't sent until it's added.
 type Presented = Entry & { html?: Record<string, string | null> };
 
-// `?fields=title,day` (#230): which fields a read brings. Not asked is all of them.
+// `?fields=title,day` (#230): which fields a read brings. Not asked is all of them. One that was removed is left out and
+// not refused, or removing it in the admin would stop every site that names it.
 function fieldsOf(type: TypeRecord, asked: unknown): TypeRecord['fields'] {
   const all = visibleFields(type);
   if (asked === undefined) return all;
@@ -344,7 +345,7 @@ function fieldsOf(type: TypeRecord, asked: unknown): TypeRecord['fields'] {
   if (names.includes('')) {
     throw new ApiError(400, '?fields= goes in the address once, with field names and commas between them, like ?fields=title,day.');
   }
-  const unknown = names.find((name) => !all.some((field) => field.key === name));
+  const unknown = names.find((name) => !type.fields.some((field) => field.key === name));
   if (unknown !== undefined) {
     const known = all.length > 0 ? `The fields are: ${all.map((field) => field.key).join(', ')}.` : 'This type has no fields.';
     throw new ApiError(400, `There is no field "${unknown}" for ?fields=. Check the spelling. ${known}`);
