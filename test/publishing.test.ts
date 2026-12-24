@@ -108,7 +108,8 @@ test('a price saved and not published: the API, the list, the CSV and references
   assert.deepEqual((await read(`/types/dish/entries/${dal.id}`)).data.price, 12);
   assert.equal((await read('/types/dish/entries?data.price=15')).entries.length, 0);
   assert.deepEqual(store.getEntry('dish', dal.id), dal);
-  assert.deepEqual(store.referrers(rice.id), []);
+  // It holds what it points at all the same (#276).
+  assert.deepEqual(store.referrers(rice.id), [{ type: 'dish', field: 'with', id: dal.id, waiting: 'changed' }]);
   assert.deepEqual(store.getWaiting('dish', dal.id)!.data, { price: 15, with: rice.id, constructor: 'smoky' });
 
   assert.deepEqual(out(dal.id), { ok: true, id: dal.id });
