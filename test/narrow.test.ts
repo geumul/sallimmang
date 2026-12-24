@@ -50,6 +50,7 @@ async function pages(store: Store, { words, where, by }: Asked, limit: number, i
     else assert.equal(page.total, total);
     ids.push(...page.entries.map((entry) => entry.id));
     if (page.next === null) return { ids, total };
+    assert.ok(ids.length < 1000, 'a next that never ends');
     next = { before: page.next, at: page.at };
   }
 }
