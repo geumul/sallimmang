@@ -6,7 +6,7 @@
 // fields keep their keys reserved and their values, and can be brought back by listing them with `from`.
 
 import { lookupIn } from './entries.ts';
-import { plannedSettings, UNIQUE_LETTERS, type FieldSettings, type SettingName } from './field-settings.ts';
+import { asKind, plannedSettings, UNIQUE_LETTERS, type FieldSettings, type SettingName } from './field-settings.ts';
 import { plainAsRich } from './rich-text.ts';
 import { FIELD_KINDS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
@@ -268,7 +268,7 @@ export function turnFormatted(store: Store, typeKey: string, fieldKey: string, v
       return refuse(`"${field.label}" is a ${kindName(field.kind)} field. Only long text can be turned into formatted text.`);
     }
     store.rewriteValues(typeKey, fieldKey, (value) => plainAsRich(value as string));
-    const fields = current.fields.map((f) => (f.key === fieldKey ? { ...f, kind: 'rich_text' as const } : f));
+    const fields = current.fields.map((f) => (f.key === fieldKey ? asKind(f, 'rich_text') : f));
     return { ok: true, type: store.updateType(typeKey, { label: current.label, fields }) };
   });
 }
