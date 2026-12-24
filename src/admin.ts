@@ -77,6 +77,7 @@ import {
   type Lost,
   type Picker,
   movedLines,
+  pickerOptions,
   writtenBy,
 } from './admin-entries.ts';
 import {
@@ -89,7 +90,7 @@ import {
 } from './admin-deleted.ts';
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
-import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
+import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { addPublished, addWaiting, bringBack, saveAndPublish, saveWaiting, throwAway } from './publishing.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
@@ -545,6 +546,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       fields,
       waiting: result.waiting,
       ...namedEntries(store, draft.current, result.entries),
+      ...namedGroups(store, draft.current, result.groups, result.moreGroups),
     };
     return sendHtml(reply, 422, typeFormPage(withFilled(draft), store.listTypes(), failure));
   }
@@ -681,7 +683,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         refused.map((type) => ({
           typeKey: type.key,
           label: type.label,
-          notice: { message: type.message, ...namedEntries(store, store.getType(type.key), type.entries) },
+          notice: {
+            message: type.message,
+            ...namedEntries(store, store.getType(type.key), type.entries),
+            ...namedGroups(store, store.getType(type.key), type.groups, type.moreGroups),
+          },
         })),
       ),
     );
@@ -1399,13 +1405,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (unpublished) {
       // A new one's page sends `w`. With a version, it's a page from when this was published, and that's another entry's.
       const w = sent.get('w');
-      if (store.deleteNewEntry(type.key, unpublished.id, w === null ? Number.NaN : Number(w), writerOf(request)).ok) {
-        return reply.redirect(deleted, 303);
-      }
-      const about = { stale: true as const };
+      const result = deleteNewEntry(store, type.key, unpublished.id, w === null ? Number.NaN : Number(w), writerOf(request));
+      if (result.ok) return reply.redirect(deleted, 303);
+      const about = result.reason === 'pointed-at' ? { pointed: result.groups } : { stale: true as const };
       return sendHtml(reply, 422, entryDeletePage(type, unpublished, 0, about));
     }
-    const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request));
+    const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request), true);
     if (result.ok) return reply.redirect(deleted, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
@@ -2262,6 +2267,28 @@ function lostFailure(store: Store, sent: Lost[], button = 'Save', rest = 'save t
     message: `Not saved: ${names} was removed from this type while this form was open, ${why}`,
     fields: [],
     lost,
+  };
+}
+
+// The values several entries hold (#219), each with its entries by name. Each value's list is already at most NOTICE_ENTRIES.
+function namedGroups(
+  store: Store,
+  current: TypeRecord | undefined,
+  groups: { value: string; entries: string[]; more: number }[] | undefined,
+  moreGroups: number | undefined,
+): { groups?: { value: string; entries: { id: string; name: string }[]; moreEntries: number }[]; moreGroups?: number } {
+  const type = current ? store.getType(current.key) : undefined;
+  if (!groups || !type) return {};
+  const found = groups.flatMap((group) => group.entries.flatMap((id) => store.getEntry(type.key, id) ?? []));
+  // The same names the reference picker shows, so two entries with one title can be told apart.
+  const names = new Map(pickerOptions(store, type, found).map((option) => [option.id, option.name]));
+  return {
+    groups: groups.map((group) => ({
+      value: group.value,
+      entries: group.entries.map((id) => ({ id, name: names.get(id) ?? id })),
+      moreEntries: group.more,
+    })),
+    moreGroups,
   };
 }
 

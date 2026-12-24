@@ -164,7 +164,8 @@ export type DeleteResult =
   | { ok: false; reason: 'not-found' }
   | { ok: false; reason: 'stale'; currentVersion: number };
 
-export type Referrer = { type: string; field: string; id: string };
+// `waiting`: in what isn't published yet, of an entry that's out or of a new one. Not set for what's saved.
+export type Referrer = { type: string; field: string; id: string; waiting?: 'changed' | 'new' };
 
 // One thing an entry has to have to be listed. `from` and `to` take the value itself too.
 export type Filter = { key: string; is: 'exactly' | 'from' | 'to'; value: string | number | boolean };
@@ -369,8 +370,8 @@ const PICTURE_IN = (data: string): string => `json_extract(${data}, '$."' || pic
 
 // Changes that are saved and not published (#160), next to `entry`: nothing unpublished goes in there, so whatever reads
 // it can't give one away. One row for each entry that has any, and one for each that was thrown away, until it's swept.
-// `entry` has no foreign key: a new one isn't there yet, and a deleted one keeps its row. No `ref` rows either, so what's
-// waiting holds nobody back. A type has `publishing` off until somebody turns it on.
+// `entry` has no foreign key: a new one isn't there yet, and a deleted one keeps its row. No `ref` rows either: a delete looks
+// in here by itself (`referrers`), and a type change doesn't. A type has `publishing` off until somebody turns it on.
 const SCHEMA_8 = `
 ALTER TABLE type ADD COLUMN publishing INTEGER NOT NULL DEFAULT 0 CHECK (publishing IN (0, 1));
 CREATE TABLE waiting (
@@ -1352,15 +1353,32 @@ export class Store {
   }
 
   // What points at an entry, oldest created first: which entry, of which type, through which field. An entry that points
-  // at itself isn't listed, because that doesn't stop its delete.
+  // at itself isn't listed, because that doesn't stop its delete. After those, what isn't published yet and points at it (#276).
   referrers(id: string): Referrer[] {
-    return this.#db
+    const published = this.#db
       .prepare(
         'SELECT entry.type AS type, ref.field AS field, entry.id AS id FROM ref JOIN entry ON entry.id = ref.source ' +
           'WHERE ref.target = ? AND ref.source != ? ORDER BY entry.created_seq, ref.field',
       )
       .all(id, id)
       .map((row) => ({ ...(row as Referrer) }));
+    return [...published, ...this.#waitingReferrers(id)];
+  }
+
+  // What's waiting has no rows in `ref`, so this reads all of it that has the id anywhere. A deleted entry's comes back with it,
+  // and holds nobody until then.
+  #waitingReferrers(id: string): Referrer[] {
+    const rows = this.#db
+      .prepare(
+        'SELECT * FROM waiting WHERE thrown IS NULL AND instr(data, ?1) > 0 AND entry != ?1 ' +
+          'AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY n',
+      )
+      .all(id) as WaitingRow[];
+    return rows.flatMap((row) => {
+      const data = JSON.parse(row.data) as Data;
+      const through = this.getType(row.type)!.fields.filter(({ kind, key }) => kind === 'reference' && Object.hasOwn(data, key) && data[key] === id);
+      return through.map(({ key }): Referrer => ({ type: row.type, field: key, id: row.entry, waiting: row.new === 1 ? 'new' : 'changed' }));
+    });
   }
 
   // Every entry that any of these points at, by id, in one query however many there are.

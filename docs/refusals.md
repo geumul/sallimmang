@@ -333,7 +333,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Ticking it where two entries have the same value, once the ends are taken off**
 
-> "Web address" can't be "No two the same" yet: 2 entries have a value that another one has too. Change them, then tick it. "budget": 2 entries
+> "Web address" can't be "No two the same" yet: 2 entries have a value that another one has too. Change them, then tick it.
+
+**Bringing back an entry whose web address another one holds now**
+
+> "Web address" was "budget", which another Article has now: Budget. Change it here, or change that one first.
 
 ## Admin: the settings of a field
 
@@ -694,7 +698,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - The one you picked for "Cook" isn't in "Person" any more. Pick another.
+> - The one you picked for "Cook" isn't in "Person" any more. Pick another, or No answer yet.
 
 **A reference sent as a number**
 
@@ -761,6 +765,16 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not published: 1 field needs fixing.
 >
 > - Publish "Dal" first.
+
+**Deleting it while another one that is not published points at it**
+
+> Not deleted: 1 entry points at "Dal" through "Dish" in what isn't published yet. Change it first, then delete. It is: Lunch.
+
+**Publishing one that points at something deleted in the meantime**
+
+> Not published: 1 field needs fixing.
+>
+> - The one you picked for "Dish" isn't in "Dish" any more. Pick another, or No answer yet.
 
 **Pasting a row that points at it**
 

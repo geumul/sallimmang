@@ -36,6 +36,7 @@ const menuFields: FieldChange[] = [
   { label: 'Dish', kind: 'reference', required: false, target: 'dish' },
 ];
 const DISHES = '/admin/types/dish/entries';
+const MENUS = '/admin/types/menu/entries';
 
 async function shop(t: TestContext) {
   const kit = await world(t);
@@ -343,4 +344,75 @@ test('deleted while its form was open: the text is handed back to be added again
     assert.doesNotMatch(late.page, /throw-away/);
   }
   assert.equal(store.countNewEntries('dish'), 0);
+});
+
+// A byline fell off a live story, and nobody had taken it off (#276).
+test('what is not published yet holds what it points at, in the admin and over the API', async (t) => {
+  const { store, add, press, api, send } = await shop(t);
+  const [dal, rice] = [(await add('dish', { f_name: 'Dal' }, 'publish')).id, (await add('dish', { f_name: 'Rice' }, 'publish')).id];
+  const lunch = (await add('menu', { f_title: 'Lunch', f_dish: dal }, 'publish')).id;
+  const dinner = (await add('menu', { f_title: 'Secret dinner', f_dish: rice })).id;
+  await press(`${MENUS}/${lunch}`, { f_dish: rice });
+
+  const page = `${DISHES}/${rice}/delete`;
+  const refused = await send('POST', page, { version: '1' });
+  assert.equal(refused.status, 422);
+  assert.match(refused.page, /Not deleted: 2 entries point at &quot;Rice&quot; through &quot;Dish&quot; in what isn&#39;t published yet\. Change them first, then delete\. They are: <a [^>]*>Secret dinner<\/a>, <a [^>]*>Lunch<\/a>\./);
+  const script = await api('DELETE', `/types/dish/entries/${rice}?version=1`);
+  assert.equal(script.status, 409);
+  const { message } = (JSON.parse(script.body) as { error: { message: string } }).error;
+  // The name of one that was never published isn't for scripts.
+  assert.match(message, /^Not deleted: 1 entry points at "Rice" through "Dish" in what isn't published yet\. Change it first, then delete\. It is: Lunch\. 1 entry this token can't see also points at "Rice"\./);
+  assert.doesNotMatch(message, /Secret/);
+
+  // Thrown away or changed, it lets go. What's deleted holds nobody either.
+  const { version } = store.getWaiting('menu', lunch)!;
+  assert.equal((await send('POST', `${MENUS}/${lunch}/throw-away`, { w: String(version) })).status, 303);
+  const w = String(store.getWaiting('menu', dinner)!.version);
+  assert.equal((await send('POST', `${MENUS}/${dinner}/delete`, { w })).status, 303);
+  assert.equal((await api('DELETE', `/types/dish/entries/${rice}?version=1`)).status, 204);
+});
+
+test('a new one that is not published is held by another, and lets itself go', async (t) => {
+  const { store, add, send } = await shop(t);
+  const dal = (await add('dish', { f_name: 'Dal' })).id;
+  const lunch = (await add('menu', { f_title: 'Lunch', f_dish: dal })).id;
+  const remove = (type: string, id: string) => send('POST', `/admin/types/${type}/entries/${id}/delete`, { w: String(store.getWaiting(type, id)!.version) });
+  const refused = await remove('dish', dal);
+  assert.equal(refused.status, 422);
+  assert.match(refused.page, /1 entry points at &quot;Dal&quot; through &quot;Dish&quot; in what isn&#39;t published yet\. Change it first, then delete\. It is: <a [^>]*>Lunch<\/a>/);
+  assert.ok(store.getNewEntry('dish', dal));
+  assert.equal((await remove('menu', lunch)).status, 303);
+  assert.equal((await remove('dish', dal)).status, 303);
+});
+
+test('waiting for something that is gone, from before that was refused: Publish asks, and never empties the box by itself', async (t) => {
+  for (const many of [false, true]) {
+    const { store, add, press, open, send } = await shop(t);
+    // Over two hundred there's a box to find one in, not a dropdown.
+    if (many) store.transaction(() => { for (let i = 0; i < 210; i++) store.createEntry('dish', { name: `Dish ${i}` }); });
+    const [dal, rice] = [(await add('dish', { f_name: 'Dal' }, 'publish')).id, (await add('dish', { f_name: 'Rice' }, 'publish')).id];
+    const lunch = (await add('menu', { f_title: 'Lunch', f_dish: dal }, 'publish')).id;
+    const url = `${MENUS}/${lunch}`;
+    await press(url, { f_dish: rice });
+    assert.ok(store.deleteEntry('dish', rice, 1).ok);
+
+    const opened = await open(url);
+    assert.match(opened, /The one you picked for &quot;Dish&quot; isn&#39;t in &quot;Dish&quot; any more\. Pick another, or No answer yet\./);
+    assert.match(opened, many ? /value="[^"]+" checked> Rice, deleted</ : /<option value="[^"]+" selected>Rice, deleted<\/option>/);
+    for (let presses = 0; presses < 3; presses++) {
+      const refused = await press(url, {}, 'publish');
+      assert.equal(refused.status, 422);
+      assert.equal(said(refused.page), 'Not published: 1 field needs fixing.');
+      // And from the page that came back.
+      assert.equal((await send('POST', url, { ...boxesOf(refused.page), publish: '1' })).status, 422);
+      assert.equal(store.getEntry('menu', lunch)!.data.dish, dal);
+    }
+    // Something else saved meanwhile leaves the box as it is.
+    assert.equal((await press(url, { f_title: 'Late lunch' })).status, 303);
+    assert.equal(store.getWaiting('menu', lunch)!.data.dish, rice);
+    assert.equal((await press(url, { f_dish: '' }, 'publish')).status, 303);
+    assert.equal(store.getEntry('menu', lunch)!.data.dish ?? null, null);
+    assert.equal(store.getEntry('menu', lunch)!.data.title, 'Late lunch');
+  }
 });

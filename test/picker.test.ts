@@ -63,7 +63,7 @@ const picked = (body: string) => offered(body).filter((option) => option[2]).map
 
 const NEW = '/admin/types/recipe/entries/new';
 const ADD = '/admin/types/recipe/entries';
-const GONE = 'The one you picked for &quot;Cook&quot; isn&#39;t in &quot;People&quot; any more. Pick another.';
+const GONE = 'The one you picked for &quot;Cook&quot; isn&#39;t in &quot;People&quot; any more. Pick another, or No answer yet.';
 
 test('the box offers no answer and then every person by name, and saves the one picked', async (t) => {
   const { store, send, add, blank } = await kitchen(t);
@@ -195,15 +195,16 @@ test('updating the lists does not move the version on, so saving over someone el
   assert.equal(store.getEntry('recipe', soup.id)!.data['title'], 'Stew');
 });
 
-test('a picked person who was deleted meanwhile is said so by the box, which is back at no answer', async (t) => {
+test('a picked person who was deleted meanwhile is said so by the box, which keeps them picked', async (t) => {
   const { store, send, add } = await kitchen(t);
   const ana = add('person', { name: 'Ana' });
   add('person', { name: 'Ben' });
   store.deleteEntry('person', ana.id, 1);
   for (const extra of [{}, { lists: 'update' }] as Record<string, string>[]) {
     const res = await send('POST', ADD, { f_title: 'Soup', f_cook: ana.id, ...extra });
-    assert.deepEqual(picked(res.body), []);
-    assert.deepEqual(words(res.body), ['No answer yet', 'Ben']);
+    // At no answer, the next press would save that, and nobody picked it (#276).
+    assert.deepEqual(picked(res.body), ['Ana, deleted']);
+    assert.deepEqual(words(res.body), ['No answer yet', 'Ana, deleted', 'Ben']);
     assert.match(res.body, new RegExp(`<span id="field-1-error">${GONE}</span>`));
     // Said at the top too, where the keyboard or the reader starts.
     const top = res.body.match(/<div role="(?:alert|status)"[^>]*>([\s\S]*?)<\/div>/)![1]!;

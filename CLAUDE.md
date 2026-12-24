@@ -84,7 +84,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     somebody last changed it, or was asked and picked, with that on the screen. A save that leaves a box alone leaves its
     mark alone. Publishing puts them on the entry as it is by then, and a box that's published as something else meanwhile is refused,
     never overwritten. The mark is of the stored value, not of a form's text, so it outlives a change to the forms. What's
-    waiting has no `ref` rows and isn't looked at by type changes or deletes: the validator has its say at publishing. A
+    waiting has no `ref` rows and isn't looked at by type changes: the validator has its say at publishing. A delete does look: what's
+    waiting holds what it points at (#276), or publishing it takes something off a live entry that nobody took off. Still, something waiting can
+    point at what's gone (a file from 0.7.0, a deleted entry brought back), so a form keeps showing what was picked until a person changes it. A
     deleted entry keeps it and brings it back. Thrown away it's kept 30 days, and brought back it waits, never published. A
     new entry that isn't published is a row there and nothing else, and freezes its type's keys like any entry. Deleted, it
     gets a row in `past` like any deleted entry and its row in `waiting` is marked thrown, until it's brought back. Removing a
