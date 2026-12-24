@@ -32,7 +32,9 @@ const IGNORED = /mso-list:\s*Ignore/i;
 const NUMBER = /\p{N}|^\(?\p{L}+[.)]/u;
 // A picture in the box (#180): a card, `<figure data-picture>`, that isn't typed into. Its caption and what's in it are.
 const CARD = 'figure[data-picture]';
-const cardAt = (node                    )                          => (node instanceof Element ? (node.closest             (CARD) ?? undefined) : undefined);
+// A caret is in a text node, not in an element, once there's a word there.
+const cardAt = (node                    )                          =>
+  (node instanceof Element ? node : node instanceof Node ? node.parentElement : null)?.closest             (CARD) ?? undefined;
 const BLOCKS = new Set(
   'P DIV SECTION ARTICLE ASIDE MAIN HEADER FOOTER NAV FIGURE FIGCAPTION ADDRESS DL DT DD FORM FIELDSET DETAILS SUMMARY HR CENTER PRE'.split(' '),
 );
@@ -984,15 +986,24 @@ function boxFor(area                     )       {
       spot.setStartAfter(card);
       spot.collapse(true);
     }
-    const piece = shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + '<p><br></p>';
+    // After a card there's an empty line first, as there is when a text is opened: between two cards there's nowhere to type.
+    const gap = '<p><br></p>';
+    const piece = (card ? gap : '') + shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + gap;
     if (here) {
       box.focus();
       const selection = getSelection() ;
       selection.removeAllRanges();
       selection.addRange(spot);
       run('insertHTML', piece);
-    } else {
-      // Not the keyboard's to take, so there's no command to run: the card goes in where the caret was left.
+    }
+    // The keyboard's somewhere else, so there was no command to run. Or there was, and it did nothing: Chrome's does that between
+    // two cards with no line there.
+    if (!box.querySelector(`[data-picture="${id}"]`)) {
+      // After the whole paragraph the caret was left in. Inside a <p>, a second Backspace would take the card out without asking.
+      let part       = spot.startContainer;
+      while (part !== box && part.parentNode !== box) part = part.parentNode ;
+      if (part !== box) spot.setStartAfter(part);
+      spot.collapse(true);
       spot.insertNode(spot.createContextualFragment(piece));
     }
     pictureWrong.textContent = '';

@@ -1677,17 +1677,21 @@ test('a picture added over a selection goes after it, and a caret in a caption p
   await page.locator('.box figure[data-picture]').nth(1).waitFor();
   assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
 
-  // A caret in the second card's caption: the next picture goes after that card, not inside it.
-  await page.locator('.box figure[data-picture]').nth(1).locator('figcaption').click();
+  // A caret in a caption with words in it, then in one that's empty: the next picture goes after that card, not inside it.
+  await page.locator('.box figure[data-picture]').nth(0).locator('figcaption').click();
   await page.keyboard.press('End');
   await page.locator('.picturing input').setInputFiles(photo);
   await page.locator('.box figure[data-picture]').nth(2).waitFor();
+  assert.equal(await page.locator('.box figure[data-picture]').nth(0).locator('figcaption').textContent(), 'The boat.');
+  await page.locator('.box figure[data-picture]').nth(1).locator('figcaption').click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.box figure[data-picture]').nth(3).waitFor();
   assert.equal(await page.locator('.box figure figure').count(), 0);
 
   await press(page, 'Save entry');
   const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
   assert.match(saved.data.body as string, /The harbour\./);
-  assert.equal([...(saved.data.body as string).matchAll(/!\[[^\]]*\]\(picture:[\w-]+\)/g)].length, 3);
+  assert.equal([...(saved.data.body as string).matchAll(/!\[[^\]]*\]\(picture:[\w-]+\)/g)].length, 4);
 });
 
 test('a picture still going up does not take the keyboard from the title (#180)', async (t) => {
@@ -1708,6 +1712,10 @@ test('a picture still going up does not take the keyboard from the title (#180)'
     await gate;
     await route.continue();
   });
+  // The caret's in the middle of a word when the picture's picked.
+  await page.locator('.box p').click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
   await page.locator('.picturing input').setInputFiles(photo);
   // Typed in the title while it goes up.
   await page.locator('input[name=f_title]').click();
@@ -1717,4 +1725,7 @@ test('a picture still going up does not take the keyboard from the title (#180)'
   await page.unroute('**/admin/types/article/fields/body/picture');
   assert.equal(await page.locator('input[name=f_title]').inputValue(), 'Pier again');
   assert.equal(await page.locator('input[name=f_title]').evaluate((el) => el === document.activeElement), true);
+  // After the paragraph, not in it: a card inside a <p> goes at a second Backspace, with nothing said.
+  assert.equal(await page.locator('.box > p').first().textContent(), 'The harbour.');
+  assert.equal(await page.locator('.box > figure[data-picture]').count(), 1);
 });
