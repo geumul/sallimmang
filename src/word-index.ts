@@ -12,7 +12,7 @@ import { dayTimeShown } from './day-time.ts';
 import { textIn } from './entry-name.ts';
 import { wordsOfRich } from './rich-text.ts';
 import { folded, otherForms } from './search.ts';
-import type { Entry, Store, TypeRecord } from './store.ts';
+import type { Entry, Filter, Store, TypeRecord } from './store.ts';
 import { StoreWords, type Way } from './store-words.ts';
 import type { PictureRef } from './validate.ts';
 
@@ -113,14 +113,19 @@ export class WordIndex {
 
   // The numbers of the entries of a type that could have all these words, folded already, the last saved first. Undefined when
   // it can't say.
-  could(type: TypeRecord, words: readonly string[]): ((before: number, limit: number) => number[] | undefined) | undefined {
+  // A choice or a reference in `where` has to be in it too. The days in it aren't in here.
+  could(type: TypeRecord, words: readonly string[], where: readonly Filter[] = []): ((before: number, limit: number) => number[] | undefined) | undefined {
     try {
       // What was saved a moment ago is put in first. If that's a lot, it's for the background.
       for (let tries = 0; this.#words && this.#keepUp(); tries++) if (tries === 3) return undefined;
       if (!this.#words || this.#low > 0) return undefined;
       const every = words.map((word) => this.#waysTo(type, word, 0)).filter((ways) => ways !== 'any');
       if (every.length === 0) return undefined;
-      const asked = [[[[typeMark(type.key)]]], ...every];
+      const marks = where.filter(({ is }) => is === 'exactly').map(({ key, value }) => {
+        const choice = type.fields.find((field) => field.key === key)!.kind === 'choice';
+        return [[[choice ? choiceMark(key, String(value)) : pointsMark(String(value))]]];
+      });
+      const asked = [[[[typeMark(type.key)]]], ...marks, ...every];
       return (before, limit) => {
         try {
           // Closed or emptied while the search was letting others go first.
