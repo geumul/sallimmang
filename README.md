@@ -9,7 +9,7 @@ copy of the file.
 For when you set it up and somebody else fills it in. They get their own login and can't change the setup, and what
 they delete or save over can be got back.
 
-![The admin: a list of articles in a harbour magazine, and beside it one article open for changing, with its headline, its story under formatting buttons, and a photo of a fishing boat.](docs/admin.png)
+![The admin as an editor has it. On the Writing page, buttons for a new writer, article or event, what isn't published yet and what you saved last. Beside it, one article open for changing, with its headline, its story under formatting buttons, and a photo of a fishing boat.](docs/admin.png)
 
 ## Quickstart
 

@@ -78,7 +78,7 @@ test('only the newest five show, of every kind, last changed first', async (t) =
 test('the New buttons carry an icon that a screen reader skips', async (t) => {
   const { open } = await kitchen(t);
   const page = await open(WRITING);
-  assert.match(page, /<a href="\/admin\/types\/person\/entries\/new" class="button main"><svg class="icon"[^>]*aria-hidden="true"[\s\S]*?<\/svg>New Person<\/a>/);
+  assert.match(page, /<a href="\/admin\/types\/person\/entries\/new" class="button"><svg class="icon"[^>]*aria-hidden="true"[\s\S]*?<\/svg>New Person<\/a>/);
 });
 
 test('a deleted entry whose change waited is not listed once publishing is off, and it comes back without it', async (t) => {
