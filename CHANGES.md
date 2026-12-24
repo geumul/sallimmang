@@ -18,6 +18,8 @@ File layout: 9, the same as 0.6.0.
 - A date box has a **Pick a day** button under it, which opens a calendar, and so do From and To over a list. Typing works as before.
 - A field can have a note, on its type's page. It's shown under the label to whoever fills it in.
 - A text field can have an example, on its type's page. It's shown in the box while the box is empty, and is never saved as the answer.
+- The fields of a type can be moved up and down, from its page. The form and the list have them in that order, and it decides what
+  entries are called, which the page says.
 - A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is
   refused, and told which entry. Ticking it takes spaces off the ends of the values that are there, and is refused if two are the same.
 - A type file with either of those in it doesn't load in 0.6.0.

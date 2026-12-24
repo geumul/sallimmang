@@ -341,6 +341,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > The note for "Title" can be 300 letters at most. This one is 301. Make it shorter.
 
+## Admin: the order of fields
+
+**The type changed since the page was opened, or a button was pressed twice**
+
+> "Recipe" changed since you opened this page, so nothing was moved. This is the order now.
+
 ## Admin: turning long text into formatted text
 
 **A field that isn't long text (only a hand-made request can do this)**

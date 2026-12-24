@@ -139,6 +139,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `/admin/search?q=${LONG}`,
     '/admin/new-type',
     '/admin/types/recipe',
+    '/admin/types/recipe/order?moved=title',
     '/admin/types/recipe/fields/source/purge',
     '/admin/types/recipe/fields/notes/format',
     '/admin/load-types',

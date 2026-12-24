@@ -82,14 +82,25 @@ export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[
     // The first two that have a name. Not a comma between: a refusal puts commas between entries.
     const pointed = filled.flatMap((field) => nameOfTarget(textIn(entry.data, field.key)) ?? []).slice(0, 2);
     const ofKind = (test: (kind: string) => boolean): string[] => own.filter((name) => test(name.kind)).map((name) => name.text);
-    const measured = (kind: string): boolean => kind === 'number' || kind === 'date' || kind === 'date_time';
     return [
-      ...ofKind((kind) => !measured(kind) && kind !== 'choice'),
+      ...ofKind((kind) => !MEASURED.has(kind) && kind !== 'choice'),
       ...(pointed.length === 0 ? [] : [pointed.join(' – ')]),
-      ...ofKind(measured),
+      ...ofKind((kind) => MEASURED.has(kind)),
       ...ofKind((kind) => kind === 'choice'),
     ];
   });
+}
+
+const TEXTS = new Set(['text', 'long_text', 'rich_text']);
+const MEASURED = new Set(['number', 'date', 'date_time']);
+
+// The field that names an entry of this type when it's filled, as `namesOf` picks it. Undefined when none can, or when what an
+// entry points at names it first.
+export function calledAfter(type: TypeRecord): FieldDef | undefined {
+  const there = type.fields.filter((field) => !field.hidden);
+  const text = there.find((field) => TEXTS.has(field.kind));
+  if (there.some((field) => field.kind === 'reference')) return text;
+  return there.find((field) => TEXTS.has(field.kind) || MEASURED.has(field.kind));
 }
 
 // The text of every filled field of its own that could name an entry, in field order, choices last.
