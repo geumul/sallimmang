@@ -12,7 +12,8 @@ they delete or save over can be got back.
 ![The admin as an editor has it. On the Writing page, buttons for a new writer, article or event, what isn't published yet and what you saved last. Beside it, one article open for changing, with its headline, its story under formatting buttons, and a photo of a fishing boat.](docs/admin.png)
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/geumul/sallimmang)
-Opens sallimmang with a small magazine in it, in a codespace on your own GitHub account. Leave Name empty and use the password `demo-sallimmang`.
+Opens sallimmang with a small magazine in it, in a codespace on your own GitHub account. Give it a minute or two, it
+opens in a new tab by itself. Leave Name empty and use the password `demo-sallimmang`.
 
 ## Quickstart
 
