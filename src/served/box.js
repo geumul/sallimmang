@@ -560,7 +560,17 @@ function boxFor(area                     )       {
     if (!event.isComposing) link();
   });
   let composing = false;
-  box.addEventListener('compositionstart', () => (composing = true));
+  box.addEventListener('compositionstart', () => {
+    composing = true;
+    // A Korean syllable over a selection replaces it, and a browser won't let beforeinput stop that (#180). So a selection that
+    // holds a picture is moved to its end first: the words go in after it, and the picture stays. Words selected in a caption
+    // are only words.
+    const selection = getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    if (cardAt(range.commonAncestorContainer)) return;
+    if ([...box.querySelectorAll             (CARD)].some((card) => range.intersectsNode(card))) selection.collapseToEnd();
+  });
   box.addEventListener('compositionend', () => (composing = false));
   for (const [tool, button] of buttons) {
     button.addEventListener('click', () => press(tool));
