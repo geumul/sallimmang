@@ -1582,7 +1582,7 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
     route.fulfill({ status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' }),
   );
   await page.locator('.picturing input').setInputFiles(photo);
-  await page.getByRole('alert').filter({ hasText: "didn't reach the server" }).waitFor();
+  await page.getByRole('alert').filter({ hasText: "didn't get through" }).waitFor();
   assert.equal(await page.locator('.box figure[data-picture]').count(), 0);
   await page.unroute('**/admin/types/article/fields/body/picture');
 
@@ -1646,6 +1646,8 @@ test('a picture held for 20 hours is sent again when Save is pressed, and the ca
     return now !== undefined && now !== old;
   }, first);
   await page.unroute('**/admin/types/article/fields/body/picture');
+  // Save waited for it, so the box now says to press Save again, not that it's still going up.
+  await page.getByRole('alert').filter({ hasText: 'Press Save again' }).waitFor();
   const second = await card.getAttribute('data-picture');
   assert.notEqual(second, first);
 
@@ -1653,4 +1655,66 @@ test('a picture held for 20 hours is sent again when Save is pressed, and the ca
   const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
   assert.match(saved.data.body as string, new RegExp(`picture:${second}\\)`));
   assert.ok(withStore(path, (store) => store.pictureBytes(second!)), 'the sent-again picture was not kept');
+});
+
+test('a picture added over a selection goes after it, and a caret in a caption puts the next one after that card (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    const held = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('one') });
+    return must(createEntry(store, 'article', { title: 'Pier', body: `The harbour.\n\n![a boat](picture:${held}) The boat.` })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  // Everything selected: the new picture goes after the selection, and the words stay.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('Control+A');
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.box figure[data-picture]').nth(1).waitFor();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+
+  // A caret in the second card's caption: the next picture goes after that card, not inside it.
+  await page.locator('.box figure[data-picture]').nth(1).locator('figcaption').click();
+  await page.keyboard.press('End');
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.box figure[data-picture]').nth(2).waitFor();
+  assert.equal(await page.locator('.box figure figure').count(), 0);
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /The harbour\./);
+  assert.equal([...(saved.data.body as string).matchAll(/!\[[^\]]*\]\(picture:[\w-]+\)/g)].length, 3);
+});
+
+test('a picture still going up does not take the keyboard from the title (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'The harbour.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.locator('.picturing input').setInputFiles(photo);
+  // Typed in the title while it goes up.
+  await page.locator('input[name=f_title]').click();
+  await page.keyboard.type(' again');
+  release();
+  await page.locator('.box figure[data-picture]').waitFor();
+  await page.unroute('**/admin/types/article/fields/body/picture');
+  assert.equal(await page.locator('input[name=f_title]').inputValue(), 'Pier again');
+  assert.equal(await page.locator('input[name=f_title]').evaluate((el) => el === document.activeElement), true);
 });

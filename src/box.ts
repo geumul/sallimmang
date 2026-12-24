@@ -333,8 +333,10 @@ const PICTURES_IN_TEXT = 200;
 // A held picture is dropped a day after it was picked, so one held this long is sent again when Save is pressed.
 const HELD_LONG = 20 * 60 * 60 * 1000;
 const WAIT = "A picture is still being added. Press Save when it's there.";
-// Copy for when the answer isn't the server's: a page from nginx, or none while it restarts. Yusra's line goes here.
-const NOT_HERE = "The picture didn't reach the server, so nothing was kept. Pick it again.";
+// Once the last one is there after Save waited for it, Save is pressed again. Said in place of WAIT.
+const THERE = 'The picture is there now. Press Save again to keep it.';
+// Copy for when the answer isn't the server's: a page from nginx, or none while it restarts. Yusra's line.
+const NOT_HERE = "That picture wasn't added. It didn't get through. Check you're online and pick it again. If it keeps happening, tell whoever runs sallimmang.";
 
 function boxFor(area: HTMLTextAreaElement): void {
   // Somebody was quicker than this script. Taking the box from under their hands is worse than leaving it plain.
@@ -970,8 +972,28 @@ function boxFor(area: HTMLTextAreaElement): void {
       end.collapse(false);
       last = end;
     }
-    back();
-    run('insertHTML', shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + '<p><br></p>');
+    // The keyboard is only taken if it's still in this box or on its buttons: typed in the title meanwhile, it stays there.
+    const here = box.contains(document.activeElement) || tools.contains(document.activeElement);
+    if (here) note();
+    // Over a selection, the card goes after it, never over it. In a caption or a description, after the card, never inside.
+    const spot = last.cloneRange();
+    spot.collapse(false);
+    const card = cardAt(spot.startContainer);
+    if (card) {
+      spot.setStartAfter(card);
+      spot.collapse(true);
+    }
+    const piece = shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + '<p><br></p>';
+    if (here) {
+      box.focus();
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(spot);
+      run('insertHTML', piece);
+    } else {
+      // Not the keyboard's to take, so there's no command to run: the card goes in where the caret was left.
+      spot.insertNode(spot.createContextualFragment(piece));
+    }
     pictureWrong.textContent = '';
     schedule();
   };
@@ -1000,10 +1022,14 @@ function boxFor(area: HTMLTextAreaElement): void {
     try {
       const id = await hold(file);
       heldFiles.delete(old);
-      if (!box.contains(card)) return;
-      card.setAttribute('data-picture', id);
-      card.querySelector('img')?.setAttribute('src', `/admin/pictures/${id}`);
-      write();
+      const kept = box.contains(card);
+      if (kept) {
+        card.setAttribute('data-picture', id);
+        card.querySelector('img')?.setAttribute('src', `/admin/pictures/${id}`);
+        write();
+      }
+      // Save waited for this one: the box stops saying it's still going up, and says to press Save again.
+      if (inFlight === 0 && pictureWrong.textContent === WAIT) complain(kept ? THERE : '');
     } catch (error) {
       complain(error instanceof Error ? error.message : NOT_HERE);
     } finally {
