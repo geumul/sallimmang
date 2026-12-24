@@ -116,14 +116,17 @@ function calendarFor(field             )       {
     const cells = Array.from({ length: weekday(dayOf(year, shownMonth, 1)) }, () => make('td'));
     for (let number = 1; number <= daysIn(year, shownMonth); number++) {
       const date = dayOf(year, shownMonth, number);
-      const one = button({ tabindex: number === at.getUTCDate() ? '0' : '-1', 'aria-label': saidAs(date), 'data-day': written(date) }, String(number), () => pick(date));
-      if (written(date) === today) one.setAttribute('aria-current', 'date');
-      cells.push(make('td', { 'aria-selected': String(written(date) === chosen) }, one));
+      // The cell is what takes the keyboard, not a button in it: on a button NVDA keeps the arrow keys for itself.
+      const cell = make('td', { tabindex: number === at.getUTCDate() ? '0' : '-1', 'aria-label': saidAs(date), 'data-day': written(date) }, String(number));
+      cell.addEventListener('click', () => pick(date));
+      if (written(date) === chosen) cell.setAttribute('aria-selected', 'true');
+      if (written(date) === today) cell.setAttribute('aria-current', 'date');
+      cells.push(cell);
     }
     body.replaceChildren();
     while (cells.length > 0) body.append(make('tr', {}, ...cells.splice(0, 7)));
   };
-  const onDay = () => body.querySelector                   ('button[tabindex="0"]') .focus();
+  const onDay = () => body.querySelector                      ('td[tabindex="0"]') .focus();
 
   const close = () => {
     calendar.hidden = true;
@@ -158,6 +161,14 @@ function calendarFor(field             )       {
   body.addEventListener('keydown', (event) => {
     // Alt and an arrow is Back and Forward.
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // A cell isn't a button: these press it.
+    const cell = event.target               ;
+    if ((event.key === 'Enter' || event.key === ' ') && cell.dataset.day) {
+      event.preventDefault();
+      // Held down on the button, Enter would open and pick in one go.
+      if (!event.repeat) cell.click();
+      return;
+    }
     const to = stepped(at, event.key, event.shiftKey);
     if (!to) return;
     event.preventDefault();

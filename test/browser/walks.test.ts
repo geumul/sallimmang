@@ -605,7 +605,7 @@ test('a date is picked from the calendar, by keyboard, and nothing is written un
   await page.getByRole('button', { name: 'Next month' }).focus();
   await page.keyboard.press('Enter');
   assert.equal(await focused(), 'Next month');
-  await page.getByRole('button', { name: 'Sunday 24 January 2027' }).click();
+  await page.getByRole('gridcell', { name: 'Sunday 24 January 2027' }).click();
   assert.equal(await day.inputValue(), '2027-01-24');
   assert.equal(await focused(), 'Pick a day for Day');
   assert.ok(await page.getByText('Sunday 24 January 2027', { exact: true }).isVisible());
@@ -615,7 +615,7 @@ test('a date is picked from the calendar, by keyboard, and nothing is written un
   await opener('Doors open').click();
   assert.equal(await page.getByRole('grid').count(), 1);
   await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
   assert.equal(await doors.inputValue(), '2026-12-25 19:00');
   await doors.fill('');
   await opener('Doors open').click();
