@@ -11,6 +11,8 @@ export type Config = {
   dbPath: string;
   // Where a copy goes every night, and when. Undefined: none are made.
   copies: CopyPlan | undefined;
+  // Where a website's visitors reach us, for the pictures in formatted text (#330). Undefined: wherever the script asked.
+  url: string | undefined;
 };
 
 export class ConfigError extends Error {}
@@ -42,7 +44,20 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
   // network for somebody who never asked.
   const host = env.SALLIMMANG_HOST?.trim() || DEFAULT_HOST;
 
-  return { password, host, port, dbPath: dbPathOf(env), copies: copyPlan(env) };
+  return { password, host, port, dbPath: dbPathOf(env), copies: copyPlan(env), url: urlOf(env) };
+}
+
+// Only the start of it: every path we have begins at the /, so one that's under a folder of a site doesn't work anyway.
+function urlOf(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const set = env.SALLIMMANG_URL?.trim();
+  if (!set) return undefined;
+  const url = URL.parse(set);
+  if (!url || !/^https?:$/.test(url.protocol) || url.href !== `${url.origin}/`) {
+    throw new ConfigError(
+      `SALLIMMANG_URL must start with https:// or http:// and have nothing after the name, like https://cms.example.org. It is set to "${set}".`,
+    );
+  }
+  return url.origin;
 }
 
 function copyPlan(env: Readonly<Record<string, string | undefined>>): CopyPlan | undefined {

@@ -285,6 +285,18 @@ test('a script gets a whole address in html, https when the proxy says so', asyn
   assert.match(proxied.body.entries[0].html.body, /src="https:\/\/recipes\.example\.com\/pictures\//);
 });
 
+test('with an address set, html says that one, wherever the script asked and whatever the proxy said', async (t) => {
+  const { store, source, add, token } = await serve(t);
+  const entry = add({ body: line(source().id) });
+  const app = buildApp({ store, password: 'test-password', url: 'https://cms.example.org' });
+  t.after(() => app.close());
+  const headers = { authorization: `Bearer ${token(['story'])}`, host: '127.0.0.1:3000', 'x-forwarded-proto': 'http' };
+  const one = (await app.inject({ url: `/api/types/story/entries/${entry.id}`, headers })).json();
+  const list = (await app.inject({ url: '/api/types/story/entries', headers })).json();
+  const changed = await app.inject({ method: 'PATCH', url: `/api/types/story/entries/${entry.id}`, headers, payload: { version: 1, data: { title: 'T' } } });
+  for (const { html } of [one, list.entries[0], changed.json()]) assert.match(html.body, /<img src="https:\/\/cms\.example\.org\/pictures\/[\w-]+"/);
+});
+
 test('a token copies only from types it can open, and is not told which of the others are there', async (t) => {
   const { source, token, api, count, store } = await serve(t);
   const from = source();

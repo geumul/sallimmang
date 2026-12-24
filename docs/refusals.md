@@ -1471,6 +1471,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > sallimmang: PORT must be a whole number from 0 to 65535. It is set to "http".
 
+**An address for the website that is not one**
+
+> sallimmang: SALLIMMANG\_URL must start with https:// or http:// and have nothing after the name, like https://cms.example.org. It is set to "cms.example.org".
+
 **An hour for the copies that is not one**
 
 > sallimmang: SALLIMMANG\_COPY\_HOUR must be a whole number from 0 to 23, like 3 for three at night. It is set to "3:30".
