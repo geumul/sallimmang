@@ -711,7 +711,7 @@ ${
 }
 ${page.next === null ? '' : html`<p><a href="${list}?${older}">${by ? 'Later' : searching ? 'More' : 'Older'} entries</a></p>`}`
 }
-<p class="actions"><a href="/admin">Back to types</a>${
+<p class="actions"><a href="/admin">Back to Writing</a>${
       notes.kept ? html` <a href="${deletedList(type.key)}">Deleted entries</a>` : ''
     }</p>`,
     true,
@@ -765,7 +765,7 @@ ${
     : ''
 }
 <p>In your spreadsheet, select the cells, with a row of field names at the top, and copy. Paste them here. Nothing is added until you've seen them.</p>
-<p>${names.length === 0 ? owner ? 'This type has no fields yet: add one to the type first.' : 'This type has no fields yet. An owner adds them.' : `The names to use: ${names.join(', ')}.`}</p>
+<p>${names.length === 0 ? owner ? 'This type has no fields yet: add one to the type first.' : `There's nothing to fill in for ${type.label} yet. An owner adds it.` : `The names to use: ${names.join(', ')}.`}</p>
 <form method="post" action="${list}/paste" class="sheet">
 <input type="hidden" name="id" value="${id}">
 <p><label for="cells">Cells</label><br><textarea id="cells" name="text" rows="10" cols="60" wrap="off" spellcheck="false"${refused ? '' : html` autofocus`}></textarea></p>

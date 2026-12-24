@@ -10,8 +10,9 @@ test('the header says which part of the admin a page is in', async (t) => {
     [...(await send('GET', at)).page.matchAll(/<a href="([^"]+)" aria-current="(\w+)">/g)].map(([, to, is]) => [to, is]);
   assert.deepEqual(await current('/admin'), [['/admin', 'page']]);
   assert.deepEqual(await current(RECIPES), [['/admin', 'true']]);
-  assert.deepEqual(await current('/admin/tokens'), [['/admin/tokens', 'page']]);
-  assert.deepEqual(await current('/admin/people'), [['/admin/people', 'page']]);
+  assert.deepEqual(await current('/admin/setup'), [['/admin/setup', 'page']]);
+  assert.deepEqual(await current('/admin/tokens'), [['/admin/setup', 'true'], ['/admin/tokens', 'page']]);
+  assert.deepEqual(await current('/admin/people'), [['/admin/setup', 'true'], ['/admin/people', 'page']]);
   assert.deepEqual(await current('/admin/nothing'), []);
 });
 

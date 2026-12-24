@@ -97,7 +97,7 @@ test('a type saved on one box and loaded on another has the same keys, kinds and
   assert.equal(prod.store.getType('recipe'), undefined);
 
   const loaded = await prod.load(preview.body);
-  assert.equal(loaded.headers.location, '/admin?loaded=1');
+  assert.equal(loaded.headers.location, '/admin/setup?loaded=1');
   assert.deepEqual(prod.store.getType('recipe')?.fields, staging.store.getType('recipe')?.fields);
 });
 

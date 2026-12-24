@@ -85,7 +85,9 @@ test('on the first page a type opens its entries, and changing the type is a lin
   const { send } = await setUp(t);
   const res = await send('GET', '/admin');
   assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries">Recipe<\/a>/);
-  assert.match(res.body, /<a href="\/admin\/types\/recipe">Change Recipe<\/a>/);
+  assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries\/new" class="button main">New Recipe<\/a>/);
+  // Changing a type is under Setup, not on the Writing page (#240).
+  assert.match((await send('GET', '/admin/setup')).body, /<a href="\/admin\/types\/recipe">Recipe<\/a>/);
 });
 
 test('a list cursor that is not a number shows the newest page, not an error', async (t) => {

@@ -66,7 +66,7 @@ these fields. Leave the Key lines closed.
 | Method | Long text | |
 
 Press **Make type**. Each field now has a key: `title`, `cook_time`, `method`. Scripts use the keys, people see the labels.
-To see a key later, as you will for a type of your own, go to **Types**, choose **Change Recipe** (or whatever yours is
+To see a key later, as you will for a type of your own, go to **Setup**, choose **Recipe** (or whatever yours is
 called) and open the field.
 
 **5. Add a recipe.** On the page you're on, choose **Entries of this type**, then **Add an entry**. Fill in the title and

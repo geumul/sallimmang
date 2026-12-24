@@ -40,7 +40,7 @@ ${entryRows(type, listed)}
 ${more ? html`<p><a href="/admin/types/${type.key}/entries?${new URLSearchParams({ q: typed })}">All ${type.label} entries with ${said}</a></p>` : ''}`,
 )}
 ${some.length === 0 || none.length === 0 ? '' : html`<p class="quiet">Nothing in ${inWords(none, 'or')}.</p>`}
-<p class="actions"><a href="/admin">Back to types</a></p>`,
+<p class="actions"><a href="/admin">Back to Writing</a></p>`,
     true,
   );
 }

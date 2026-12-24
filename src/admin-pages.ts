@@ -251,6 +251,7 @@ dl.sheet { padding-top: 0.75rem; }
 .rows li:has(> a):hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 /* Not flex: NVDA reads each flex item as a line of its own, so a row took two presses to get past. */
 .rows a { display: block; text-decoration: none; }
+.rows a.new { position: relative; display: inline-block; margin-top: 0.25rem; }
 .rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
 .rows li > a:first-child:focus-visible { outline: none; }
 .rows li > a:first-child:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 7px; }
@@ -370,18 +371,28 @@ function dayAndTime(at: Date): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}, ${time}`;
 }
 
+// Setup is what an owner goes to on purpose: the types, their form and fields, loading and saving them, and who gets in (#240).
+// `here` is the route, so a type's own pages are `/admin/types/:key` and what's under it, except its entries, names and CSV.
+export function inSetup(here: string): boolean {
+  return (
+    /^\/admin\/(setup|new-type|load-types|type-file|tokens|people)(\/|$)/.test(here) ||
+    (/^\/admin\/types\/:key(\/|$)/.test(here) && !/^\/admin\/types\/:key\/(entries|names|export)/.test(here))
+  );
+}
+
 function nav({ who, owner, here }: Late): Html {
-  // Which of the three somebody is in. The page itself, or something under it: a screen reader says which.
-  const link = (to: string, name: string, icon: Html): Html => {
-    const inside = to === '/admin' ? here !== undefined && !/^\/admin\/(tokens|people)\b/.test(here) : here?.startsWith(`${to}/`);
+  // Which of the places somebody is in. The page itself, or something under it: a screen reader says which.
+  const link = (to: string, name: string, icon: Html, inside: boolean): Html => {
     const current = here === to ? html` aria-current="page"` : inside ? html` aria-current="true"` : '';
     return html`<li><a href="${to}"${current}>${icon}${name}</a></li>`;
   };
+  const setup = here !== undefined && inSetup(here);
   return html`<nav aria-label="Admin">
 <ul role="list">
-${link('/admin', 'Types', ICONS.types)}
-${owner ? html`${link('/admin/tokens', 'Tokens', ICONS.tokens)}
-${link('/admin/people', 'People', ICONS.people)}` : ''}
+${link('/admin', 'Writing', ICONS.writing, here !== undefined && !setup)}
+${owner ? link('/admin/setup', 'Setup', ICONS.setup, setup) : ''}
+${owner ? html`${link('/admin/tokens', 'Tokens', ICONS.tokens, here?.startsWith('/admin/tokens/') === true)}
+${link('/admin/people', 'People', ICONS.people, here?.startsWith('/admin/people/') === true)}` : ''}
 ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hush">Logged in with: </span>Server password</li>` : html`<li><span class="hush">Logged in as </span>${who.person}</li>`}
 <li>
 <form method="post" action="/admin/logout"><button>${ICONS.out}Log out</button></form>
@@ -390,26 +401,53 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 </nav>`;
 }
 
-// A type's name opens its entries: that's what most visits are for. Changing the type is the link beside it.
-// `find` is the box that looks in every type, once there's enough to look through.
-export function homePage(types: TypeRecord[], notes: { loaded?: boolean; passwordSet?: boolean } = {}, find: Html | '' = ''): Html {
+// Writing is everyone's home (#240): a New button for each kind, then the kinds to open. An owner sets them up under Setup.
+// The box that finds words in every kind is `find`. With more than four kinds there are no buttons up here: each row has its own New.
+export function writingPage(types: TypeRecord[], notes: { passwordSet?: boolean } = {}, find: Html | '' = ''): Html {
   return layout(
-    'Types',
-    ({ owner, who }) => html`<h1>Types</h1>
-${notes.loaded ? status('Loaded.') : notes.passwordSet ? status('Your password is set.') : ''}
+    'Writing',
+    ({ owner, who }) => html`<h1>Writing</h1>
+${notes.passwordSet ? status('Your password is set.') : ''}
 ${owner && who === undefined ? html`<p>Everyone who edits shares this password. Give each of them their own under <a href="/admin/people">People</a>.</p>` : ''}
 ${find}
-${owner ? html`<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>` : ''}
 ${
   types.length === 0
-    ? !owner
-      ? html`<p>No types yet. An owner makes them.</p>`
-      : html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
-    : html`<ul class="rows types" role="list">${types.map(
-        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a>${owner ? html` <a href="/admin/types/${type.key}">Change ${type.label}</a>` : ''}</li>`,
-      )}</ul>
-${owner ? html`<p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>` : ''}`
+    ? owner
+      ? html`<div class="sheet"><p>Nothing to write yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then start writing.</p>
+<p class="actions"><a href="/admin/setup" class="button main">Go to setup</a></p></div>`
+      : html`<p>Nothing to write yet. An owner sets it up.</p>`
+    : html`${types.length <= 4 ? html`<p class="actions">${types.map((type, i) => html`<a href="/admin/types/${type.key}/entries/new" class="button${i === 0 ? ' main' : ''}">New ${type.label}</a>`)}</p>` : ''}
+<ul class="rows types" role="list">${types.map(
+        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a>${types.length > 4 ? html` <a class="new" href="/admin/types/${type.key}/entries/new">New<span class="hush"> ${type.label}</span></a>` : ''}</li>`,
+      )}</ul>`
 }`,
+    true,
+  );
+}
+
+// Setup is the owner's (#240): what's kept, making and loading types, and who gets in. Nothing here is for an editor.
+export function setupPage(types: TypeRecord[], notes: { loaded?: boolean } = {}): Html {
+  return layout(
+    'Setup',
+    ({ who }) => html`<h1>Setup</h1>
+${notes.loaded ? status('Loaded.') : ''}
+${who === undefined ? html`<p>Everyone who edits shares this password. Give each of them their own under <a href="/admin/people">People</a>.</p>` : ''}
+<h2>What you keep</h2>
+${
+  types.length === 0
+    ? html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
+    : html`<ul class="rows types" role="list">${types.map(
+        (type) => html`<li><a href="/admin/types/${type.key}">${type.label}</a>${
+          type.fields.some((field) => !field.hidden)
+            ? html`<br><span class="hush">Fields: </span><span class="quiet">${type.fields.filter((field) => !field.hidden).map((field) => field.label).join(', ')}</span>`
+            : ''
+        }</li>`,
+      )}</ul>
+${types.length === 0 ? '' : html`<p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`}`
+}
+<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>
+<h2>Who gets in</h2>
+<p><a href="/admin/people">People</a> and <a href="/admin/tokens">Tokens</a>.</p>`,
     true,
   );
 }
@@ -471,7 +509,7 @@ ${
 ${
   current
     ? html`<p><a href="/admin/type-file?type=${current.key}">Save this type to a file</a>, to load it into another sallimmang. Entries aren't in it.</p>
-<p><a href="/admin">Back to types</a></p>`
+<p><a href="/admin/setup">Back to Setup</a></p>`
     : ''
 }`,
     true,
@@ -758,7 +796,7 @@ ${notice(message === undefined ? undefined : { message })}
 <div class="sheet"><p><label for="file">File</label><br><input id="file" name="file" type="file" accept=".json,application/json" required></p></div>
 <p><button class="main">See what it changes</button></p>
 </form>
-<p><a href="/admin">Back to types</a></p>`,
+<p><a href="/admin/setup">Back to Setup</a></p>`,
     true,
   );
 }
@@ -793,7 +831,7 @@ ${
 <p><button class="main">Load</button></p>
 </form>`
 }
-<p><a href="/admin">${nothing ? 'Back to types' : 'Cancel, change nothing'}</a></p>`,
+<p><a href="/admin/setup">${nothing ? 'Back to Setup' : 'Cancel, change nothing'}</a></p>`,
     true,
   );
 }
@@ -806,7 +844,7 @@ export function loadTypesRefusedPage(refused: { typeKey: string; label: string; 
 <p>Nothing was loaded and nothing changed, because the file asks for something that can't be done here.</p>
 ${refused.map((type) => html`<h2>${type.label}</h2>${notice(type.notice, type.typeKey)}`)}
 <p>Once that's put right, <a href="/admin/load-types">load the file again</a>.</p>
-<p><a href="/admin">Back to types</a></p>`,
+<p><a href="/admin/setup">Back to Setup</a></p>`,
     true,
   );
 }
@@ -1127,7 +1165,7 @@ export function ownersOnlyPage(): Html {
   return layout(
     'Only an owner can do this',
     html`<h1>Only an owner can do this</h1>
-<p>Nothing was changed. <a href="/admin">Back to types</a></p>`,
+<p>Nothing was changed. <a href="/admin">Back to Writing</a></p>`,
     true,
   );
 }
