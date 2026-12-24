@@ -6,7 +6,7 @@ import type { Data, Entry, Store, TypeRecord } from './store.ts';
 import { picturesIn } from './rich-text.ts';
 import { isPicture } from './validate.ts';
 
-// `unpublished`: it differs from what apps get.
+// `unpublished`: it differs from what apps get, which for one that's taken off the site (#295) is anything at all.
 export type Previewed = { entry: Entry; unpublished: boolean };
 
 export function previewOf(store: Store, type: TypeRecord, id: string): Previewed | undefined {
@@ -15,10 +15,11 @@ export function previewOf(store: Store, type: TypeRecord, id: string): Previewed
   // Never published. A deleted one isn't found: what waits for it is put away until it's brought back.
   const entry = published ?? (waiting?.isNew ? store.getNewEntry(type.key, id) : undefined);
   if (!entry) return undefined;
-  if (!waiting) return { entry, unpublished: false };
+  const off = store.getUnpublished(id) !== undefined;
+  if (!waiting) return { entry, unpublished: off };
 
   const data: Data = { ...entry.data, ...waiting.data };
-  let unpublished = !published;
+  let unpublished = !published || off;
   for (const { key, kind, target, hidden } of type.fields) {
     // `hasOwn`, because `constructor` is a legal key.
     if (hidden || !Object.hasOwn(waiting.data, key)) continue;

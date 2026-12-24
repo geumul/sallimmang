@@ -212,6 +212,16 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
       return { ok: false, message, entries: waiting, pointers: [], waiting: true };
     }
 
+    // Nor with something taken off the site (#295): with publishing off there's no Publish to put it back with.
+    const down = change.publishing === false && current.publishing ? store.unpublishedIds(key) : [];
+    if (down.length > 0) {
+      const one = down.length === 1;
+      const message =
+        `${one ? `1 entry of "${current.label}" is` : `${down.length} entries of "${current.label}" are`} unpublished. ` +
+        `Publish ${one ? 'it' : 'them'} or delete ${one ? 'it' : 'them'} first.`;
+      return { ok: false, message, entries: down, pointers: [] };
+    }
+
     // Ticking "No two the same" (#219) checks the values that are there, as a save would keep them (ends taken off). Nothing
     // is written until every field passes, so a refusal leaves the entries as they were.
     const ticking = planned.fields.filter((field) => {

@@ -81,6 +81,10 @@ export type Box = { mark: string; by: Writer | null; at: string };
 
 export type Data = Record<string, unknown>;
 
+// On an entry somebody took off the site (#295): it's still in `entry`, and apps don't get it until it's published. No two
+// marks get the same `n`, so a page can say which one it showed. Who is by is null when nobody said.
+export type Unpublished = { n: number; at: string; by: Writer | null };
+
 // One save for Writing's "You saved last" (#240): an entry, or what's waiting on one. `counter` is the save counter, so newer is bigger.
 export type RecentSave = { id: string; type: string; at: string; by: Writer | null; counter: number };
 
@@ -479,9 +483,22 @@ CREATE TABLE picture_copy (
 ) WITHOUT ROWID;
 `;
 
+// Entries that are taken off the site (#295). A table of its own, so that asking never reads an entry's `data`. AUTOINCREMENT:
+// a page that showed one mark mustn't match the next.
+const SCHEMA_15 = `
+CREATE TABLE unpublished (
+  n INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry TEXT NOT NULL UNIQUE REFERENCES entry(id) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  by_name TEXT,
+  by_made TEXT,
+  by_person INTEGER REFERENCES person(id)
+);
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14, SCHEMA_15];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = {
@@ -752,14 +769,15 @@ export class Store {
     });
   }
 
-  // What anybody with the address gets: only while an entry that's there has it, in a field that isn't removed. Looked
+  // What anybody with the address gets: only while an entry that's out has it, in a field that isn't removed. Looked
   // up, not stored, so there's no flag to be wrong after a delete, a bring back or a removed field.
   publicPicture(id: string): { mime: string; bytes: Buffer } | undefined {
     const row = this.#db
       .prepare(
         'SELECT picture.field AS field, picture.mime AS mime, picture.bytes AS bytes, type.fields AS fields ' +
           'FROM picture JOIN entry AS e ON e.id = picture.entry AND e.type = picture.type ' +
-          `JOIN type ON type.key = picture.type WHERE picture.id = ? AND ${HOLDS('e.data')}`,
+          `JOIN type ON type.key = picture.type WHERE picture.id = ? AND ${HOLDS('e.data')} ` +
+          'AND e.id NOT IN (SELECT entry FROM unpublished)',
       )
       .get(id) as { field: string; mime: string; bytes: Uint8Array; fields: string } | undefined;
     if (!row) return undefined;
@@ -1288,6 +1306,43 @@ export class Store {
     };
   }
 
+  // Taken off the site (#295). The rules are in publishing.ts, and `entry` has it as before: whatever lets something
+  // out has to ask here.
+
+  getUnpublished(id: string): Unpublished | undefined {
+    const row = this.#db.prepare('SELECT * FROM unpublished WHERE entry = ?').get(id) as
+      | { n: number; at: string; by_name: string | null; by_made: string | null; by_person: number | null }
+      | undefined;
+    return row && { n: row.n, at: row.at, by: this.#writer(row.by_name, row.by_made, row.by_person) };
+  }
+
+  // The unpublished entries of a type, the first taken off first.
+  unpublishedIds(type: string): string[] {
+    const rows = this.#db
+      .prepare('SELECT u.entry AS entry FROM unpublished AS u JOIN entry AS e ON e.id = u.entry WHERE e.type = ? ORDER BY u.n')
+      .all(type) as { entry: string }[];
+    return rows.map((row) => row.entry);
+  }
+
+  // False if it was off already, and then the mark that's there stays, with its name and time.
+  markUnpublished(id: string, by: Writer | null): boolean {
+    return this.transaction(() => {
+      const added = this.#db
+        .prepare('INSERT INTO unpublished (entry, at, by_name, by_made, by_person) VALUES (?, ?, ?, ?, ?) ON CONFLICT (entry) DO NOTHING')
+        .run(id, now(), ...columnsOf(by)).changes;
+      return added > 0;
+    });
+  }
+
+  // Back on the site. What points at it read as empty there and doesn't any more, so it gets a new version: a script that
+  // read it in between would otherwise save that empty box over the pick. No day, name or place: nobody saved it.
+  removeUnpublished(id: string): void {
+    this.transaction(() => {
+      if (this.#db.prepare('DELETE FROM unpublished WHERE entry = ?').run(id).changes === 0) return;
+      this.#db.prepare('UPDATE entry SET version = version + 1 WHERE id IN (SELECT source FROM ref WHERE target = ?1) AND id != ?1').run(id);
+    });
+  }
+
   getEntry(type: string, id: string): Entry | undefined {
     const row = this.#db
       .prepare('SELECT * FROM entry WHERE type = ? AND id = ?')
@@ -1683,6 +1738,8 @@ export class Store {
       // what its last entry had in the field, as it was then. That entry may have been changed or deleted since.
       sort?: Sort;
       beforeValue?: string | number | null;
+      // Leave out the ones that are unpublished (#295): what apps ask for. The admin lists them all.
+      out?: boolean;
     } = {},
   ): EntryPage {
     const requested = options.limit ?? 50;
@@ -1701,6 +1758,7 @@ export class Store {
     const narrowed = (alias: string): { sql: string[]; values: (string | number)[] } => {
       const sql: string[] = [];
       const values: (string | number)[] = [];
+      if (options.out) sql.push(`${alias}.id NOT IN (SELECT entry FROM unpublished)`);
       for (const { key, is, value } of options.where ?? []) {
         if (is === 'exactly') {
           // Compared as JSON text (`->`, not `->>`), so a true isn't a 1 and every kind goes the same way.
