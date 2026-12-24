@@ -827,6 +827,8 @@ function boxFor(area                     )       {
       if (!getSelection() .isCollapsed) return;
       return pick(card);
     }
+    // There's nothing to take, and the browser would take the empty paragraph out all the same.
+    if (inputType.startsWith('delete') && box.innerHTML === '<p><br></p>') return event.preventDefault();
     // Ctrl+U, or what a phone's menu offers. There's no underline in this text.
     if (inputType.startsWith('format') && inputType !== 'formatBold' && inputType !== 'formatItalic') event.preventDefault();
     if (inputType === 'formatBold' && at(HEADINGS)) event.preventDefault();
@@ -911,7 +913,11 @@ function boxFor(area                     )       {
     }
     // Everything was deleted: the paragraph too, or a heading is still there with nothing in it.
     const emptied = inputType?.startsWith('delete') && box.textContent === '' && box.children.length < 2;
-    if (box.querySelector(PARTS) === null || (emptied && at(HEADINGS))) run('formatBlock', '<p>');
+    if (box.querySelector(PARTS) === null || (emptied && at(HEADINGS))) {
+      // Our paragraph is a step of its own. Ctrl+Z has to go past it, or it's put back each time and gets no further.
+      between.add(box.innerHTML);
+      run('formatBlock', '<p>');
+    }
     schedule();
   });
   const flush = () => waiting !== undefined && write();
