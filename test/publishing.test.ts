@@ -87,7 +87,7 @@ function forms(store: Store) {
   return { open, save, out, script, added };
 }
 
-test('a price saved and not published: the API, the list, search, the CSV and references still say the old one', async (t) => {
+test('a price saved and not published: the API, the list, the CSV and references still say the old one, and a search finds both', async (t) => {
   const { store, app, add, save, out } = await shop(t);
   const dal = add('dish', { name: 'Dal', price: 12 });
   const rice = add('dish', { name: 'Rice' });
@@ -100,7 +100,8 @@ test('a price saved and not published: the API, the list, search, the CSV and re
     for await (const piece of file.pieces) text += piece;
     return text;
   };
-  assert.equal(await found('smoky'), 0);
+  // Whoever wrote it looks for it by that (#236).
+  assert.equal(await found('smoky'), 1);
   assert.doesNotMatch(await csv(), /smoky|15/);
   const { secret } = issueToken(store, { name: 'site', access: 'read', types: 'every' });
   const read = async (path: string) => (await app.inject({ url: `/api${path}`, headers: { authorization: `Bearer ${secret}` } })).json();

@@ -169,6 +169,9 @@ export type Referrer = { type: string; field: string; id: string };
 // One thing an entry has to have to be listed. `from` and `to` take the value itself too.
 export type Filter = { key: string; is: 'exactly' | 'from' | 'to'; value: string | number | boolean };
 
+// An entry with the number of its last save and the number it was made under, both from one counter.
+export type Placed = { entry: Entry; seq: number; created: number };
+
 // By one field, a number or a date. Entries with nothing in it come last, both ways, and the same value goes newest
 // created first, both ways.
 export type Sort = { key: string; descending: boolean };
@@ -548,6 +551,19 @@ function toEntry(row: EntryRow): Entry {
   };
 }
 
+function placed(row: EntryRow): Placed {
+  return { entry: toEntry(row), seq: row.seq, created: row.created_seq };
+}
+
+// Up to this many entries it's quicker to list them than to go looking.
+const FEW = 5000;
+
+// The entries that fit one filter by themselves, from an index that has nothing else to read.
+function itemsOf(type: string, { key, is, value }: Filter): { sql: string; values: string[] } {
+  const op = is === 'exactly' ? '=' : is === 'from' ? '>=' : '<=';
+  return { sql: `SELECT created_seq FROM field_item WHERE type = ? AND field = ? AND item ${op} ?`, values: [type, key, value as string] };
+}
+
 function entryOf(row: PastRow): Entry {
   return toEntry({ ...row, id: row.entry, seq: 0 });
 }
@@ -896,11 +912,19 @@ export class Store {
 
   // New entries that aren't published (#201), shaped like entries, the last saved first. `seq` is from the same counter as
   // an entry's, so the two go in one list. For the admin only: the API reads `entry`.
-  newEntries(type: string): { entry: Entry; seq: number }[] {
+  newEntries(type: string): Placed[] {
     const rows = this.#db
       .prepare('SELECT * FROM waiting WHERE type = ? AND thrown IS NULL AND new = 1 ORDER BY version DESC')
       .all(type) as WaitingRow[];
-    return rows.map((row) => ({ entry: newEntryOf(row), seq: row.version }));
+    return rows.map((row) => ({ entry: newEntryOf(row), seq: row.version, created: row.version }));
+  }
+
+  // What waits on entries that are out: the entry as it is, and the boxes that would change.
+  waitingOnEntries(type: string): { over: Placed; data: Data }[] {
+    const rows = this.#db
+      .prepare('SELECT entry.*, waiting.data AS boxes FROM waiting JOIN entry ON entry.id = waiting.entry WHERE waiting.type = ? AND thrown IS NULL AND new = 0')
+      .all(type) as (EntryRow & { boxes: string })[];
+    return rows.map((row) => ({ over: placed(row), data: JSON.parse(row.boxes) as Data }));
   }
 
   getNewEntry(type: string, id: string): Entry | undefined {
@@ -1400,14 +1424,14 @@ export class Store {
   //
   // `data` comes as bytes: node:sqlite makes a string of text four times slower than Buffer does as soon as there's a
   // curly quote in it, and that was half of a search (#210).
-  *entriesBySaved(type: string, before?: number): Generator<{ entry: Entry; seq: number }> {
+  *entriesBySaved(type: string, before?: number): Generator<Placed> {
     const rows = this.#db
-      .prepare('SELECT id, type, version, seq, created, updated, CAST(data AS BLOB) AS bytes FROM entry WHERE type = ? AND seq < ? ORDER BY seq DESC')
+      .prepare('SELECT id, type, version, seq, created_seq, created, updated, CAST(data AS BLOB) AS bytes FROM entry WHERE type = ? AND seq < ? ORDER BY seq DESC')
       .iterate(type, before ?? Number.MAX_SAFE_INTEGER);
     for (const row of rows) {
       const { bytes, ...rest } = row as Omit<EntryRow, 'data'> & { bytes: Uint8Array };
       const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString();
-      yield { entry: toEntry({ ...rest, data } as EntryRow), seq: rest.seq };
+      yield { entry: toEntry({ ...rest, data } as EntryRow), seq: rest.seq, created: rest.created_seq };
     }
   }
 
@@ -1417,14 +1441,25 @@ export class Store {
   }
 
   // The next entries of any type, going down from this number, and the ones with these numbers, the last saved first.
-  entriesBelow(seq: number, limit: number): { entry: Entry; seq: number }[] {
+  entriesBelow(seq: number, limit: number): Placed[] {
     const rows = this.#db.prepare('SELECT * FROM entry WHERE seq < ? ORDER BY seq DESC LIMIT ?').all(seq, limit) as EntryRow[];
-    return rows.map((row) => ({ entry: toEntry(row), seq: row.seq }));
+    return rows.map(placed);
   }
 
-  entriesAt(seqs: readonly number[]): { entry: Entry; seq: number }[] {
+  entriesAt(seqs: readonly number[]): Placed[] {
     const rows = this.#db.prepare('SELECT * FROM entry WHERE seq IN (SELECT value FROM json_each(?)) ORDER BY seq DESC').all(JSON.stringify(seqs)) as EntryRow[];
-    return rows.map((row) => ({ entry: toEntry(row), seq: row.seq }));
+    return rows.map(placed);
+  }
+
+  // The same by when they were made, in no order. Of these numbers, `seqs` are saves.
+  entriesMadeAt(created: readonly number[]): Placed[] {
+    const rows = this.#db.prepare('SELECT * FROM entry WHERE created_seq IN (SELECT value FROM json_each(?))').all(JSON.stringify(created)) as EntryRow[];
+    return rows.map(placed);
+  }
+
+  madeAt(seqs: readonly number[]): number[] {
+    const rows = this.#db.prepare('SELECT created_seq AS n FROM entry WHERE seq IN (SELECT value FROM json_each(?))').all(JSON.stringify(seqs));
+    return (rows as { n: number }[]).map(({ n }) => n);
   }
 
   idsAt(seqs: readonly number[]): string[] {
@@ -1578,6 +1613,69 @@ export class Store {
       }
     }
     return pageOf(rows);
+  }
+
+  // Which entries fit all of `where`, as numbers (#236). Asked of `field_item` alone, no entry is read: so only for kinds whose
+  // every value has a row there, a date, a choice or a reference, never a text. What's waiting isn't in it.
+
+  countFitting(type: string, where: readonly Filter[]): number {
+    const [first, ...rest] = this.#fewestFirst(type, where);
+    const probes = rest.map(({ filter }) => itemsOf(type, filter));
+    const mine = itemsOf(type, first!.filter);
+    const sql = `SELECT count(*) AS n FROM (${mine.sql}) AS f WHERE 1${probes.map(({ sql }) => ` AND f.created_seq IN (${sql})`).join('')}`;
+    return (this.#db.prepare(sql).get(...mine.values, ...probes.flatMap(({ values }) => values)) as { n: number }).n;
+  }
+
+  // The last saved first, going down from `before`.
+  fittingBySaved(type: string, where: readonly Filter[], before: number, limit: number): number[] {
+    const [first, ...rest] = this.#fewestFirst(type, where);
+    // A few are put in order. Of many, the next ones are near the top of the list, so it goes down that.
+    const few = first!.count <= FEW;
+    const probes = (few ? rest : [first!, ...rest]).map((one) => this.#probe(type, one, 'e'));
+    const mine = few ? itemsOf(type, first!.filter) : { sql: '', values: [] };
+    // The + keeps SQLite from looking for each of the few along the whole list.
+    const own = few ? '+' : '';
+    const from = few ? `(${mine.sql}) AS f CROSS JOIN entry AS e ON e.created_seq = f.created_seq` : 'entry AS e';
+    const rows = this.#db
+      .prepare(`SELECT e.seq AS seq FROM ${from} WHERE ${own}e.type = ? AND ${own}e.seq < ?${probes.map(({ sql }) => ` AND ${sql}`).join('')} ORDER BY e.seq DESC LIMIT ?`)
+      .all(...mine.values, type, before, ...probes.flatMap(({ values }) => values), limit) as { seq: number }[];
+    return rows.map(({ seq }) => seq);
+  }
+
+  // The lowest value in the field `by` first, and of the same value the newest made first, going on from `after`. An entry with
+  // nothing in that field isn't in it.
+  fittingByItem(type: string, by: string, where: readonly Filter[], after: { at: string; n: number } | undefined, limit: number): { at: string; created: number }[] {
+    const range = where.filter(({ key, is }) => key === by && is !== 'exactly');
+    const probes = this.#fewestFirst(type, where.filter((filter) => !range.includes(filter))).map((one) => this.#probe(type, one, 'f'));
+    const conditions = [...range.map(({ is }) => `f.item ${is === 'from' ? '>=' : '<='} ?`), ...probes.map(({ sql }) => sql)];
+    const values: (string | number)[] = [...range.map(({ value }) => value as string), ...probes.flatMap(({ values }) => values)];
+    if (after) {
+      conditions.push('f.item >= ? AND (f.item > ? OR f.created_seq < ?)');
+      values.push(after.at, after.at, after.n);
+    }
+    return this.#db
+      .prepare(
+        `SELECT f.item AS at, f.created_seq AS created FROM field_item AS f WHERE f.type = ? AND f.field = ?${conditions.map((one) => ` AND ${one}`).join('')} ` +
+          'ORDER BY f.item, f.created_seq DESC LIMIT ?',
+      )
+      .all(type, by, ...values, limit) as { at: string; created: number }[];
+  }
+
+  // Each filter with how many fit it by itself, the fewest first. Counting them is a walk along the index.
+  #fewestFirst(type: string, where: readonly Filter[]): { filter: Filter; count: number }[] {
+    const count = (filter: Filter) => {
+      const { sql, values } = itemsOf(type, filter);
+      return (this.#db.prepare(`SELECT count(*) AS n FROM (${sql})`).get(...values) as { n: number }).n;
+    };
+    return where.map((filter) => ({ filter, count: count(filter) })).sort((a, b) => a.count - b.count);
+  }
+
+  // Whether the entry `alias` is on fits this too. A few are listed once, of many each is looked up. A from or a to can't be
+  // looked up for one entry.
+  #probe(type: string, { filter, count }: { filter: Filter; count: number }, alias: string): { sql: string; values: string[] } {
+    const { sql, values } = itemsOf(type, filter);
+    if (count <= FEW || filter.is !== 'exactly') return { sql: `${alias}.created_seq IN (${sql})`, values };
+    return { sql: `EXISTS (${sql} AND created_seq = ${alias}.created_seq)`, values };
   }
 
   // How many entries a type has, so a list can say how many it isn't showing.

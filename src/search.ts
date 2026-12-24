@@ -9,7 +9,7 @@
 import { dayTimeShown } from './day-time.ts';
 import { namesOf, textIn } from './entry-name.ts';
 import { MARKS_BETWEEN, wordsOfRich } from './rich-text.ts';
-import type { Entry, EntryPage, FieldDef, Store, TypeRecord } from './store.ts';
+import type { Data, Entry, EntryPage, FieldDef, Filter, Placed, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
 import type { WordIndex } from './word-index.ts';
 
@@ -108,69 +108,151 @@ const TEXT_AT_ONCE = 512 * 1024;
 // at a time, and past so many it's quicker to read them all from there.
 const INDEXED_AT_ONCE = 200;
 const INDEXED_AT_MOST = 2000;
+// Numbers only, nothing is read for them.
+const NUMBERS_AT_ONCE = 5000;
 
 type Wanted = { could: (text: string) => boolean; couldMarked: (text: string) => boolean; isIn: (text: string) => boolean };
-type Found = { entry: Entry; seq: number };
 
-// One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
-// word is quick; a word that's nowhere reads them all. With an index it reads only those that could have the words, as long as
-// the index can say.
+// One page of the entries that have all the words and fit all of `where` (#236), newest saved first, or with `by` the lowest value
+// in that field first. Either can be none. It reads entries only until the page is full, so a common word is quick; a word that's
+// nowhere reads them all. With an index it reads only those that could have the words, as long as the index can say.
+//
+// On a type with publishing on, an entry is in it when what's published fits, or when it would with what's waiting on it. Then
+// it's in its own place, or in order of a value that only waits, in that one's. What's shown is always the published one.
 //
 // People go on saving while it runs. What it comes to is right for when it's done: "No entry has it" must not be said
 // about the one that was saved a moment ago. Undefined when `gone` says nobody is waiting for it any more.
+//
+// `where` takes only what `fitting…` in the store can: exactly a choice or a reference, and from and to a day. `by` is a field
+// that has one of those.
 export async function searchEntries(
   store: Store,
   type: TypeRecord,
   words: readonly string[],
-  options: { limit: number; before?: number; gone?: () => boolean; index?: WordIndex },
-): Promise<EntryPage | undefined> {
-  const { limit, gone } = options;
+  options: { limit: number; before?: number; at?: string; gone?: () => boolean; index?: WordIndex; where?: readonly Filter[]; by?: string },
+): Promise<SearchPage | undefined> {
+  const { limit, gone, where = [], by } = options;
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   const wanted = words.map(folded).map(wantedFor);
-  let asked = 0;
-  let could = options.index?.could(type, words.map(folded));
+  const thatFit = (some: readonly Placed[]): Placed[] => {
+    const these = some.filter(({ entry }) => fits(entry.data, where));
+    return wanted.length === 0 ? these : matching(store, fields, wanted, these);
+  };
+  const placeOf = ({ entry, seq, created }: Placed): Place => (by === undefined ? { at: '', n: seq } : { at: textIn(entry.data, by), n: created });
+  const start: Place | undefined = options.before === undefined ? undefined : { at: by === undefined ? '' : (options.at ?? ''), n: options.before };
+
   // More than fit: then there is a next page.
   const found: Found[] = [];
   const newest = store.lastSave();
-  let before = options.before;
-  for (;;) {
-    const seqs: number[] | undefined = could?.(before ?? Number.MAX_SAFE_INTEGER, Math.min(asked + limit + 1, INDEXED_AT_ONCE));
-    asked += seqs?.length ?? 0;
-    // From here on it reads, down from where it is.
-    if (!seqs || asked > INDEXED_AT_MOST) could = undefined;
-    const some = seqs ? store.entriesAt(seqs) : readSome(store, type.key, fields, before);
-    // The index's may all have been saved again since it last looked. They're at the top then, and there's more below.
-    if ((seqs ?? some).length === 0) break;
-    found.push(...matching(store, fields, wanted, some));
+  const some = inTurn(store, type, fields, words.map(folded), { start, limit, index: options.index, where, by });
+  for (let next = some.next(); !next.done; next = some.next()) {
+    // What's saved since then is for later: it may be somewhere else by now, and the next page would start there.
+    found.push(...thatFit(next.value.filter(({ seq }) => seq <= newest)).map((one) => ({ entry: one.entry, place: placeOf(one) })));
     if (found.length > limit) break;
-    before = seqs ? seqs.at(-1)! : some.at(-1)!.seq;
     await new Promise((resolve) => setImmediate(resolve));
     if (gone?.()) return undefined;
   }
 
-  // Nobody gets in between from here on. An entry saved meanwhile has moved to the top, which is the first page's.
+  // Nobody gets in between from here on. An entry saved meanwhile may have moved up, or be one of these now.
   const since: Found[] = [];
-  if (options.before === undefined) {
-    for (const one of store.entriesBySaved(type.key)) {
-      if (one.seq <= newest) break;
-      since.push(...matching(store, fields, wanted, [one]));
+  for (const one of store.entriesBySaved(type.key)) {
+    if (one.seq <= newest) break;
+    if (thatFit([one]).length > 0) since.push({ entry: one.entry, place: placeOf(one) });
+  }
+  const still = found.filter(({ entry }) => store.getEntry(type.key, entry.id)?.version === entry.version);
+  // What isn't published goes in by its place, as far down as this page has read (#201).
+  const unpublished = type.publishing ? waitingThatFit(store, type, where, thatFit).map(({ shown, as }) => ({ entry: shown.entry, place: placeOf(as) })) : [];
+  const last = found.length > limit ? found.at(-1)!.place : undefined;
+  const here = ({ place }: Found) => (!start || inOrder(start, place) < 0) && (!last || inOrder(place, last) <= 0);
+  const all = [...still, ...[...since, ...unpublished].filter(here)].sort((a, b) => inOrder(a.place, b.place));
+  const shown = all.slice(0, limit);
+  const next = all.length > limit ? shown.at(-1)!.place : last;
+  return {
+    entries: shown.map(({ entry }) => entry),
+    next: next?.n ?? null,
+    at: next && by !== undefined ? next.at : undefined,
+    // With words in it, that would take reading them all.
+    total: wanted.length > 0 || where.length === 0 ? undefined : store.countFitting(type.key, where) + unpublished.length,
+  };
+}
+
+// `next` and `at` are the `before` and `at` of the page after this one. `total` is how many fit, on every page together.
+export type SearchPage = EntryPage & { at?: string; total?: number };
+
+// Where an entry is in the list: by its last save, or by a value and then by when it was made.
+type Place = { at: string; n: number };
+type Found = { entry: Entry; place: Place };
+const inOrder = (a: Place, b: Place): number => (a.at === b.at ? b.n - a.n : a.at < b.at ? -1 : 1);
+
+// Whether an entry with this in it is one that `where` asks for. The store says the same from its own rows.
+export function fits(data: Data, where: readonly Filter[]): boolean {
+  return where.every(({ key, is, value }) => {
+    const has = textIn(data, key);
+    return is === 'exactly' ? has === value : has !== '' && (is === 'from' ? has >= String(value) : has <= String(value));
+  });
+}
+
+// What's waiting that fits, where nothing published does: new entries, and what others would be. `as` is what fits.
+function waitingThatFit(
+  store: Store,
+  type: TypeRecord,
+  where: readonly Filter[],
+  thatFit: (some: readonly Placed[]) => Placed[],
+): { shown: Placed; as: Placed }[] {
+  const news = thatFit(store.newEntries(type.key)).map((one) => ({ shown: one, as: one }));
+  const changed = store.waitingOnEntries(type.key).flatMap(({ over, data }) => {
+    // Version 0, like a new one: the table of what points where doesn't have what it points at.
+    const as = { ...over, entry: { ...over.entry, version: 0, data: { ...over.entry.data, ...data } } };
+    return fits(as.entry.data, where) && thatFit([over]).length === 0 && thatFit([as]).length > 0 ? [{ shown: over, as }] : [];
+  });
+  return [...news, ...changed];
+}
+
+// The entries that could be on the page, in its order, a few at a time. Whoever asks for the next few lets the others go first.
+function* inTurn(
+  store: Store,
+  type: TypeRecord,
+  fields: readonly FieldDef[],
+  words: readonly string[],
+  { start, limit, index, where, by }: { start?: Place; limit: number; index?: WordIndex; where: readonly Filter[]; by?: string },
+): Generator<Placed[]> {
+  let could = words.length === 0 ? undefined : index?.could(type, words, where);
+  const atOnce = words.length === 0 ? limit + 1 : ROWS_AT_ONCE;
+  if (by !== undefined) {
+    // The index knows no days. When it knows of few entries only those are read, and of many the page is soon full.
+    const few = could?.(Number.MAX_SAFE_INTEGER, INDEXED_AT_MOST + 1);
+    const made = few && few.length <= INDEXED_AT_MOST ? new Set(store.madeAt(few)) : undefined;
+    if (made?.size === 0) return;
+    for (let after = start; ; ) {
+      const some = store.fittingByItem(type.key, by, where, after, made ? NUMBERS_AT_ONCE : atOnce);
+      if (some.length === 0) return;
+      after = { at: some.at(-1)!.at, n: some.at(-1)!.created };
+      const these = some.map(({ created }) => created).filter((created) => !made || made.has(created));
+      if (these.length === 0) yield [];
+      for (let i = 0; i < these.length; i += atOnce) {
+        const read = new Map(store.entriesMadeAt(these.slice(i, i + atOnce)).map((one) => [one.created, one]));
+        yield these.slice(i, i + atOnce).flatMap((created) => read.get(created) ?? []);
+      }
     }
   }
-  // New ones that aren't published go in by their numbers, as far down as this page has read (#201).
-  const read = found.length > limit ? found.at(-1)!.seq : 0;
-  const news = type.publishing
-    ? matching(store, fields, wanted, store.newEntries(type.key).filter(({ seq }) => seq >= read && (options.before === undefined || seq < options.before)))
-    : [];
-  const all = [...since, ...found.filter(({ entry }) => store.getEntry(type.key, entry.id)?.version === entry.version), ...news];
-  if (news.length > 0) all.sort((a, b) => b.seq - a.seq);
-  const shown = all.slice(0, limit);
-  const last = all.length > limit ? shown.at(-1) : found.length > limit ? found.at(-1) : undefined;
-  return { entries: shown.map(({ entry }) => entry), next: last?.seq ?? null };
+  let before = start?.n;
+  for (let asked = 0; ; ) {
+    let seqs = could?.(before ?? Number.MAX_SAFE_INTEGER, Math.min(asked + limit + 1, INDEXED_AT_ONCE));
+    asked += seqs?.length ?? 0;
+    // From here on it reads, down from where it is.
+    if (!seqs || asked > INDEXED_AT_MOST) could = undefined;
+    if (!seqs && where.length > 0) seqs = store.fittingBySaved(type.key, where, before ?? Number.MAX_SAFE_INTEGER, atOnce);
+    // They may all have been saved again since the index last looked. They're at the top then, and there's more below.
+    const some = seqs ? store.entriesAt(seqs) : readSome(store, type.key, fields, before);
+    if ((seqs ?? some).length === 0) return;
+    before = seqs ? seqs.at(-1)! : some.at(-1)!.seq;
+    yield some;
+  }
 }
 
 // The next few, going down from `before`. `fields` are the ones whose text is going to be read. Find uses it too.
-export function readSome(store: Store, typeKey: string, fields: readonly FieldDef[], before: number | undefined): Found[] {
-  const some: Found[] = [];
+export function readSome(store: Store, typeKey: string, fields: readonly FieldDef[], before: number | undefined): Placed[] {
+  const some: Placed[] = [];
   let size = 0;
   for (const one of store.entriesBySaved(typeKey, before)) {
     some.push(one);
@@ -180,7 +262,7 @@ export function readSome(store: Store, typeKey: string, fields: readonly FieldDe
   return some;
 }
 
-function matching(store: Store, fields: readonly FieldDef[], wanted: readonly Wanted[], some: readonly Found[]): Found[] {
+function matching(store: Store, fields: readonly FieldDef[], wanted: readonly Wanted[], some: readonly Placed[]): Placed[] {
   const names = fields.some((field) => field.kind === 'reference') ? pointedNames(store, fields, some.map(({ entry }) => entry)) : new Map<string, string>();
   const [formatted, plain] = [fields.filter((field) => field.kind === 'rich_text'), fields.filter((field) => field.kind !== 'rich_text')];
   return some.filter(({ entry }) => {
