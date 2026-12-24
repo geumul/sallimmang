@@ -997,7 +997,7 @@ async function collect(t: TestContext): Promise<string> {
     holder.close();
     say(
       'The database is from a newer sallimmang',
-      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 13') }),
+      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 14') }),
     );
   }
 

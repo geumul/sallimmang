@@ -190,6 +190,9 @@ export type EntryPage = {
   next: number | null;
 };
 
+// One entry somebody saved, and when they last did.
+export type PersonSave = { id: string; type: string; at: string; unpublished?: true };
+
 const SCHEMA_1 = `
 CREATE TABLE type (
   key TEXT PRIMARY KEY,
@@ -456,9 +459,14 @@ const SCHEMA_12 = `
 CREATE INDEX entry_saved_by_person ON entry (saved_by_person, seq);
 `;
 
+// Earlier saves by who made them, for a person's page (#317). It holds all the query reads, so no save's data is touched.
+const SCHEMA_13 = `
+CREATE INDEX past_saved_by_person ON past (saved_by_person, updated, entry, type);
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = {
@@ -1088,12 +1096,58 @@ export class Store {
     for (const row of rows) {
       if (fromWaiting.length === limit) break;
       // A row with no box has no one who saved it, so it's no one's last save.
-      const last = Object.values(JSON.parse(row.was) as Record<string, Box>).sort((a, b) => b.at.localeCompare(a.at))[0];
+      const last = lastBox(JSON.parse(row.was) as Record<string, Box>);
       if (last === undefined || !mine(last.by)) continue;
       const by = typeof last.by === 'object' && last.by !== null && 'person' in last.by ? this.#writer(null, null, last.by.person) : last.by;
       fromWaiting.push({ id: row.entry, type: row.type, at: last.at, by, counter: row.version });
     }
     return [...fromEntries, ...fromWaiting].sort((a, b) => b.counter - a.counter).slice(0, limit);
+  }
+
+  // What one person saved since `cutoff()`, for their page under People (#317): one row for each entry, with their last
+  // save of it, the newest first. Saves that were replaced count, and a deleted entry's, or what somebody has since saved
+  // over would be the part that can't be found. A save that was trimmed out of `past` is not found.
+  savesBy(person: number): PersonSave[] {
+    const since = cutoff();
+    const rows = this.#db
+      .prepare(
+        'SELECT entry AS id, type, max(updated) AS at FROM (' +
+          'SELECT id AS entry, type, updated FROM entry WHERE saved_by_person = ?1 AND updated >= ?2 ' +
+          'UNION ALL SELECT entry, type, updated FROM past WHERE saved_by_person = ?1 AND updated >= ?2' +
+          ') GROUP BY entry',
+      )
+      .all(person, since) as unknown as PersonSave[];
+    const last = new Map(rows.map((row) => [row.id, row]));
+    // Saved without publishing is a save too. A new one that was deleted keeps its row here, and no name in `past`.
+    // With publishing off nothing waits, but a deleted entry's row can outlive that.
+    for (const row of this.#waitingRows('(thrown IS NULL OR new = 1) AND type IN (SELECT key FROM type WHERE publishing = 1)')) {
+      for (const box of Object.values(row.was)) {
+        const at = last.get(row.entry)?.at ?? since;
+        if (isPerson(box.by, person) && box.at >= at) last.set(row.entry, { id: row.entry, type: row.type, at: box.at, unpublished: true });
+      }
+    }
+    return [...last.values()].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+  }
+
+  // What isn't published and was last saved by this person, however long ago (#289), the last saved first. The same rows as
+  // recentWaiting, so what's hidden there is here.
+  unpublishedBy(person: number): PersonSave[] {
+    const theirs: PersonSave[] = [];
+    for (const row of this.#waitingRows(
+      'thrown IS NULL AND type IN (SELECT key FROM type WHERE publishing = 1) AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry))',
+    )) {
+      const box = lastBox(row.was);
+      if (box && isPerson(box.by, person)) theirs.push({ id: row.entry, type: row.type, at: box.at });
+    }
+    return theirs;
+  }
+
+  // Who's on what and when, without the data. `where` is ours, never anybody's words.
+  *#waitingRows(where: string): Iterable<{ entry: string; type: string; was: Record<string, Box> }> {
+    const rows = this.#db.prepare(`SELECT entry, type, was FROM waiting WHERE ${where} ORDER BY version DESC`).iterate() as Iterable<
+      Pick<WaitingRow, 'entry' | 'type' | 'was'>
+    >;
+    for (const row of rows) yield { entry: row.entry, type: row.type, was: JSON.parse(row.was) as Record<string, Box> };
   }
 
   // No entry has this id, or had it and is still kept, and none that's waiting.
@@ -2108,6 +2162,11 @@ export class Store {
 function now(): string {
   return new Date().toISOString();
 }
+
+// Who saved something waiting last is whoever changed a box of it last.
+const lastBox = (was: Record<string, Box>): Box | undefined => Object.values(was).sort((a, b) => b.at.localeCompare(a.at))[0];
+
+const isPerson = (by: Writer | null, person: number): boolean => typeof by === 'object' && by !== null && 'person' in by && by.person === person;
 
 // Identifies our files, so a SQLite file that belongs to something else is never given our tables.
 // Opens the file, or creates it in an empty file. Refuses a file written by a newer release, so an old

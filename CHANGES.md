@@ -5,8 +5,11 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 12, the same as 0.10.0.
+File layout: 13. It's changed to when the new version first opens your file: an index on earlier saves is added, and nothing else
+changes. A copy is made first, as always. 0.10.0 won't open it after.
 
+- A person's page under **People** lists what they saved in the last 30 days, also what has been saved over or deleted since.
+  **Take out** first says what they saved last that isn't published.
 - After **Save, don't publish** on a type with a preview page, **Preview what's saved** is right there under **Saved, not published.**
 
 ## 0.10.0

@@ -3,8 +3,8 @@
 
 import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
-import { personDay } from './person-time.ts';
-import { LINK_DAYS, type Invite, type Person, type PersonKind, type Token } from './store.ts';
+import { personDay, personTime } from './person-time.ts';
+import { DAYS_KEPT, LINK_DAYS, SAVES_KEPT, type Invite, type Person, type PersonKind, type Token } from './store.ts';
 
 const KIND = { owner: 'Owner', editor: 'Editor' } as const;
 const MAY = {
@@ -86,7 +86,16 @@ export type Left = {
   unknown: boolean;
 };
 
+// An entry somebody saved. `note` is where it stands now, empty when their save is what's there.
+export type Theirs = { href: string; name: string; type: string; at: string; note: string };
+
 export type PersonShown = {
+  // What isn't published and they saved last (#289), however old.
+  unpublished: readonly Theirs[];
+  // What they saved lately (#317), a page of it. `earlier` is the address of the next page, `later` says this isn't the first.
+  saves: { rows: readonly Theirs[]; total: number; earlier: string | undefined; later: boolean };
+  // A type has a preview page, and editors get its address (#248).
+  preview: boolean;
   person: Person;
   // It's their own page.
   you: boolean;
@@ -112,6 +121,32 @@ export type PersonNotes = {
   name?: string;
   kind?: PersonKind;
 };
+
+const theirRows = (rows: readonly Theirs[], did: string) => html`<ul class="rows" role="list">${rows.map(
+  (row) => html`<li><a href="${row.href}"><b>${row.name}</b><span class="hush">, </span><span class="when">${row.type}, ${did} <time datetime="${row.at}">${personTime(row.at)}</time>${row.note === '' ? '' : `, ${row.note}`}</span></a></li>`,
+)}</ul>`;
+
+// Everything they saved lately, one line for each entry. It's long, so it goes last on a page.
+function savedList({ person, you, saves }: PersonShown): Html | '' {
+  const { rows, total, earlier, later } = saves;
+  if (total === 0) return '';
+  const who = you ? 'you' : person.name;
+  return html`<h2 id="saved">What ${who} saved in the last ${DAYS_KEPT} days</h2>
+<p>${total} ${total === 1 ? 'entry' : 'entries'}, each with the time of ${you ? 'your' : 'their'} last save. An entry saved more than ${SAVES_KEPT} times since may not be listed.</p>
+${theirRows(rows, 'saved')}
+${later ? html`<p><a href="/admin/people/${person.id}#saved">Newest ones</a></p>` : ''}
+${earlier === undefined ? '' : html`<p><a href="${earlier}">Earlier ones</a></p>`}`;
+}
+
+function unpublishedList({ person, unpublished }: PersonShown): Html | '' {
+  if (unpublished.length === 0) return '';
+  return html`<h2>Not published yet</h2>
+<p id="unpublished">${person.name} saved ${unpublished.length === 1 ? 'this one' : `these ${unpublished.length}`} last, and ${unpublished.length === 1 ? "it isn't" : "they aren't"} published. Any editor can open and finish ${unpublished.length === 1 ? 'it' : 'them'}.</p>
+${theirRows(unpublished, 'changed')}`;
+}
+
+const previewLink = (name: string, preview: boolean) =>
+  preview ? html`<p id="preview-link">${name} may have the preview link. If it has a secret in it, change it.</p>` : '';
 
 export function personPage(shown: PersonShown, notes: PersonNotes = {}): Html {
   if (shown.person.out !== null) return outPage(shown, notes);
@@ -155,7 +190,8 @@ ${other === 'editor' && left.tokens.length > 0 ? html`<p>Tokens they made keep w
 <h2>Take them out</h2>
 <p>For somebody who shouldn't get in any more. You see what that does first.</p>
 <form method="get" action="${action}/out"><button>Take out ${name}</button></form>`
-}`,
+}
+${savedList(shown)}`,
     true,
   );
 }
@@ -172,7 +208,8 @@ ${still.map(({ id, name }) => html`<p>${name} is still in: since you opened that
 }
 
 // The page of somebody who's out: what they left, and the way back in.
-function outPage({ person, left, form, seen }: PersonShown, notes: PersonNotes): Html {
+function outPage(shown: PersonShown, notes: PersonNotes): Html {
+  const { person, left, form, seen } = shown;
   const { id, name } = person;
   const { tokens, people } = left;
   const said = notes.out ? `${name} is taken out.` : notes.saved ? 'Done.' : '';
@@ -185,6 +222,8 @@ ${done(notes, said, madeToo(name, left))}
 ${alert(notes.message, true)}
 <p>${standing(person, undefined)}.</p>
 ${notes.out ? serverPassword(name) : ''}
+${notes.out ? previewLink(name, shown.preview) : ''}
+${unpublishedList(shown)}
 ${
   tokens.length + people.length === 0 && !left.you
     ? ''
@@ -204,13 +243,15 @@ ${unknownTokens(left)}
 <input type="hidden" name="seen" value="${seen}">
 ${kinds(notes.kind)}
 <p><button>Let ${name} back in</button></p>
-</form>`,
+</form>
+${savedList(shown)}`,
     true,
   );
 }
 
 // Asks before somebody's taken out.
-export function takeOutPage({ person, madeFor, left }: PersonShown): Html {
+export function takeOutPage(shown: PersonShown): Html {
+  const { person, madeFor, left, unpublished, preview } = shown;
   const { id, name } = person;
   // By Tab you go from the boxes straight to the button, so it says the lines in between.
   const about = [
@@ -218,7 +259,9 @@ export function takeOutPage({ person, madeFor, left }: PersonShown): Html {
     left.you ? 'your-own' : '',
     left.gone.length + left.made.length > 0 ? 'made-too' : '',
     left.unknown ? 'old-tokens' : '',
+    unpublished.length > 0 ? 'unpublished' : '',
     'server-password',
+    preview ? 'preview-link' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -227,15 +270,18 @@ export function takeOutPage({ person, madeFor, left }: PersonShown): Html {
     html`<h1>Take out ${name}?</h1>
 <p>${name} is logged out on their next click and can't log in. Their name stays on what they saved.</p>
 ${madeFor.length > 0 ? html`<p id="unused-links">Their unused links stop working: ${madeFor.join(', ')}.</p>` : ''}
+${unpublishedList(shown)}
 <form method="post" action="/admin/people/${id}/out">
 <input type="hidden" name="out" value="yes">
 ${leftBoxes(name, left)}
 ${left.gone.length + left.made.length > 0 ? html`<div id="made-too">${madeToo(name, left)}</div>` : ''}
 ${unknownTokens(left)}
 ${serverPassword(name)}
+${previewLink(name, preview)}
 <p><button aria-describedby="${about}">Take out ${name}</button></p>
 </form>
-<p><a href="/admin/people/${id}">Cancel, keep them in</a></p>`,
+<p><a href="/admin/people/${id}">Cancel, keep them in</a></p>
+${savedList(shown)}`,
     true,
   );
 }
