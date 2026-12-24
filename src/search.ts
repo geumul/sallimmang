@@ -139,10 +139,11 @@ export async function searchEntries(
     // From here on it reads, down from where it is.
     if (!seqs || asked > INDEXED_AT_MOST) could = undefined;
     const some = seqs ? store.entriesAt(seqs) : readSome(store, type.key, fields, before);
-    if (some.length === 0) break;
+    // The index's may all have been saved again since it last looked. They're at the top then, and there's more below.
+    if ((seqs ?? some).length === 0) break;
     found.push(...matching(store, fields, wanted, some));
     if (found.length > limit) break;
-    before = some.at(-1)!.seq;
+    before = seqs ? seqs.at(-1)! : some.at(-1)!.seq;
     await new Promise((resolve) => setImmediate(resolve));
     if (gone?.()) return undefined;
   }

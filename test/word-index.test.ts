@@ -27,10 +27,9 @@ const ARTICLE = [
   field('Writer', 'reference', { target: 'news_writer' }),
 ];
 
-function setup(t: TestContext) {
+function setup(t: TestContext, most?: number) {
   const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-words-')), 'data.sqlite');
   const store = openStore(path);
-  t.after(() => store.close());
   const make = (label: string, fields: FieldChange[]) => {
     const made = createType(store, { label, fields });
     assert.ok(made.ok, JSON.stringify(made));
@@ -39,8 +38,11 @@ function setup(t: TestContext) {
   // Called after its place when it has no name of its own.
   make('News writer', [field('Name', 'text'), field('Town', 'reference', { target: 'place' })]);
   make('Article', ARTICLE);
-  const index = new WordIndex(store);
-  t.after(() => index.stop());
+  const index = new WordIndex(store, most);
+  t.after(() => {
+    index.stop();
+    store.close();
+  });
   return { path, store, index };
 }
 
@@ -65,8 +67,8 @@ function random(seed: number) {
   return { next, pick: <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]! };
 }
 
-const WORDS = ['storm', 'storms', 'Storm-hit', 'story', 'stories', 'city', 'cities', 'box', 'boxes', "o'brien", 'O’Brien', '서울', '서울'.normalize('NFD'), '서울에서', 'café', 'café', 'İstanbul', 'ΟΔΟΣ', 'x2', 'storm2', '12.5', '💩', 'a_b', 'tarticle', 'under-storms', 'c++', '"', 'OR', 'NEAR'];
-const LOOKED_FOR = [...WORDS, 's', 'st', 'tor', 'orm', 'sport', 'sto city', 'storms 서울', '울', '2026', '19:00', '-24', 'true', "brien's", 'nowhere', 'οδος', 'istanbul', 'news_writer', 'tarticle', '+', '. .'];
+const WORDS = ['storm', 'storms', 'Storm-hit', 'story', 'stories', 'city', 'cities', 'box', 'boxes', "o'brien", 'O’Brien', '서울', '서울'.normalize('NFD'), '서울에서', 'café', 'café', 'İstanbul', 'ΟΔΟΣ', 'x2', 'storm2', '12.5', '💩', 'a_b', 'tarticle', 'under-storms', 'c++', '"', 'OR', 'NEAR', '東京で嵐の夜に', 'カード', 'พายุฝน', 'y'.repeat(70) + 'storm'];
+const LOOKED_FOR = [...WORDS, 's', 'st', 'tor', 'orm', 'sport', 'sto city', 'storms 서울', '울', '2026', '19:00', '-24', 'true', "brien's", 'nowhere', 'οδος', 'istanbul', 'news_writer', 'tarticle', '東京', '京東', '夜', 'ード', 'ฝน', 'yy', '+', '. .'];
 
 test('a search finds the same with the index as without it, whatever was done to the entries', async (t) => {
   for (const seed of [11, 222, 3333]) {
@@ -149,6 +151,20 @@ test('with the index filled, a search reads only the entries that could have the
   assert.equal((await found(store, 'article', 'storms', 20, index)).length, 1);
   assert.equal((await found(store, 'article', 'nowhere', 20, index)).length, 0);
   assert.equal((await found(store, 'article', 'much', 20, index)).length, 299);
+});
+
+test('writing without spaces does not fill the memory with sentences, and past too many words it does without', async (t) => {
+  for (const [most, works] of [[20, true], [10, false]] as const) {
+    const { store, index } = setup(t, most);
+    for (let i = 0; i < 50; i++) assert.ok(createEntry(store, 'article', { headline: `東京で嵐の夜に${'一二三四五'[i % 5]}${'六七八九十'[Math.floor(i / 5) % 5]}` }).ok);
+    settle(index);
+    assert.equal(index.could(store.getType('article')!, ['嵐']) !== undefined, works);
+    assert.equal((await found(store, 'article', '嵐の夜', 20, index)).length, 50);
+    // One more save after it gave up is fine too.
+    assert.ok(createEntry(store, 'article', { headline: '嵐の夜' }).ok);
+    assert.equal(index.work(), works);
+    assert.equal((await found(store, 'article', '嵐の夜', 20, index)).length, 51);
+  }
 });
 
 test('it breaks, on a full disk for one: saves and searches go on, and it is filled again later', async (t) => {

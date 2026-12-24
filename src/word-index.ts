@@ -18,15 +18,26 @@ import type { PictureRef } from './validate.ts';
 
 // What a word is, in a text and in what's looked for: a run of letters and numbers. Everything else is between words. What's
 // looked for is cut up the same way, so each piece of it is in one word of any text that has it.
-const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+//
+// Writing without spaces has no words to see, and a whole sentence as one would make every sentence a new word. So there each letter
+// is one: 東京 asks for 東 and for 京, and search.ts sees if they're next to each other.
+const NO_SPACES = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((script) => `\\p{sc=${script}}`).join('');
+const WORD = new RegExp(`[${NO_SPACES}]|(?:(?![${NO_SPACES}])[\\p{L}\\p{M}\\p{N}])+`, 'gu');
 const piecesOf = (text: string): string[] => text.match(WORD) ?? [];
 
-// Three things that aren't words but are looked up the same way. They start with a letter that's in no word.
+// Some things that aren't words but are looked up the same way. They start with a letter that's in no word.
 // A key can have a _ in it, which the index would split at.
 const keyed = (key: string) => key.replaceAll('_', '\ue001');
 const typeMark = (type: string) => `\ue000t${keyed(type)}`;
 const choiceMark = (field: string, choice: string) => `\ue000c${keyed(field)}\ue000${keyed(choice)}`;
+// On an entry with something longer than a word gets, like a picture pasted as text. That isn't kept, so such an entry could have anything.
+const LONG_MARK = '\ue000l';
 const pointsMark = (id: string) => `\ue000r${id.replaceAll('-', '')}`;
+
+const LONGEST_WORD = 60;
+// All the different words are in memory. 60,000 long articles in English have 170,000. This many take 100 MB or so, and with
+// more it does without an index.
+const MOST_KNOWN = 1_000_000;
 
 const ROWS_AT_ONCE = 20;
 const TICK_MS = 1000;
@@ -48,8 +59,11 @@ export class WordIndex {
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
 
-  constructor(store: Store) {
+  readonly #most: number;
+
+  constructor(store: Store, most = MOST_KNOWN) {
     this.#store = store;
+    this.#most = most;
     store.watchSaves();
     this.#again();
   }
@@ -69,14 +83,20 @@ export class WordIndex {
   stop(): void {
     this.#stopped = true;
     clearTimeout(this.#timer);
-    this.#words?.close();
-    this.#words = undefined;
+    this.#drop();
+    this.#store.unwatchSaves();
   }
 
   // One small piece of what's to be done. Says whether there's more.
   work(): boolean {
     if (this.#stopped) return false;
     try {
+      if (this.#known.size > this.#most) {
+        this.stop();
+        this.#known.clear();
+        this.#all = '\n';
+        return false;
+      }
       if (!this.#words) this.#again();
       if (this.#keepUp()) return true;
       if (this.#low === 0) return false;
@@ -101,7 +121,6 @@ export class WordIndex {
       const every = words.map((word) => this.#waysTo(type, word, 0)).filter((ways) => ways !== 'any');
       if (every.length === 0) return undefined;
       const asked = [[[[typeMark(type.key)]]], ...every];
-      if (asked.some((ways) => ways.length === 0)) return () => [];
       return (before, limit) => {
         try {
           // Closed or emptied while the search was letting others go first.
@@ -167,7 +186,12 @@ export class WordIndex {
     const words = new Set(piecesOf(folded(`${texts.join('\n')}\n${wordsOfRich(formatted.join('\n'))}`)));
     let fresh = '';
     for (const word of words) {
-      if (this.#known.has(word)) continue;
+      if (word.length > LONGEST_WORD) {
+        words.delete(word);
+        words.add(LONG_MARK);
+        continue;
+      }
+      if (this.#known.has(word) || word === LONG_MARK) continue;
       // A copy: a word that's cut out of an article keeps all of the article in memory.
       this.#known.add(Buffer.from(word).toString());
       fresh += `${word}\n`;
@@ -202,13 +226,12 @@ export class WordIndex {
       for (const target of new Set(fields.flatMap(({ kind, target }) => (kind === 'reference' ? [target!] : [])))) {
         const named = this.#waysTo(this.#store.getType(target)!, word, level + 1);
         if (named === 'any') return 'any';
-        if (named.length === 0) continue;
         const found = this.#words!.find([[[[typeMark(target)]]], named], Number.MAX_SAFE_INTEGER, MOST_NAMES + 1);
         if (found.length > MOST_NAMES) return 'any';
         marks.push(...this.#store.idsAt(found).map(pointsMark));
       }
     }
-    if (marks.length > 0) ways.push([marks]);
+    ways.push([[...marks, LONG_MARK]]);
     return ways;
   }
 

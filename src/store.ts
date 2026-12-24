@@ -1439,6 +1439,10 @@ export class Store {
     this.#db.exec(SAVE_WATCH);
   }
 
+  unwatchSaves(): void {
+    this.#db.exec('DROP TRIGGER IF EXISTS save_new; DROP TRIGGER IF EXISTS save_saved; DROP TRIGGER IF EXISTS save_gone; DROP TABLE IF EXISTS save_seen');
+  }
+
   savesSince(limit: number): number[] | 'unknown' {
     if (scalar(this.#db, 'PRAGMA data_version') !== this.#dataVersion) return 'unknown';
     return (this.#db.prepare('SELECT seq FROM save_seen ORDER BY seq LIMIT ?').all(limit) as { seq: number }[]).map(({ seq }) => seq);
