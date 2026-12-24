@@ -29,10 +29,12 @@ export function setTime(
   seen: SeenTime,
   by: Writer | null = null,
   now = new Date(),
-): { ok: true; timed: Timed } | Refused | { ok: false; reason: 'passed' } {
+): { ok: true; timed: Timed } | Refused | { ok: false; reason: 'passed' | 'too-far' } {
   return store.transaction(() => {
     const due = momentOf(when);
     if (due <= now) return { ok: false, reason: 'passed' };
+    // Moments are compared as text, and one in the year 10000 sorts before today. Typed as 9999, it's that already west of UTC.
+    if (due.getUTCFullYear() > 9999) return { ok: false, reason: 'too-far' };
     const result = publish(store, typeKey, id, seen, by, { by: due.toISOString() });
     if (!result.ok) return result;
     if (store.getTimed(id)?.n !== seen.n) return { ok: false, reason: 'stale' };

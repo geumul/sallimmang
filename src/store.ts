@@ -513,7 +513,8 @@ CREATE TABLE unpublished (
 // a page can say which one it showed. `due` is a moment, as every other time in here. Once it went out late, `late` is when,
 // until somebody saves. Once it was refused, `refused` is when, and `why` says over what, by key: no words, they can have
 // names and values in them that nobody would find again.
-// The triggers take the time off, so that no way of throwing away, deleting, unpublishing or publishing has to remember to.
+// The triggers take the time off, so that no way of throwing away, deleting or publishing has to remember to. Unpublishing does it
+// in markUnpublished, because it has to also when the entry was off already.
 const SCHEMA_16 = `
 CREATE TABLE timed (
   n INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -534,9 +535,6 @@ END;
 CREATE TRIGGER timed_waiting_gone AFTER DELETE ON waiting
   WHEN OLD.thrown IS NULL AND NOT EXISTS (SELECT 1 FROM unpublished WHERE entry = OLD.entry) BEGIN
   DELETE FROM timed WHERE entry = OLD.entry;
-END;
-CREATE TRIGGER timed_unpublished AFTER INSERT ON unpublished BEGIN
-  DELETE FROM timed WHERE entry = NEW.entry;
 END;
 CREATE TRIGGER timed_published AFTER DELETE ON unpublished BEGIN
   DELETE FROM timed WHERE entry = OLD.entry;
@@ -1392,9 +1390,11 @@ export class Store {
     return rows.map((row) => row.entry);
   }
 
-  // False if it was off already, and then the mark that's there stays, with its name and time.
+  // False if it was off already, and then the mark that's there stays, with its name and time. A time to go out (#225) is taken
+  // off either way: whoever says so wants it off the site, also at six.
   markUnpublished(id: string, by: Writer | null): boolean {
     return this.transaction(() => {
+      this.removeTimed(id);
       const added = this.#db
         .prepare('INSERT INTO unpublished (entry, at, by_name, by_made, by_person) VALUES (?, ?, ?, ?, ?) ON CONFLICT (entry) DO NOTHING')
         .run(id, now(), ...columnsOf(by)).changes;

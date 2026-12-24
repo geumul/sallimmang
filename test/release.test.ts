@@ -41,9 +41,9 @@ type Waits = Record<'changed' | 'thrown' | 'fresh' | 'binned' | 'by', string> & 
 // By id, entries of a type with publishing on that were unpublished (#295): `off` by the person `by`, holding `photo`, with
 // `after` picking it, and `admins` by the admin, with a change waiting. There are none before layout 15.
 type Unpublished = Record<'off' | 'admins' | 'after' | 'by', string> & { photo: { url: string; sha256: string } };
-// By id, entries set to go out at a time by the person `by` (#225): one that went out late, one that couldn't, and one that's
-// `due` at the moment `at`. There are none before layout 16.
-type Times = Record<'late' | 'refused' | 'due' | 'by' | 'at', string>;
+// By id, entries set to go out at a time (#225): one that went out late, at the moment `went`, one the admin set that couldn't
+// go then, and one that's `due` at the moment `at`. The other two were set by the person `by`. There are none before layout 16.
+type Times = Record<'late' | 'refused' | 'due' | 'by' | 'at' | 'went', string>;
 // What a script did with its token: saved over, deleted, and changed a box that waits.
 type Scripted = { savedOver: string; deleted: string; by: Writer };
 const WITHOUT_WAITS = [...WITHOUT_WHO, '0.3.0-who', '0.4.0', '0.5.0'];
@@ -198,9 +198,11 @@ for (const release of releases) {
     assert.ok(timed || before < 16);
     if (timed) {
       const of = (id: string) => store.getTimed(id)!;
-      assert.deepEqual([of(timed.late).late !== undefined, of(timed.refused).refused], [true, { ...of(timed.refused).refused!, reason: 'invalid', keys: ['title'] }]);
+      const named = (by: Writer | null) => (by && typeof by === 'object' && 'person' in by ? by.name : by);
+      assert.deepEqual([of(timed.late).late, named(of(timed.late).by)], [timed.went, timed.by]);
+      assert.deepEqual([of(timed.refused).refused, of(timed.refused).by], [{ at: timed.went, reason: 'invalid', keys: ['title'] }, 'admin']);
       const { by, due } = of(timed.due);
-      assert.equal(by && typeof by === 'object' && 'person' in by && by.name, timed.by, 'it still says who set it');
+      assert.equal(named(by), timed.by, 'it still says who set it');
       assert.equal(due, timed.at);
       await new TimedPublishing(store, () => {}).look(() => new Date(due));
       assert.equal(store.getEntry('story', timed.due)!.data.title, 'In 2100');

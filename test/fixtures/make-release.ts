@@ -146,19 +146,20 @@ made(unpublish(store, 'story', off.id, by(lee.person)));
 made(unpublish(store, 'story', admins.id));
 wait(admins.id, 'Down too, fixed');
 // Set to go out at a time (#225): one that went out late, one that couldn't go, and one that's still to go, in the year 2100.
-const toGo = (title: string, more: Data, when: string): string => {
-  const { id, version } = kept(addWaiting(store, 'story', { title, ...more }));
-  made(setTime(store, 'story', id, when, { waiting: version }, by(lee.person)));
+const toGo = (title: string, when: string, who: Writer): string => {
+  const { id, version } = kept(addWaiting(store, 'story', { title }));
+  made(setTime(store, 'story', id, when, { waiting: version }, who));
   return id;
 };
-const late = toGo('Went late', {}, '2098-01-01T06:00');
-const refused = toGo('Could not go', {}, '2098-01-01T06:00');
+const late = toGo('Went late', '2098-01-01T06:00', by(lee.person));
+const refused = toGo('Could not go', '2098-01-01T06:00', 'admin');
 const emptied = store.getWaiting('story', refused)!;
 store.putWaiting({ ...emptied, data: { ...emptied.data, title: null } }, true);
-await new TimedPublishing(store, () => {}).look(() => new Date(2099, 0, 1));
+const wentAt = new Date(2099, 0, 1);
+await new TimedPublishing(store, () => {}).look(() => wentAt);
 assert.ok(store.getTimed(late)!.late && store.getTimed(refused)!.refused);
-const due = toGo('In 2100', {}, '2100-01-01T06:00');
-const timed = { late, refused, due, by: lee.person.name, at: store.getTimed(due)!.due };
+const due = toGo('In 2100', '2100-01-01T06:00', by(lee.person));
+const timed = { late, refused, due, by: lee.person.name, at: store.getTimed(due)!.due, went: wentAt.toISOString() };
 // The secrets are written out in release.test.ts. They open nothing but these files.
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every', by: { person: lee.person.id, name: lee.person.name } });

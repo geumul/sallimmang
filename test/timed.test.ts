@@ -2,6 +2,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { sentBoxes, valuesOf } from '../src/admin-entries.ts';
 import { momentOf } from '../src/day-time.ts';
@@ -162,6 +163,9 @@ test('setting it is refused where Publish would be, when the time has passed, an
 
   const id = draft({ title: 'Storm' });
   assert.deepEqual(set(id, '2031-01-15T14:20'), { ok: false, reason: 'passed' });
+  // Typed to mean never. West of UTC that's the year 10000, which as text comes before today.
+  assert.equal(set(id, '9999-12-31T23:59').ok, new Date(9999, 11, 31, 23, 59).getUTCFullYear() === 9999);
+  if (store.getTimed(id)) takeTimeOff(store, id, store.getTimed(id)!.n);
   const page = seen(id);
   timed(id);
   // Ben set one while this page was open.
@@ -269,6 +273,11 @@ test('taken off the site, it stays off at six, unless the time was set while it 
   // A page that said apps get it can't be what puts it back.
   assert.deepEqual(setTime(store, 'story', id, '2031-01-17T06:00', page, null, NOW), { ok: false, reason: 'stale' });
 
+  // Set to go back on, and somebody else presses Unpublish on a page from before: it was off already, and it stays off.
+  timed(id, '2031-01-17T06:00');
+  assert.deepEqual(unpublish(store, 'story', id), { ok: true, already: true });
+  assert.equal(store.getTimed(id), undefined);
+
   timed(id, '2031-01-17T06:00');
   // What waited is typed back: it's still set to go back on.
   save(id, { price: '1' });
@@ -330,6 +339,16 @@ test('stopped in the middle, the rest goes at the next start', async (t) => {
   assert.equal(ids.filter((id) => title(id)).length, 5);
 });
 
-test('a day and a time is that moment on this clock', () => {
+test('a day and a time is that moment on this clock, and never early on the nights it changes', () => {
   assert.equal(momentOf(SIX).getTime(), new Date(2031, 0, 16, 6, 0).getTime());
+  // Another clock needs another process: `TZ` is read once.
+  const script = `import { momentOf } from ${JSON.stringify(import.meta.resolve('../src/day-time.ts'))};
+    console.log(process.argv.slice(1).map((one) => momentOf(one).toISOString()).join(' '));`;
+  const on = (TZ: string, ...times: string[]) =>
+    execFileSync(process.execPath, ['--input-type=module', '-e', script, ...times], { env: { ...process.env, TZ }, encoding: 'utf8' }).trim().split(' ').map((one) => one.slice(0, 16));
+  // Skipped in spring, twice in autumn, and just before and after both.
+  assert.deepEqual(on('America/New_York', '2027-03-14T01:59', '2027-03-14T02:30', '2027-03-14T03:00'), ['2027-03-14T06:59', '2027-03-14T07:30', '2027-03-14T07:00']);
+  assert.deepEqual(on('America/New_York', '2027-11-07T00:59', '2027-11-07T01:30', '2027-11-07T02:00'), ['2027-11-07T04:59', '2027-11-07T06:30', '2027-11-07T07:00']);
+  // Half an hour there.
+  assert.deepEqual(on('Australia/Lord_Howe', '2027-04-04T01:29', '2027-04-04T01:45', '2027-04-04T02:00'), ['2027-04-03T14:29', '2027-04-03T15:15', '2027-04-03T15:30']);
 });
