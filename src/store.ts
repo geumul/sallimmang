@@ -85,6 +85,19 @@ export type Data = Record<string, unknown>;
 // marks get the same `n`, so a page can say which one it showed. Who is by is null when nobody said.
 export type Unpublished = { n: number; at: string; by: Writer | null };
 
+// When an entry goes out by itself (#225), by whom it was set. `n` is new whenever anything here changes. `due` is a moment, in
+// UTC. `late` is when it did go out, if that was well after. `refused`: it couldn't, and won't be tried again. One of these
+// two at most. `keys` are the boxes it was about.
+export type Timed = {
+  id: string;
+  type: string;
+  n: number;
+  due: string;
+  by: Writer | null;
+  late?: string;
+  refused?: { at: string; reason: string; keys: string[] };
+};
+
 // One save for Writing's "You saved last" (#240): an entry, or what's waiting on one. `counter` is the save counter, so newer is bigger.
 export type RecentSave = { id: string; type: string; at: string; by: Writer | null; counter: number };
 
@@ -496,9 +509,50 @@ CREATE TABLE unpublished (
 );
 `;
 
+// When what's waiting goes out by itself (#225), and what came of it. One row for an entry, `n` new with every change to it, so
+// a page can say which one it showed. `due` is a moment, as every other time in here. Once it went out late, `late` is when,
+// until somebody saves. Once it was refused, `refused` is when, and `why` says over what, by key: no words, they can have
+// names and values in them that nobody would find again.
+// The triggers take the time off, so that no way of throwing away, deleting or publishing has to remember to. Unpublishing does it
+// in markUnpublished, because it has to also when the entry was off already.
+const SCHEMA_16 = `
+CREATE TABLE timed (
+  n INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL REFERENCES type(key),
+  due TEXT NOT NULL,
+  by_name TEXT,
+  by_made TEXT,
+  by_person INTEGER REFERENCES person(id),
+  late TEXT,
+  refused TEXT,
+  why TEXT
+);
+CREATE INDEX timed_due ON timed (due) WHERE late IS NULL AND refused IS NULL;
+CREATE TRIGGER timed_waiting_thrown AFTER UPDATE OF thrown ON waiting WHEN NEW.thrown IS NOT NULL BEGIN
+  DELETE FROM timed WHERE entry = NEW.entry;
+END;
+CREATE TRIGGER timed_waiting_gone AFTER DELETE ON waiting
+  WHEN OLD.thrown IS NULL AND NOT EXISTS (SELECT 1 FROM unpublished WHERE entry = OLD.entry) BEGIN
+  DELETE FROM timed WHERE entry = OLD.entry;
+END;
+CREATE TRIGGER timed_published AFTER DELETE ON unpublished BEGIN
+  DELETE FROM timed WHERE entry = OLD.entry;
+END;
+CREATE TRIGGER timed_entry_gone AFTER DELETE ON entry BEGIN
+  DELETE FROM timed WHERE entry = OLD.id;
+END;
+CREATE TRIGGER timed_late_waiting AFTER INSERT ON waiting BEGIN
+  DELETE FROM timed WHERE entry = NEW.entry AND late IS NOT NULL;
+END;
+CREATE TRIGGER timed_late_saved AFTER UPDATE OF data ON entry BEGIN
+  DELETE FROM timed WHERE entry = NEW.id AND late IS NOT NULL;
+END;
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14, SCHEMA_15];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14, SCHEMA_15, SCHEMA_16];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = {
@@ -545,6 +599,18 @@ type WaitingRow = {
   thrown_by: string | null;
   thrown_by_made: string | null;
   thrown_by_person: number | null;
+};
+type TimedRow = {
+  n: number;
+  entry: string;
+  type: string;
+  due: string;
+  by_name: string | null;
+  by_made: string | null;
+  by_person: number | null;
+  late: string | null;
+  refused: string | null;
+  why: string | null;
 };
 type TokenRow = {
   id: number;
@@ -1324,9 +1390,11 @@ export class Store {
     return rows.map((row) => row.entry);
   }
 
-  // False if it was off already, and then the mark that's there stays, with its name and time.
+  // False if it was off already, and then the mark that's there stays, with its name and time. A time to go out (#225) is taken
+  // off either way: whoever says so wants it off the site, also at six.
   markUnpublished(id: string, by: Writer | null): boolean {
     return this.transaction(() => {
+      this.removeTimed(id);
       const added = this.#db
         .prepare('INSERT INTO unpublished (entry, at, by_name, by_made, by_person) VALUES (?, ?, ?, ?, ?) ON CONFLICT (entry) DO NOTHING')
         .run(id, now(), ...columnsOf(by)).changes;
@@ -1341,6 +1409,49 @@ export class Store {
       if (this.#db.prepare('DELETE FROM unpublished WHERE entry = ?').run(id).changes === 0) return;
       this.#db.prepare('UPDATE entry SET version = version + 1 WHERE id IN (SELECT source FROM ref WHERE target = ?1) AND id != ?1').run(id);
     });
+  }
+
+  // When something goes out by itself (#225). The rules are in timed.ts. Taking the time off when what waits is gone, one way or
+  // another, is the file's own to do: see SCHEMA_16.
+
+  getTimed(id: string): Timed | undefined {
+    const row = this.#db.prepare('SELECT * FROM timed WHERE entry = ?').get(id) as TimedRow | undefined;
+    return row && this.#toTimed(row);
+  }
+
+  // What should be out by then and wasn't tried yet, the one that's due first first.
+  dueBy(moment: string): Timed[] {
+    const rows = this.#db.prepare('SELECT * FROM timed WHERE late IS NULL AND refused IS NULL AND due <= ? ORDER BY due, n').all(moment) as TimedRow[];
+    return rows.map((row) => this.#toTimed(row));
+  }
+
+  // Instead of what was there.
+  putTimed(timed: Omit<Timed, 'n'>): void {
+    const { id, type, due, by, late, refused } = timed;
+    this.transaction(() => {
+      this.removeTimed(id);
+      this.#db
+        .prepare('INSERT INTO timed (entry, type, due, by_name, by_made, by_person, late, refused, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, type, due, ...columnsOf(by), late ?? null, refused?.at ?? null, refused ? JSON.stringify({ reason: refused.reason, keys: refused.keys }) : null);
+    });
+  }
+
+  removeTimed(id: string): void {
+    this.transaction(() => {
+      this.#db.prepare('DELETE FROM timed WHERE entry = ?').run(id);
+    });
+  }
+
+  #toTimed(row: TimedRow): Timed {
+    return {
+      id: row.entry,
+      type: row.type,
+      n: row.n,
+      due: row.due,
+      by: this.#writer(row.by_name, row.by_made, row.by_person),
+      ...(row.late === null ? {} : { late: row.late }),
+      ...(row.refused === null ? {} : { refused: { at: row.refused, ...(JSON.parse(row.why!) as { reason: string; keys: string[] }) } }),
+    };
   }
 
   getEntry(type: string, id: string): Entry | undefined {

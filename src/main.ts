@@ -4,6 +4,7 @@ import { beforeName, Copies } from './copies.ts';
 import { listenErrorMessage } from './listen-error.ts';
 import { ConfigError, loadConfig, type Config } from './config.ts';
 import { openStore, SCHEMA_VERSION, StoreError, type Store } from './store.ts';
+import { TimedPublishing } from './timed.ts';
 import { VERSION } from './version.ts';
 import { WordIndex } from './word-index.ts';
 
@@ -48,11 +49,13 @@ if (store.layoutBefore !== undefined) {
 
 const copies = config.copies && new Copies(config.copies, (file) => store.copyTo(file), (line) => console.log(`sallimmang: ${line}`));
 const index = new WordIndex(store);
+const timed = new TimedPublishing(store, (line) => console.log(`sallimmang: ${line}`));
 const app = buildApp({ store, index, password: config.password, url: config.url, logger: true, copies: () => copies?.notes ?? { on: false } });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
   copies?.stop();
+  timed.stop();
   index.stop();
   await app.close();
   store.close();
@@ -71,6 +74,7 @@ process.once('SIGINT', () => void shutdown('SIGINT'));
 try {
   await app.listen({ host: config.host, port: config.port });
   copies?.start();
+  timed.start();
   index.start();
 } catch (error) {
   const message = listenErrorMessage(error, config);

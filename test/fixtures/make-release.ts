@@ -16,6 +16,7 @@ import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { markOf } from '../../src/marks.ts';
 import { addPublished, addWaiting, saveWaiting, throwAway, unpublish } from '../../src/publishing.ts';
 import { shrink } from '../../src/shrink.ts';
+import { setTime, TimedPublishing } from '../../src/timed.ts';
 import { openStore, type Entry, type Data, type Writer } from '../../src/store.ts';
 import { changeType, createType, turnFormatted } from '../../src/types.ts';
 import { VERSION } from '../../src/version.ts';
@@ -144,6 +145,21 @@ const admins = kept(addPublished(store, 'story', { title: 'Down too', body: star
 made(unpublish(store, 'story', off.id, by(lee.person)));
 made(unpublish(store, 'story', admins.id));
 wait(admins.id, 'Down too, fixed');
+// Set to go out at a time (#225): one that went out late, one that couldn't go, and one that's still to go, in the year 2100.
+const toGo = (title: string, when: string, who: Writer): string => {
+  const { id, version } = kept(addWaiting(store, 'story', { title }));
+  made(setTime(store, 'story', id, when, { waiting: version }, who));
+  return id;
+};
+const late = toGo('Went late', '2098-01-01T06:00', by(lee.person));
+const refused = toGo('Could not go', '2098-01-01T06:00', 'admin');
+const emptied = store.getWaiting('story', refused)!;
+store.putWaiting({ ...emptied, data: { ...emptied.data, title: null } }, true);
+const wentAt = new Date(2099, 0, 1);
+await new TimedPublishing(store, () => {}).look(() => wentAt);
+assert.ok(store.getTimed(late)!.late && store.getTimed(refused)!.refused);
+const due = toGo('In 2100', '2100-01-01T06:00', by(lee.person));
+const timed = { late, refused, due, by: lee.person.name, at: store.getTimed(due)!.due, went: wentAt.toISOString() };
 // The secrets are written out in release.test.ts. They open nothing but these files.
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every', by: { person: lee.person.id, name: lee.person.name } });
@@ -205,6 +221,6 @@ assert.equal((await app.inject({ url: `/pictures/${flyerId}` })).statusCode, 404
 const unpublished = { off: off.id, admins: admins.id, after: after.id, by: lee.person.name, photo: { url: `/pictures/${flyerId}`, sha256: createHash('sha256').update(flyer.bytes).digest('hex') } };
 await app.close();
 store.close();
-writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, who, scripted, waits, unpublished, said }, null, 1)}\n`);
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, who, scripted, waits, unpublished, timed, said }, null, 1)}\n`);
 const were = JSON.parse(readFileSync(at('changes.json'), 'utf8')) as Record<string, number>;
 writeFileSync(at('changes.json'), `${JSON.stringify({ [VERSION]: newest[1], ...were }, null, 1)}\n`);
