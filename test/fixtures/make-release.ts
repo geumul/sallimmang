@@ -121,8 +121,8 @@ const kept = (result: ReturnType<typeof addWaiting>): { id: string; version: num
   return { id: result.id, version: result.waiting?.version ?? 0 };
 };
 const wait = (id: string, title: string, who: Writer = by(lee.person)) => {
-  const live = markOf(store.getEntry('story', id)!.data.title as string);
-  return kept(saveWaiting(store, 'story', id, [{ key: 'title', text: title, value: title, opened: live, live }], (entry) => valuesOf(store.getType('story')!, entry), who));
+  const opened = markOf(store.getEntry('story', id)!.data.title as string);
+  return kept(saveWaiting(store, 'story', id, [{ key: 'title', text: title, value: title, opened }], (entry) => valuesOf(store.getType('story')!, entry), who));
 };
 const stars = '2*3*4\n\n# not a heading';
 const changed = kept(addPublished(store, 'story', { title: 'Out', body: stars }));

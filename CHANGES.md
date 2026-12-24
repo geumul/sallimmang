@@ -16,6 +16,8 @@ File layout: 15. Nothing changes from 0.12.0: the file opens as it did.
 - In the admin, a picture in formatted text is a card in the box: its caption and what's in it are typed in the card, and
   **Remove picture** takes it out. A picture can't be added in the box yet, so for now it's still a line typed or sent by a script.
 - If somebody else throws away changes you saved without publishing, the entry says who did, with the way to get them back.
+- If a script fixed what apps get in a box while a change waited there, typing on in that box and pressing **Publish** put the old
+  text back without a word. Now Publish asks which one to keep.
 - In formatted text, Ctrl+Z brings your words back after you've deleted them all, also if Backspace was pressed once too often.
 
 ## 0.12.0

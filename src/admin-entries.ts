@@ -87,8 +87,8 @@ export type Publishing = {
   waiting: number;
   // What apps get, all of it.
   apps: Data;
-  // By key, the boxes that are waiting: the mark of what apps get there (sent back as l_<key>), and who changed it.
-  boxes: ReadonlyMap<string, { live: string; by: Saver; own: boolean }>;
+  // By key, the boxes that are waiting, and who changed each.
+  boxes: ReadonlyMap<string, { by: Saver; own: boolean }>;
   // Set for an entry that's saved and was never published: apps get nothing of it (#201). Who changed it last.
   neverOut?: { by: string };
   // Set while it's unpublished (#295): apps get nothing of it, and `apps` is what they got last.
@@ -1047,11 +1047,9 @@ ${
         // It goes along with every page that hands the form back, a refusal too.
         const theirMark = form.clash?.kept?.get(field.key);
         const keptMark = theirMark === undefined ? '' : html`<input type="hidden" name="k_${field.key}" value="${theirMark}">`;
-        // The mark of what the page says apps get.
-        const liveMark = waits === undefined ? '' : html`<input type="hidden" name="l_${field.key}" value="${waits.live}">`;
         // What a clashed box is set beside: the entry as it's saved, or as apps get it.
         const beside = clashed?.apps ? { ...entry!, data: publishing!.apps } : entry;
-        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined)}${keptMark}${liveMark}`;
+        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined)}${keptMark}`;
       })
 }
 ${others.length > 0 ? html`<p id="also">Publishing also sends out ${listed(others)}.</p>` : ''}
