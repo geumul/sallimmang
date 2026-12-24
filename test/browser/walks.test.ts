@@ -909,3 +909,100 @@ test('a half-typed name stopped by the box is not a save, so leaving still asks'
   await until(async () => asked.length === 1);
   assert.deepEqual(bookings(), []);
 });
+
+// Words typed and left unsaved are kept in this browser for the login that typed them (#308, part 2). Copies are per person and
+// per login, gone on save and Log out, and offered back when the form is opened again. A person logs in through their link.
+const keptCopies = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sallimmang-words:')).length);
+
+async function asPerson(page: Page, link: string): Promise<void> {
+  await page.goto(`/admin/link/${link}`);
+  await page.fill('[name=password]', 'a long password');
+  await page.fill('[name=same]', 'a long password');
+  await press(page, 'Set password');
+}
+
+function asked(page: Page): { seen: string[]; answer: { accept: boolean } } {
+  const seen: string[] = [];
+  const answer = { accept: true };
+  page.on('dialog', (dialog) => {
+    seen.push(dialog.type());
+    if (answer.accept) void dialog.accept();
+    else void dialog.dismiss();
+  });
+  return { seen, answer };
+}
+
+test('words left unsaved are offered back, and Get them back fills the form without saving (#308)', async (t) => {
+  const path = recipes();
+  const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  const dialogs = asked(page);
+
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+  assert.equal(await keptCopies(page), 1, 'the words are kept');
+
+  await page.goto(NEW);
+  await page.waitForSelector('#kept-offer');
+  await page.getByRole('button', { name: 'Get them back' }).click();
+  await page.waitForSelector('text=Your words from before are back');
+  assert.equal(await page.inputValue('[name=f_title]'), 'Dal');
+  assert.deepEqual(titles(path), [], 'nothing was saved');
+  assert.equal(await keptCopies(page), 1, 'the copy stays until something is saved');
+  assert.deepEqual(await accessibilityProblems(page), []);
+});
+
+test('Throw them away takes the words out, and Save takes them out too (#308)', async (t) => {
+  const path = recipes();
+  const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  const dialogs = asked(page);
+
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+  await page.goto(NEW);
+  await page.waitForSelector('#kept-offer');
+  await page.getByRole('button', { name: 'Throw them away' }).click();
+  assert.equal(await page.locator('#kept-offer').count(), 0);
+  assert.equal(await keptCopies(page), 0);
+  await page.reload();
+  assert.equal(await page.locator('#kept-offer').count(), 0, 'nothing is offered once turned down');
+
+  await page.fill('[name=f_title]', 'Soup');
+  await press(page, 'Add entry');
+  assert.deepEqual(titles(path), ['Soup']);
+  assert.equal(await keptCopies(page), 0);
+  await page.goto(NEW);
+  assert.equal(await page.locator('#kept-offer').count(), 0, 'nothing is offered after a save');
+});
+
+test('Log out takes this login\'s words out, so the next person at the computer is not offered them (#308)', async (t) => {
+  const path = recipes();
+  const { link, other } = withStore(path, (store) => ({
+    link: makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!,
+    other: makeLink(store, must(addPerson(store, { name: 'Bo', kind: 'editor' })).person.id, null)!,
+  }));
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  const dialogs = asked(page);
+
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal and rice');
+  assert.equal(await keptCopies(page), 1);
+  await press(page, 'Log out');
+  assert.equal(await keptCopies(page), 0, 'Log out clears the copy');
+
+  await asPerson(page, other);
+  await page.goto(NEW);
+  assert.equal(await page.locator('#kept-offer').count(), 0, 'somebody else logging in is not offered it');
+});

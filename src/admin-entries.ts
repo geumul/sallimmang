@@ -137,7 +137,7 @@ export function findingIn(sent: URLSearchParams): Finding {
 
 // Whether the form is to be handed back with nothing saved.
 export function handedBack(sent: URLSearchParams): boolean {
-  return sent.has('lists') || sent.has('find') || findingIn(sent).unseen.length > 0;
+  return sent.has('lists') || sent.has('restore') || sent.has('find') || findingIn(sent).unseen.length > 0;
 }
 
 // Browsers send a textarea's line breaks as CRLF, and a stored value may have either. Compared as LF.
@@ -189,6 +189,10 @@ export type EntryForm = {
   // The page was drawn from what was sent, and nothing from it is saved: a refusal, a clash, Update the lists (#308). Its
   // words are a change to whoever leaves, however they look like what was saved.
   unsaved?: boolean;
+  // The words the browser kept for this login (#308, part 2), as `<person>.<session>`. Only a login with a person has one.
+  keep?: string;
+  // Drawn from the words the browser kept, and handed back: nothing is saved yet.
+  restored?: boolean;
   // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
   bringing?: boolean;
   // By field key: why what a deleted entry had there can't stay.
@@ -953,12 +957,13 @@ ${neverOut ? html`<p>Not published: apps don't have this entry yet. Last changed
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
+${form.restored ? html`<div role="status"><p>Your words from before are back. Nothing is saved yet.</p></div>` : ''}
 ${shown ? failureBox(store, type, entry, shown, form.pickers) : ''}
 ${form.clash?.by !== undefined ? clashAlert(type, form.clash) : ''}
 ${unseen.length > 0 ? notYetLine(unseen) : ''}
 <form method="post" action="${action}" class="sheet" novalidate${
     fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
-  }${form.unsaved ? html` data-unsaved` : ''}>
+  }${form.unsaved ? html` data-unsaved` : ''}${form.keep === undefined ? '' : html` data-keep="${form.keep}"`}>
 ${
   // Enter in a box presses the first button of a form. That has to be Save, and the Find buttons come before the one you see.
   finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">${save}</button>`

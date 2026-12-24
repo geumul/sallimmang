@@ -431,6 +431,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sessions.has(session) ? 'server password' : whoIs(store, session);
   }
 
+  // What the browser may keep words under for this request's login (#308, part 2): the person, and a tag of the login. Nothing for
+  // the server password, which isn't a person. The tag is a hash, so the page shows nothing of the login itself.
+  function keepOf(request: FastifyRequest): string | undefined {
+    const login = loginOf(request);
+    const session = sessionIn(request);
+    if (session === undefined || login === undefined || login === 'server password') return undefined;
+    return `${login.id}.${createHash('sha256').update(session).digest('hex').slice(0, 16)}`;
+  }
+
   // The one place that says who's an owner.
   const isOwner = (login: Person | 'server password' | undefined) => login === 'server password' || login?.kind === 'owner';
 
@@ -795,7 +804,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (publishing && form.entry && carried !== undefined) publishing = { ...publishing, waiting: Number(carried) };
     // A page made from what was sent is never a save: what it shows is a change to whoever leaves it (#308).
     const unsaved = sent !== undefined;
-    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps, unsaved }));
+    const keep = keepOf(reply.request);
+    const restored = sent?.has('restore') === true;
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps, unsaved, keep, restored }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about

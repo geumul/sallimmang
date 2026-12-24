@@ -159,6 +159,16 @@ test('a page drawn from what was sent is marked unsaved, and a blank new form is
   assert.doesNotMatch(blank.body, /data-unsaved/);
 });
 
+test('Get them back draws the kept words again and saves nothing (#308)', async (t) => {
+  const { store, send } = await setUp(t);
+  const back = await send('POST', '/admin/types/recipe/entries', { f_title: 'Dal', restore: '1' });
+  assert.equal(back.statusCode, 200);
+  assert.match(back.body, /Your words from before are back\. Nothing is saved yet\./);
+  assert.match(back.body, /<form method="post"[^>]* data-unsaved[ >]/);
+  assert.match(back.body, /name="f_title"[^>]* value="Dal"/);
+  assert.equal(store.listEntries('recipe', { limit: 10 }).entries.length, 0);
+});
+
 test('a refused new entry names the field, keeps what was typed, and does not save', async (t) => {
   const { store, send } = await setUp(t);
   const res = await send('POST', '/admin/types/recipe/entries', { f_title: '', f_steps: 'Stir', f_cook_time: 'about ten' });
