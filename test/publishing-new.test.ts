@@ -286,7 +286,7 @@ test('the list pages through both kinds in the order they were saved', async (t)
     while (url) {
       const page: string = await open(url);
       seen.push(...[...page.matchAll(/<li><a [^>]*><b>(Dish number \d\d)<\/b>/g)].map((m) => m[1]!));
-      url = unquoted(/<a href="([^"]*)">Older entries<\/a>/.exec(page)?.[1] ?? '') || undefined;
+      url = unquoted(/<a href="([^"]*)">(?:Older|More) entries<\/a>/.exec(page)?.[1] ?? '') || undefined;
     }
     assert.deepEqual(seen, names, start);
   }

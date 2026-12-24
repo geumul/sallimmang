@@ -12,7 +12,7 @@ import { findByName } from '../src/find.ts';
 import { searchEntries, wordsOf } from '../src/search.ts';
 import { entryName } from '../src/entry-name.ts';
 import { openStore, type Data, type Store } from '../src/store.ts';
-import { changeType, createType, purgeField, turnFormatted, type FieldChange } from '../src/types.ts';
+import { changeType, createType, moveField, purgeField, turnFormatted, type FieldChange } from '../src/types.ts';
 import { StoreWords } from '../src/store-words.ts';
 import { WordIndex } from '../src/word-index.ts';
 
@@ -55,11 +55,11 @@ const settle = (index: WordIndex) => {
 // Every page of it.
 async function found(store: Store, type: string, typed: string, limit: number, index?: WordIndex): Promise<string[]> {
   const ids: string[] = [];
-  for (let before: number | undefined; ; ) {
-    const page = (await searchEntries(store, store.getType(type)!, wordsOf(typed), { limit, before, index }))!;
+  for (let before: number | undefined, at: string | undefined; ; ) {
+    const page = (await searchEntries(store, store.getType(type)!, wordsOf(typed), { limit, before, at, index }))!;
     ids.push(...page.entries.map((entry) => entry.id));
     if (page.next === null) return ids;
-    before = page.next;
+    [before, at] = [page.next, page.at];
   }
 }
 
@@ -90,7 +90,7 @@ test('a search finds the same with the index as without it, whatever was done to
       if (type === 'news_writer') return { name: maybe(some()), town: maybe(pick(ids.place!) ?? null) };
       const story = some().replace(/[\\*[\]]/g, '').replace(/^/gm, 'So **') .replace(/$/gm, '** it *is*');
       return {
-        headline: maybe(some()), body: maybe(some()), story: maybe(story), pages: maybe(pick([12, 12.5, 2026])), day_out: maybe('2026-12-24'),
+        ...(store.getType('article')!.fields.some(({ key, hidden }) => key === 'headline' && hidden) ? {} : { headline: maybe(some()) }), body: maybe(some()), story: maybe(story), pages: maybe(pick([12, 12.5, 2026])), day_out: maybe('2026-12-24'),
         starts: maybe('2026-12-24T19:00'), paid: maybe(true), desk: maybe(pick(store.getType('article')!.fields.find((one) => one.key === 'desk')!.choices!).key), writer: maybe(pick(ids.news_writer!) ?? null),
       };
     };
@@ -140,6 +140,16 @@ test('a search finds the same with the index as without it, whatever was done to
     };
     change((fields) => fields.map((one) => (one.from === 'desk' ? { ...one, choices: one.choices!.map((choice, i) => (i === 1 ? { ...choice, label: 'Stories' } : choice)) } : one)));
     await same();
+    // Saved while the headline was gone, and then it's back, and in another place.
+    let headline: FieldChange | undefined;
+    change((fields) => fields.filter((one) => one.from !== 'headline' || !(headline = one)));
+    for (let i = 0; i < 20; i++) act();
+    await same();
+    settle(index);
+    change((fields) => [...fields, headline!]);
+    await same();
+    for (let i = 0; i < 2; i++) assert.ok(moveField(store, 'article', 'story', 'up', store.getType('article')!.version).ok || i > 0);
+    await same();
     change((fields) => fields.filter((one) => one.from !== 'headline'));
     await same();
     assert.ok(purgeField(store, 'article', 'headline', store.getType('article')!.version).ok);
@@ -162,6 +172,21 @@ test('with the index filled, a search reads only the entries that could have the
   assert.equal((await found(store, 'article', 'storms', 20, index)).length, 1);
   assert.equal((await found(store, 'article', 'nowhere', 20, index)).length, 0);
   assert.equal((await found(store, 'article', 'much', 20, index)).length, 299);
+});
+
+test('with the index filled, titles come first without reading all that only have the words', async (t) => {
+  const { store, index } = setup(t);
+  assert.ok(createEntry(store, 'article', { headline: 'Storm Bert shuts the quay', body: 'Until Friday.' }).ok);
+  assert.ok(createEntry(store, 'article', { body: 'Bert, and no headline. A storm.' }).ok);
+  for (let i = 0; i < 1500; i++) assert.ok(createEntry(store, 'article', { headline: `Albert ${i}`, body: 'A storm, and Bert.' }).ok);
+  settle(index);
+  let read = 0;
+  const { entriesAt } = store;
+  store.entriesAt = (seqs) => ((read += seqs.length), entriesAt.call(store, seqs));
+  store.entriesBySaved = function* () {};
+  const { entries } = (await searchEntries(store, store.getType('article')!, ['storm', 'bert'], { limit: 5, index }))!;
+  assert.deepEqual(entries.map(({ data }) => data.headline ?? data.body), ['Bert, and no headline. A storm.', 'Storm Bert shuts the quay', 'Albert 1499', 'Albert 1498', 'Albert 1497']);
+  assert.ok(read < 20, `${read} read`);
 });
 
 test('with the index filled, a name is found by reading only what could be called that', async (t) => {

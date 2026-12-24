@@ -3,6 +3,15 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 9, the same as 0.7.1.
+
+- A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
+  quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
+  order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
+  nowhere.
+
 ## 0.7.1
 
 File layout: 9, the same as 0.7.0.
