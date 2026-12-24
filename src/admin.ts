@@ -482,7 +482,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Home and types
 
   app.get<{ Querystring: { loaded?: string; password?: string } }>('/', EDITOR, async (request, reply) =>
-    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' }, manyEntries() ? everythingForm() : '')),
+    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '')),
   );
 
   app.get('/new-type', OWNER, async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
@@ -844,8 +844,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     };
   }
 
-  // Too many to see on one page, all types together: from there on it's worth looking for one.
-  const manyEntries = (): boolean => store.listTypes().reduce((total, type) => total + countAll(type), 0) > LIST_SHOWN;
+  // From the first one, though a few are all on the page: with no box anywhere it looks like nothing can be searched.
+  const anyEntries = (): boolean => store.listTypes().some((type) => countAll(type) > 0);
 
   app.get<{ Querystring: { q?: string } }>('/search', EDITOR, async (request, reply) => {
     const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
