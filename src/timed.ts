@@ -13,7 +13,7 @@ import { whyNotWritten, type Store, type Timed, type Writer } from './store.ts';
 
 const EVERY = 10_000;
 // Up to this it was on time. A page shows minutes.
-const LATE = 60_000;
+export const LATE = 60_000;
 
 // `n` is of the time the page showed, not there if it showed none.
 export type SeenTime = Seen & { n?: number };
