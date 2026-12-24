@@ -3,7 +3,7 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.11.0
 
 File layout: 14. It's changed to when the new version first opens your file: an index on earlier saves and a table for
 copied pictures are added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise
@@ -20,7 +20,8 @@ make your own. 0.10.0 won't open it after.
 - The API can send only the fields a script names, on a list or one entry: `?fields=title,day`. A list of headlines no longer
   carries the stories.
 - An entry form keeps the words typed in it, in this browser, for the person who typed them. They're gone once a save of the entry has
-  gone through, on publish or Log out, when they're thrown away, and after a week. A save that didn't reach the server keeps them.
+  gone through, on publish, when they're thrown away, after a week, and on **Log out** pressed on an entry's form. **Log out** on
+  any other page leaves them in the browser, offered to nobody else. A save that didn't reach the server keeps them.
   Opening the form again offers them back: **Get them back** puts them in the form, still not saved, and changes only what was
   typed, so what someone else saved meanwhile stays; **Throw them away** drops them. It needs JavaScript on, as the box and the calendar do.
 
