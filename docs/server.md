@@ -195,3 +195,11 @@ Set these the same way as the password in the [Quickstart](../README.md#quicksta
 | `SALLIMMANG_URL` | the address your script asked at | Where your website's visitors reach sallimmang, like `https://cms.example.org`. Set it if your site reads the API at another address, such as `http://127.0.0.1:3000`, or the pictures in formatted text don't load for them. |
 
 **On a server,** they go in a file, see [Change the password or a setting](#change-the-password-or-a-setting).
+
+### The clock
+
+The nightly copy, and entries that go out at a time (**Publish later**), go by the clock of the machine sallimmang runs on. A server is often on UTC, and then
+06:00 is one in the night in New York. The page that asks for the time says what that clock says now. To put sallimmang on yours, whatever
+the machine is on, set `TZ` like the settings above, to a place from
+[this list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones): `TZ=America/New_York`. Then restart it. An entry that had
+a time already goes out at the moment that was meant when it was picked, so its page may show another hour.

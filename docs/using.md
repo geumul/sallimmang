@@ -54,6 +54,20 @@ what's on the site. On the entry's page choose **fix what's published**. The for
 and **Publish the fix** sends out only what you change there. The rewrite stays waiting. If it changes the same box, whoever
 publishes it is asked which one to keep.
 
+## Publish at a time
+
+This is for a type that lets people save without publishing. On the entry's page press **Publish later** and pick a day and a time.
+It goes out then with nobody there, within about ten seconds and never early. The time is on sallimmang's own clock, and the page says what that
+says now ([how to set it](server.md#the-clock)).
+
+Until then the entry's page says when it goes and who set it. What anybody saves there goes along, so a typo is fixed as always.
+**Change the time** and **Take the time off** are there too, and **Publish** asks whether it should go now instead. **Unpublish**,
+and throwing the changes away, take the time off.
+
+Pressing **Publish later** already says no to what couldn't be published, like a required box that's empty. If something gets in the way after
+that, the page says that it won't go out as it is. At the time nothing goes out then, not even a part, and it isn't tried again: the
+page says why until somebody presses **Publish** or picks a new time. If sallimmang was off, it goes out when it's started, and the page says when that was.
+
 ## Take something off the site
 
 This is for a type that lets people save without publishing. On the entry's page choose **Unpublish**. Apps stop getting it and

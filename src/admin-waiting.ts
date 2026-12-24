@@ -38,7 +38,7 @@ export type ThrownBox = { label: string; waiting: string | Html; apps: string | 
 
 // One line where both are short, one above the other where they aren't.
 // `off`: it's unpublished (#295), so apps get none of it.
-function boxLine({ label, waiting, apps, by }: ThrownBox, off: boolean): Html {
+export function boxLine({ label, waiting, apps, by }: ThrownBox, off: boolean): Html {
   const short = (value: string | Html): value is string => typeof value === 'string' && value.length <= 80 && !value.includes('\n');
   const stop = (value: string) => (/[.!?…]$/.test(value) ? '' : '.');
   if (short(waiting) && short(apps)) {
