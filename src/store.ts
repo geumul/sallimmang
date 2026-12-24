@@ -352,6 +352,14 @@ CREATE TEMP TRIGGER picture_waiting_saved AFTER UPDATE OF data ON main.waiting B
 CREATE TEMP TRIGGER picture_waiting_gone AFTER DELETE ON main.waiting BEGIN INSERT OR IGNORE INTO picture_check VALUES (OLD.entry); END;
 `;
 
+// For the index of words (word-index.ts): the numbers of the entries that were written, as they were and as they are.
+const SAVE_WATCH = `
+CREATE TEMP TABLE IF NOT EXISTS save_seen (seq INTEGER PRIMARY KEY);
+CREATE TEMP TRIGGER IF NOT EXISTS save_new AFTER INSERT ON main.entry BEGIN INSERT OR IGNORE INTO save_seen VALUES (NEW.seq); END;
+CREATE TEMP TRIGGER IF NOT EXISTS save_saved AFTER UPDATE OF data, seq ON main.entry BEGIN INSERT OR IGNORE INTO save_seen VALUES (OLD.seq), (NEW.seq); END;
+CREATE TEMP TRIGGER IF NOT EXISTS save_gone AFTER DELETE ON main.entry BEGIN INSERT OR IGNORE INTO save_seen VALUES (OLD.seq); END;
+`;
+
 // The id of the picture in a row's data, under the field of the picture being asked about. Keys are letters, numbers
 // and underscores, so one is safe inside a quoted JSON path.
 const PICTURE_IN = (data: string): string => `json_extract(${data}, '$."' || picture.field || '".id')`;
@@ -554,6 +562,8 @@ export class Store {
   #depth = 0;
   // The schema the file had, when opening it changed that. Undefined for a new file and for one that was up to date.
   readonly layoutBefore: number | undefined;
+
+  #dataVersion: unknown;
 
   constructor(db: DatabaseSync, layoutBefore?: number) {
     this.#db = db;
@@ -1398,6 +1408,49 @@ export class Store {
       const { bytes, ...rest } = row as Omit<EntryRow, 'data'> & { bytes: Uint8Array };
       const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString();
       yield { entry: toEntry({ ...rest, data } as EntryRow), seq: rest.seq };
+    }
+  }
+
+  // The number of the last save there was, of any type.
+  lastSave(): number {
+    return scalar(this.#db, 'SELECT max(seq) FROM entry') ?? 0;
+  }
+
+  // The next entries of any type, going down from this number, and the ones with these numbers, the last saved first.
+  entriesBelow(seq: number, limit: number): { entry: Entry; seq: number }[] {
+    const rows = this.#db.prepare('SELECT * FROM entry WHERE seq < ? ORDER BY seq DESC LIMIT ?').all(seq, limit) as EntryRow[];
+    return rows.map((row) => ({ entry: toEntry(row), seq: row.seq }));
+  }
+
+  entriesAt(seqs: readonly number[]): { entry: Entry; seq: number }[] {
+    const rows = this.#db.prepare('SELECT * FROM entry WHERE seq IN (SELECT value FROM json_each(?)) ORDER BY seq DESC').all(JSON.stringify(seqs)) as EntryRow[];
+    return rows.map((row) => ({ entry: toEntry(row), seq: row.seq }));
+  }
+
+  idsAt(seqs: readonly number[]): string[] {
+    return (this.#db.prepare('SELECT id FROM entry WHERE seq IN (SELECT value FROM json_each(?))').all(JSON.stringify(seqs)) as { id: string }[]).map(({ id }) => id);
+  }
+
+  // Notes from now on which entries are written, by whatever way: nobody has to remember to say so. `savesSince` gives some of
+  // them, and `savesSeen` says they're dealt with, or all of them. 'unknown' when another process wrote in the file.
+  watchSaves(): void {
+    this.#db.exec(SAVE_WATCH);
+  }
+
+  unwatchSaves(): void {
+    this.#db.exec('DROP TRIGGER IF EXISTS save_new; DROP TRIGGER IF EXISTS save_saved; DROP TRIGGER IF EXISTS save_gone; DROP TABLE IF EXISTS save_seen');
+  }
+
+  savesSince(limit: number): number[] | 'unknown' {
+    if (scalar(this.#db, 'PRAGMA data_version') !== this.#dataVersion) return 'unknown';
+    return (this.#db.prepare('SELECT seq FROM save_seen ORDER BY seq LIMIT ?').all(limit) as { seq: number }[]).map(({ seq }) => seq);
+  }
+
+  savesSeen(seqs?: readonly number[]): void {
+    if (seqs) this.#db.prepare('DELETE FROM save_seen WHERE seq IN (SELECT value FROM json_each(?))').run(JSON.stringify(seqs));
+    else {
+      this.#db.exec('DELETE FROM save_seen');
+      this.#dataVersion = scalar(this.#db, 'PRAGMA data_version');
     }
   }
 

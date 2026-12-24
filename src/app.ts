@@ -5,12 +5,15 @@ import { api } from './api.ts';
 import { pictures } from './pictures.ts';
 import type { CopyNotes } from './copies.ts';
 import type { Store } from './store.ts';
+import type { WordIndex } from './word-index.ts';
 
 export type AppOptions = {
   store: Store;
   // The admin password, from config. The admin is the only way to make types and tokens in the browser.
   password: string;
   logger?: boolean;
+  // Makes a search quick. Without it, one reads every entry.
+  index?: WordIndex;
   // What the admin says about the nightly copies.
   copies?: () => CopyNotes;
   // Test-only: how long a wrong admin password waits. See admin.ts.
@@ -37,6 +40,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     prefix: '/admin',
     store: options.store,
     password: options.password,
+    index: options.index,
     copies: options.copies,
     wrongGuessDelayMs: options.wrongGuessDelayMs,
   });

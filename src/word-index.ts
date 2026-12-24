@@ -1,0 +1,253 @@
+// The words of every entry, so that a search asks for them and doesn't read every article (#236). It says which entries could
+// have what's looked for. search.ts still reads those before it shows them, so this may say one too many and never one too few.
+//
+// It's filled in the background after a start and kept up in the background after every save. Whenever it isn't up to date, or
+// anything at all goes wrong with it, `could` says so and the search reads everything, as it does without an index. Nobody's
+// save ever waits for it.
+//
+// Not in here: the name of what an entry points at, and the label of a choice, because a new name would change the words of
+// entries nobody saved. An entry has the id and the key, and a search looks up whose name or label it is first.
+
+import { dayTimeShown } from './day-time.ts';
+import { textIn } from './entry-name.ts';
+import { wordsOfRich } from './rich-text.ts';
+import { folded, otherForms } from './search.ts';
+import type { Entry, Store, TypeRecord } from './store.ts';
+import { StoreWords, type Way } from './store-words.ts';
+import type { PictureRef } from './validate.ts';
+
+// What a word is, in a text and in what's looked for: a run of letters and numbers. Everything else is between words. What's
+// looked for is cut up the same way, so each piece of it is in one word of any text that has it.
+//
+// Writing without spaces has no words to see, and a whole sentence as one would make every sentence a new word. So there each letter
+// is one: 東京 asks for 東 and for 京, and search.ts sees if they're next to each other.
+const NO_SPACES = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((script) => `\\p{sc=${script}}`).join('');
+const WORD = new RegExp(`[[\\p{L}\\p{M}\\p{N}]--[${NO_SPACES}]]+|[${NO_SPACES}]`, 'gv');
+const piecesOf = (text: string): string[] => text.match(WORD) ?? [];
+
+// Some things that aren't words but are looked up the same way. They start with a letter that's in no word.
+// A key can have a _ in it, which the index would split at.
+const keyed = (key: string) => key.replaceAll('_', '\ue001');
+const typeMark = (type: string) => `\ue000t${keyed(type)}`;
+const choiceMark = (field: string, choice: string) => `\ue000c${keyed(field)}\ue000${keyed(choice)}`;
+// On an entry with something longer than a word gets, like a picture pasted as text. That isn't kept, so such an entry could have anything.
+const LONG_MARK = '\ue000l';
+const pointsMark = (id: string) => `\ue000r${id.replaceAll('-', '')}`;
+
+const LONGEST_WORD = 60;
+// All the different words are in memory. 60,000 long articles in English have 170,000. This many take 100 MB or so, and with
+// more it does without an index.
+const MOST_KNOWN = 1_000_000;
+
+const ROWS_AT_ONCE = 20;
+const TICK_MS = 1000;
+// After something went wrong with it. On a full disk it would only fill that again.
+const RETRY_MS = 60_000;
+// Past this many different words to ask for, or things with a fitting name, that part of a search isn't asked for: nearly every
+// entry has it. If nothing else is left of it, reading is quicker, it finds its page soon.
+const MOST_WORDS = 1000;
+const MOST_NAMES = 1000;
+
+export class WordIndex {
+  readonly #store: Store;
+  #words: StoreWords | undefined;
+  // Everything from this number up is in it. 0 is all of it.
+  #low = 0;
+  // Every word there has been, between line breaks: half a word is looked for in this.
+  #all = '\n';
+  #known = new Set<string>();
+  #timer: NodeJS.Timeout | undefined;
+  #stopped = false;
+
+  readonly #most: number;
+
+  constructor(store: Store, most = MOST_KNOWN) {
+    this.#store = store;
+    this.#most = most;
+    store.watchSaves();
+    this.#again();
+  }
+
+  // Fills it and keeps it up, until `stop`. It rests as long as it worked, so the others get at least half of the time.
+  start(): void {
+    const step = () => {
+      if (this.#stopped) return;
+      const began = performance.now();
+      const more = this.work();
+      const took = performance.now() - began;
+      this.#timer = setTimeout(step, more ? took : this.#words ? TICK_MS : RETRY_MS).unref();
+    };
+    step();
+  }
+
+  stop(): void {
+    this.#stopped = true;
+    clearTimeout(this.#timer);
+    this.#drop();
+    this.#store.unwatchSaves();
+  }
+
+  // One small piece of what's to be done. Says whether there's more.
+  work(): boolean {
+    if (this.#stopped) return false;
+    try {
+      if (this.#known.size > this.#most) {
+        this.stop();
+        this.#known.clear();
+        this.#all = '\n';
+        return false;
+      }
+      if (!this.#words) this.#again();
+      if (this.#keepUp()) return true;
+      if (this.#low === 0) return false;
+      const some = this.#store.entriesBelow(this.#low, ROWS_AT_ONCE);
+      this.#words!.change([], some.map((one) => this.#asWords(one)));
+      this.#low = some.length < ROWS_AT_ONCE ? 0 : some.at(-1)!.seq;
+      return true;
+    } catch {
+      // A full disk, most likely. Searches read everything until it works again.
+      this.#drop();
+      return false;
+    }
+  }
+
+  // The numbers of the entries of a type that could have all these words, folded already, the last saved first. Undefined when
+  // it can't say.
+  could(type: TypeRecord, words: readonly string[]): ((before: number, limit: number) => number[] | undefined) | undefined {
+    try {
+      // What was saved a moment ago is put in first. If that's a lot, it's for the background.
+      for (let tries = 0; this.#words && this.#keepUp(); tries++) if (tries === 3) return undefined;
+      if (!this.#words || this.#low > 0) return undefined;
+      const every = words.map((word) => this.#waysTo(type, word, 0)).filter((ways) => ways !== 'any');
+      if (every.length === 0) return undefined;
+      const asked = [[[[typeMark(type.key)]]], ...every];
+      return (before, limit) => {
+        try {
+          // Closed or emptied while the search was letting others go first.
+          return this.#words && this.#low === 0 ? this.#words.find(asked, before, limit) : undefined;
+        } catch {
+          this.#drop();
+          return undefined;
+        }
+      };
+    } catch {
+      this.#drop();
+      return undefined;
+    }
+  }
+
+  #drop(): void {
+    try {
+      this.#words?.close();
+    } catch {}
+    this.#words = undefined;
+  }
+
+  #again(): void {
+    this.#drop();
+    this.#store.savesSeen();
+    this.#words = new StoreWords();
+    this.#low = Number.MAX_SAFE_INTEGER;
+    this.#all = '\n';
+    this.#known = new Set();
+  }
+
+  // Puts in what was saved, and takes out what's gone. Says whether there's more to do.
+  #keepUp(): boolean {
+    const saves = this.#store.savesSince(ROWS_AT_ONCE);
+    // Somebody else wrote in the file, and we don't know what.
+    if (saves === 'unknown') {
+      this.#again();
+      return true;
+    }
+    if (saves.length === 0) return false;
+    // What it hasn't got to yet is read as it is by then.
+    const ours = saves.filter((seq) => seq >= this.#low);
+    this.#words!.change(ours, this.#store.entriesAt(ours).map((one) => this.#asWords(one)));
+    this.#store.savesSeen(saves);
+    return true;
+  }
+
+  // Every field, also one that's removed or that a search doesn't look in: then nothing has to be done here when a type changes.
+  #asWords({ entry, seq }: { entry: Entry; seq: number }): { seq: number; words: Set<string> } {
+    const type = this.#store.getType(entry.type)!;
+    const texts: string[] = [];
+    const formatted: string[] = [];
+    const marks = [typeMark(type.key)];
+    for (const { key, kind } of type.fields) {
+      const stored = textIn(entry.data, key);
+      if (stored === '') continue;
+      if (kind === 'choice') marks.push(choiceMark(key, stored));
+      else if (kind === 'reference') marks.push(pointsMark(stored));
+      else if (kind === 'rich_text') formatted.push(stored);
+      else if (kind === 'picture') texts.push((entry.data[key] as PictureRef).description ?? '');
+      else if (kind !== 'yes_no') texts.push(kind === 'date_time' ? dayTimeShown(stored) : stored);
+    }
+    const words = new Set(piecesOf(folded(`${texts.join('\n')}\n${wordsOfRich(formatted.join('\n'))}`)));
+    let fresh = '';
+    for (const word of words) {
+      if (word.length > LONGEST_WORD) {
+        words.delete(word);
+        words.add(LONG_MARK);
+        continue;
+      }
+      if (this.#known.has(word) || word === LONG_MARK) continue;
+      // A copy: a word that's cut out of an article keeps all of the article in memory.
+      this.#known.add(Buffer.from(word).toString());
+      fresh += `${word}\n`;
+    }
+    this.#all += fresh;
+    for (const mark of marks) words.add(mark);
+    return { seq, words };
+  }
+
+  // Every way an entry can have one word of a search. 'any' when there's no letter in it to look for, or when too many entries
+  // could have it. `level` 0 is the entry, 1 what it points at, by name, and 2 what that points at: a booking that's called after a
+  // person. A name goes no further than that (namesOf).
+  #waysTo(type: TypeRecord, word: string, level: number): Way[] | 'any' {
+    const ways: Way[] = [];
+    let any = false;
+    const add = (parts: string[][]) => {
+      // The o of o'brien is in half of the words there are, and brien will do.
+      const way = parts.filter((some) => some.length <= MOST_WORDS);
+      if (way.length === 0) any = true;
+      else if (way.every((some) => some.length > 0)) ways.push(way);
+    };
+    add(piecesOf(word).map((piece) => this.#with(piece)));
+    for (const form of word.length <= 30 ? otherForms(word) : []) {
+      const parts = piecesOf(form);
+      add(parts.map((part, i) => this.#with(part, i === parts.length - 1)));
+    }
+    if (any) return 'any';
+    const fields = type.fields.filter((field) => !field.hidden);
+    const could = (text: string) => [word, ...otherForms(word)].some((one) => folded(text).includes(one));
+    const marks = fields.filter(({ kind }) => kind === 'choice').flatMap(({ key, choices }) => (choices ?? []).filter(({ label }) => could(label)).map((choice) => choiceMark(key, choice.key)));
+    if (level < 2) {
+      for (const target of new Set(fields.flatMap(({ kind, target }) => (kind === 'reference' ? [target!] : [])))) {
+        const named = this.#waysTo(this.#store.getType(target)!, word, level + 1);
+        if (named === 'any') return 'any';
+        const found = this.#words!.find([[[[typeMark(target)]]], named], Number.MAX_SAFE_INTEGER, MOST_NAMES + 1);
+        if (found.length > MOST_NAMES) return 'any';
+        marks.push(...this.#store.idsAt(found).map(pointsMark));
+      }
+    }
+    ways.push([[...marks, LONG_MARK]]);
+    return ways;
+  }
+
+  // The words there are with this in them, or that have it where a word ends: before a number counts too, see wantedFor.
+  #with(piece: string, ending = false): string[] {
+    const all = this.#all;
+    const found = new Set<string>();
+    for (let at = all.indexOf(piece); at >= 0 && found.size <= MOST_WORDS; ) {
+      const end = all.indexOf('\n', at);
+      if (ending && /^[\p{L}\p{M}]/u.test(all.slice(at + piece.length, at + piece.length + 2))) {
+        at = all.indexOf(piece, at + 1);
+        continue;
+      }
+      found.add(all.slice(all.lastIndexOf('\n', at) + 1, end));
+      at = all.indexOf(piece, end);
+    }
+    return [...found];
+  }
+}

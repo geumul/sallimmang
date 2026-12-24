@@ -11,6 +11,7 @@ import { namesOf, textIn } from './entry-name.ts';
 import { MARKS_BETWEEN, wordsOfRich } from './rich-text.ts';
 import type { Entry, EntryPage, FieldDef, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
+import type { WordIndex } from './word-index.ts';
 
 // The box on the page stops here too.
 export const SEARCH_LONGEST = 200;
@@ -103,12 +104,17 @@ const LOOSE = /[^\u0000-\u02ff\u2010-\u2027\u3041-\u3096\u30a1-\u30fa\u4e00-\u9f
 // done after twenty entries shouldn't read the hundred thousand people somebody could have booked.
 const ROWS_AT_ONCE = 200;
 const TEXT_AT_ONCE = 512 * 1024;
+// Of the ones the index gives nearly all have the words, so a page's worth is read first. When they turn out not to, there's more
+// at a time, and past so many it's quicker to read them all from there.
+const INDEXED_AT_ONCE = 200;
+const INDEXED_AT_MOST = 2000;
 
 type Wanted = { could: (text: string) => boolean; couldMarked: (text: string) => boolean; isIn: (text: string) => boolean };
 type Found = { entry: Entry; seq: number };
 
 // One page, newest saved first, like the list without a search. Reads entries only until the page is full, so a common
-// word is quick; a word that's nowhere reads them all.
+// word is quick; a word that's nowhere reads them all. With an index it reads only those that could have the words, as long as
+// the index can say.
 //
 // People go on saving while it runs. What it comes to is right for when it's done: "No entry has it" must not be said
 // about the one that was saved a moment ago. Undefined when `gone` says nobody is waiting for it any more.
@@ -116,22 +122,28 @@ export async function searchEntries(
   store: Store,
   type: TypeRecord,
   words: readonly string[],
-  options: { limit: number; before?: number; gone?: () => boolean },
+  options: { limit: number; before?: number; gone?: () => boolean; index?: WordIndex },
 ): Promise<EntryPage | undefined> {
   const { limit, gone } = options;
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   const wanted = words.map(folded).map(wantedFor);
+  let asked = 0;
+  let could = options.index?.could(type, words.map(folded));
   // More than fit: then there is a next page.
   const found: Found[] = [];
-  let newest = 0;
+  const newest = store.lastSave();
   let before = options.before;
   for (;;) {
-    const some = readSome(store, type.key, fields, before);
-    if (some.length === 0) break;
-    newest ||= some[0]!.seq;
+    const seqs: number[] | undefined = could?.(before ?? Number.MAX_SAFE_INTEGER, Math.min(asked + limit + 1, INDEXED_AT_ONCE));
+    asked += seqs?.length ?? 0;
+    // From here on it reads, down from where it is.
+    if (!seqs || asked > INDEXED_AT_MOST) could = undefined;
+    const some = seqs ? store.entriesAt(seqs) : readSome(store, type.key, fields, before);
+    // The index's may all have been saved again since it last looked. They're at the top then, and there's more below.
+    if ((seqs ?? some).length === 0) break;
     found.push(...matching(store, fields, wanted, some));
     if (found.length > limit) break;
-    before = some.at(-1)!.seq;
+    before = seqs ? seqs.at(-1)! : some.at(-1)!.seq;
     await new Promise((resolve) => setImmediate(resolve));
     if (gone?.()) return undefined;
   }

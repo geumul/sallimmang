@@ -5,6 +5,7 @@ import { listenErrorMessage } from './listen-error.ts';
 import { ConfigError, loadConfig, type Config } from './config.ts';
 import { openStore, SCHEMA_VERSION, StoreError, type Store } from './store.ts';
 import { VERSION } from './version.ts';
+import { WordIndex } from './word-index.ts';
 
 // Before anything can stop the start, so whoever asks for help can say which one it is.
 console.log(`sallimmang ${VERSION}`);
@@ -46,11 +47,13 @@ if (store.layoutBefore !== undefined) {
 }
 
 const copies = config.copies && new Copies(config.copies, (file) => store.copyTo(file), (line) => console.log(`sallimmang: ${line}`));
-const app = buildApp({ store, password: config.password, logger: true, copies: () => copies?.notes ?? { on: false } });
+const index = new WordIndex(store);
+const app = buildApp({ store, index, password: config.password, logger: true, copies: () => copies?.notes ?? { on: false } });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
   copies?.stop();
+  index.stop();
   await app.close();
   store.close();
   // process.exit waits for whatever is still reading a folder, and one that stopped answering never lets it go. The
@@ -68,6 +71,7 @@ process.once('SIGINT', () => void shutdown('SIGINT'));
 try {
   await app.listen({ host: config.host, port: config.port });
   copies?.start();
+  index.start();
 } catch (error) {
   const message = listenErrorMessage(error, config);
   if (message === undefined) throw error;
