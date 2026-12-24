@@ -211,3 +211,16 @@ test('a form left open during the move saves without bringing the old one back',
   assert.equal((await send('POST', url, { ...sent, f_title: 'After' })).status, 303);
   assert.deepEqual(store.getEntry('note', note.id)!.data, { title: 'After', writer: kim.id });
 });
+
+test('a stop is noticed between lots, not in the middle of one', async (t) => {
+  const { store, writer, story, move } = await paper(t);
+  const [old, kim] = [writer('Kim Lee'), writer('Kim Lee')];
+  for (let i = 0; i < MOVE_LOT + 5; i++) story({ title: `Story ${i}`, writer: old.id });
+  let asked = 0;
+  const stopped = await moveUses(store, 'writer', old.id, kim.id, null, () => ++asked > 1);
+  assert.deepEqual(stopped, { ok: false, reason: 'stopped', moved: MOVE_LOT });
+  assert.equal(usersOf(store, old.id, kim.id).length, 5);
+  // Pressing again does the rest.
+  assert.deepEqual(await move(old, kim), { ok: true, moved: 5 });
+  assert.deepEqual(usersOf(store, old.id, kim.id), []);
+});
