@@ -346,6 +346,57 @@ test('lists and Writing say it is unpublished', async (t) => {
   assert.match(words(await open(`${list}?waiting=1`)), /changed [^,]+, \d\d:\d\d UTC in the admin, unpublished/);
 });
 
+test('the list of what is unpublished: how many, longest down first, since when and by whom (#365)', async (t) => {
+  const { store, open, off, again, press, list, at, add, story, ana } = await paper(t);
+  const day = String.raw`\d{1,2} \w{3} \d{4}`;
+  const down = `${list}?unpublished=1`;
+  assert.doesNotMatch(words(await open(list)), /unpublished/);
+  assert.match(words(await open(down)), /Unpublished Article entries Nothing is unpublished\. Back to all entries/);
+
+  // Another type's isn't counted, and neither is a deleted one, or one that was never out.
+  await off();
+  assert.match(await open(list), new RegExp(`<p>1 entry is unpublished\\. <a href="${list}\\?unpublished=1">Show it</a></p>`));
+  const fog = add('article', { title: 'Fog' });
+  assert.ok(unpublish(store, 'article', fog.id, ana).ok);
+  const gone = add('article', { title: 'Gone' });
+  assert.ok(unpublish(store, 'article', gone.id, ana).ok);
+  assert.ok(store.deleteEntry('article', gone.id, gone.version, 'admin').ok);
+  assert.ok(createType(store, { label: 'Notice', fields: [{ label: 'Title', kind: 'text', required: true }], publishing: true }).ok);
+  assert.ok(unpublish(store, 'notice', add('notice', { title: 'Elsewhere' }).id, ana).ok);
+  assert.match(words(await open(list)), /2 entries are unpublished\. Show them/);
+  assert.match(
+    words(await open(down)),
+    new RegExp(`2 in all, the longest unpublished first\\. Apps don't get them until somebody publishes them\\. Storm, Unpublished ${day} in the admin ?Fog, Unpublished ${day} by Ana Back to all`),
+  );
+
+  // Fixed and not back yet. Then back, and down again: it's the last one now.
+  const asks = await press(await open(at()), 'publish', { f_title: 'Gale' });
+  assert.match(words(await open(down)), new RegExp(`Storm, Unpublished ${day} in the admin, changes waiting`));
+  await again(asks.page);
+  assert.match(words(await open(down)), /1 in all, the longest unpublished first\. Apps don't get it until somebody publishes it\. Fog/);
+  await off(story.id);
+  assert.match(words(await open(down)), /Fog, .*Gale, /);
+});
+
+test('more unpublished ones than fit on a page', async (t) => {
+  const { store, open, list, add } = await paper(t);
+  const ids = Array.from({ length: 45 }, (_, i) => add('article', { title: `Number ${i}.` }).id);
+  for (const id of ids) assert.ok(unpublish(store, 'article', id).ok);
+  const seen: string[] = [];
+  let url: string | undefined = `${list}?unpublished=1`;
+  let last = url;
+  while (url) {
+    const page = await open(url);
+    seen.push(...[...page.matchAll(/<b>Number (\d+)\.<\/b>/g)].map(([, n]) => n!));
+    last = url;
+    url = /<a href="([^"]*after=\d+)">More<\/a>/.exec(page)?.[1]?.replaceAll('&amp;', '&');
+  }
+  assert.deepEqual(seen, ids.map((_, i) => String(i)));
+  // The last page's are published again while somebody has the page before open.
+  for (const id of ids.slice(40)) store.removeUnpublished(id);
+  assert.match(words(await open(last)), /40 in all.*Nothing after this\. Back to the first/);
+});
+
 test('nothing that is unpublished can be picked to move to', async (t) => {
   const { open, off, add, story, at, post } = await paper(t);
   const old = add('article', { title: 'Old' });

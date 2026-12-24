@@ -176,3 +176,12 @@ test('under a box on Fix what is published: a change there keeps the rest from g
   row(id);
   assert.match(words(await open(`${list}/${id}/published`)), /You have a change waiting in this box, set to go out 16 Jan 2031, 06:00\. If you change it here too, none of it goes out then, until somebody picks which to keep\./);
 });
+
+test('the list of what is unpublished says when one is set to go back', async (t) => {
+  const { store, list, open, add, row } = await desk(t);
+  const { id } = add('story', { title: 'Storm' });
+  assert.ok(unpublish(store, 'story', id).ok);
+  row(id);
+  assert.match(words(await open(`${list}?unpublished=1`)), /Storm, Unpublished \d+ \w+ \d{4} Goes out 16 Jan 2031, 06:00\./);
+  assert.match(words(await open(list)), /1 entry is unpublished\. Show it 1 entry is set to go out\./);
+});

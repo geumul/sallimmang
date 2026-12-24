@@ -100,7 +100,7 @@ import { notPut, removeSavesPage, saveGonePage, savePage, savesListPage, type Ap
 import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type Merged, type SentBox } from './entries.ts';
 import { markOf, valueMark } from './marks.ts';
 import { addPublished, addWaiting, bringBack, fixPublished, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish, type Seen as SeenEntry } from './publishing.ts';
-import { emptiedBy, publishAgainPage, unpublishPage, type Off } from './admin-unpublish.ts';
+import { emptiedBy, publishAgainPage, unpublishedListPage, unpublishPage, type Off } from './admin-unpublish.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { calledAfter, cut, entryName, listNames, textIn } from './entry-name.ts';
@@ -882,16 +882,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string; rank?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string; rank?: string; unpublished?: string; after?: string } }>(
     '/types/:key/entries',
     EDITOR,
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
       // The cursor is the `next` of the page before; anything else is not a cursor, so the newest page is shown.
-      const before = /^\d+$/.test(request.query.before ?? '') ? Number(request.query.before) : undefined;
-      const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
-      if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe === undefined ? undefined : { rank: /^[12]$/.test(request.query.rank ?? '') ? Number(request.query.rank) : 0, before: safe }));
+      const cursor = (text: string | undefined) => (/^\d+$/.test(text ?? '') && Number.isSafeInteger(Number(text)) ? Number(text) : undefined);
+      const safe = cursor(request.query.before);
+      const rank = Math.min(cursor(request.query.rank) ?? 0, 2);
+      if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe === undefined ? undefined : { rank, before: safe }));
+      if (type.publishing && request.query.unpublished === '1') return sendHtml(reply, 200, shownUnpublished(type, cursor(request.query.after)));
       // The form over the list says what to look for in its own names. That's an address to keep, once nothing's left to pick.
       let sent = new URLSearchParams(request.url.split('?').slice(1).join('?'));
       let finding: Finding | undefined;
@@ -935,6 +937,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         words,
         first: safe === undefined,
         waiting: type.publishing ? store.countWaiting(type.key) : 0,
+        unpublished: type.publishing ? store.countUnpublished(type.key) : 0,
         timed: type.publishing ? store.countTimed(type.key) : undefined,
         others: store.listTypes().length > 1,
       };
@@ -1359,6 +1362,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     });
     const { set, refused } = store.countTimed(type.key);
     return waitingListPage(type, rows, store.countWaiting(type.key), set + refused > 0, next);
+  }
+
+  // The ones that are off the site (#365), by the name they were last out with, as in the list of all.
+  function shownUnpublished(type: TypeRecord, after: number | undefined): Html {
+    const { unpublished, next } = store.listUnpublished(type.key, { limit: LIST_SHOWN, after });
+    const names = listNames(store, type, unpublished.map(({ entry }) => entry), 'every');
+    const rows = unpublished.map(({ entry, mark }, i) => ({ id: entry.id, name: names[i]!, mark, waiting: store.getWaiting(type.key, entry.id) !== undefined, timed: store.getTimed(entry.id) }));
+    return unpublishedListPage(type, rows, store.countUnpublished(type.key), next);
   }
 
   // The fields with something waiting, and the entry with that on top.

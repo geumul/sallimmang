@@ -26,7 +26,7 @@ import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
-import type { Off } from './admin-unpublish.ts';
+import { unpublishedList, type Off } from './admin-unpublish.ts';
 import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, underLabel, type Shot } from './admin-picture.ts';
 import { narrowedLine, narrowedTitle, narrowForm, dayOf, pointingLines, type Narrowed, type Pointing } from './admin-narrow.ts';
 import { everywhere } from './admin-everything.ts';
@@ -687,9 +687,10 @@ export function entryListPage(
   { names, details, waiting }: Omit<Listed, 'entries'>,
   total: number,
   // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
-  // `kept` is whether there are deleted entries to bring back. `waiting` is how many have changes that aren't published.
+  // `kept` is whether there are deleted entries to bring back. `waiting` is how many have changes that aren't published,
+  // `unpublished` how many are off the site.
   // `timed` is how many are set to go out, and how many couldn't (#225). `others`: there are other types to look in.
-  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; timed?: { set: number; refused: number }; others?: boolean },
+  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; unpublished?: number; timed?: { set: number; refused: number }; others?: boolean },
   // On a type with something to narrow by, when there's a form for it.
   narrowed?: Narrowed,
 ): Html {
@@ -726,6 +727,7 @@ ${
     ? ''
     : html`<p>${notes.waiting === 1 ? '1 entry has' : `${notes.waiting} entries have`} changes that aren't published. <a href="${waitingList(type.key)}">Show them</a></p>`
 }
+${notes.unpublished ? html`<p>${notes.unpublished === 1 ? '1 entry is' : `${notes.unpublished} entries are`} unpublished. <a href="${unpublishedList(type.key)}">Show ${notes.unpublished === 1 ? 'it' : 'them'}</a></p>` : ''}
 ${timedLine(notes.timed)}
 ${
   // With one page of entries there is nothing to look for that isn't on it.
