@@ -251,7 +251,9 @@ dl.sheet { padding-top: 0.75rem; }
 .rows li:has(> a):hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 /* Not flex: NVDA reads each flex item as a line of its own, so a row took two presses to get past. */
 .rows a { display: block; text-decoration: none; }
-.rows a.new { position: relative; display: inline-block; margin-top: 0.25rem; }
+/* A phone's tap target is 44px tall. Padding makes it, not the line, so the words stay one item for NVDA. */
+.rows a.new { position: relative; display: inline-block; margin-top: 0.25rem; padding: 0.6rem 0; min-height: 44px; box-sizing: border-box; }
+.types li > .fields { flex-basis: 100%; }
 .rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
 .rows li > a:first-child:focus-visible { outline: none; }
 .rows li > a:first-child:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 7px; }
@@ -391,8 +393,6 @@ function nav({ who, owner, here }: Late): Html {
 <ul role="list">
 ${link('/admin', 'Writing', ICONS.writing, here !== undefined && !setup)}
 ${owner ? link('/admin/setup', 'Setup', ICONS.setup, setup) : ''}
-${owner ? html`${link('/admin/tokens', 'Tokens', ICONS.tokens, here?.startsWith('/admin/tokens/') === true)}
-${link('/admin/people', 'People', ICONS.people, here?.startsWith('/admin/people/') === true)}` : ''}
 ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hush">Logged in with: </span>Server password</li>` : html`<li><span class="hush">Logged in as </span>${who.person}</li>`}
 <li>
 <form method="post" action="/admin/logout"><button>${ICONS.out}Log out</button></form>
@@ -409,7 +409,6 @@ export function writingPage(types: TypeRecord[], notes: { passwordSet?: boolean 
     ({ owner, who }) => html`<h1>Writing</h1>
 ${notes.passwordSet ? status('Your password is set.') : ''}
 ${owner && who === undefined ? html`<p>Everyone who edits shares this password. Give each of them their own under <a href="/admin/people">People</a>.</p>` : ''}
-${find}
 ${
   types.length === 0
     ? owner
@@ -417,6 +416,8 @@ ${
 <p class="actions"><a href="/admin/setup" class="button main">Go to setup</a></p></div>`
       : html`<p>Nothing to write yet. An owner sets it up.</p>`
     : html`${types.length <= 4 ? html`<p class="actions">${types.map((type, i) => html`<a href="/admin/types/${type.key}/entries/new" class="button${i === 0 ? ' main' : ''}">New ${type.label}</a>`)}</p>` : ''}
+${find}
+<h2>Everything</h2>
 <ul class="rows types" role="list">${types.map(
         (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a>${types.length > 4 ? html` <a class="new" href="/admin/types/${type.key}/entries/new">New<span class="hush"> ${type.label}</span></a>` : ''}</li>`,
       )}</ul>`
@@ -433,21 +434,24 @@ export function setupPage(types: TypeRecord[], notes: { loaded?: boolean } = {})
 ${notes.loaded ? status('Loaded.') : ''}
 ${who === undefined ? html`<p>Everyone who edits shares this password. Give each of them their own under <a href="/admin/people">People</a>.</p>` : ''}
 <h2>What you keep</h2>
+<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>
 ${
   types.length === 0
     ? html`<p>No types yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then add them.</p>`
-    : html`<ul class="rows types" role="list">${types.map(
-        (type) => html`<li><a href="/admin/types/${type.key}">${type.label}</a>${
-          type.fields.some((field) => !field.hidden)
-            ? html`<br><span class="hush">Fields: </span><span class="quiet">${type.fields.filter((field) => !field.hidden).map((field) => field.label).join(', ')}</span>`
-            : ''
-        }</li>`,
-      )}</ul>
-${types.length === 0 ? '' : html`<p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`}`
+    : html`<ul class="rows types" role="list">${types.map((type) => {
+        const visible = type.fields.filter((field) => !field.hidden);
+        const more = visible.length > 3 ? ` and ${visible.length - 3} more` : '';
+        return html`<li><a href="/admin/types/${type.key}">${type.label}</a>${
+          visible.length === 0 ? '' : html`<p class="fields">Fields: ${visible.slice(0, 3).map((field) => field.label).join(', ')}${more}</p>`
+        }</li>`;
+      })}</ul>
+<p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`
 }
-<p class="actions"><a href="/admin/new-type" class="button main">Make a type</a> <a href="/admin/load-types">Load types from a file</a></p>
 <h2>Who gets in</h2>
-<p><a href="/admin/people">People</a> and <a href="/admin/tokens">Tokens</a>.</p>`,
+<ul class="rows" role="list">
+<li><a href="/admin/people"><b>People</b> <span class="quiet">Everyone who logs in</span></a></li>
+<li><a href="/admin/tokens"><b>Tokens</b> <span class="quiet">For apps and scripts</span></a></li>
+</ul>`,
     true,
   );
 }
