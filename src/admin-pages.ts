@@ -2,6 +2,7 @@
 // reaches the page unescaped. Works without JavaScript: only the box for formatted text
 // has any (box.ts), and there's a plain one under it.
 
+import { ICONS, MARK } from './admin-icons.ts';
 import { SETTINGS, settingsFolded, settingsFor, type FieldSettings, type SettingName } from './field-settings.ts';
 import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
@@ -106,19 +107,30 @@ const KIND_RULES = html`${SETTINGS.map((setting) =>
 // The one place a stylesheet is written. It's a constant, so it's marked as already-safe markup.
 // Colours are named once, at the top: a rule below never writes one of its own, or dark mode misses it.
 const CSS = html`
-:root { color-scheme: light dark; --ground: #f5f4ef; --surface: #fff; --ink: #1c2324; --muted: #556062; --line: #d8dcd7; --edge: #737e80; --accent: #0d5c63; --on-accent: #fff; --danger: #a40000; --ok: #1c6b1c; }
+:root { color-scheme: light dark; --ground: #f5f4ef; --surface: #fff; --ink: #1c2324; --muted: #556062; --line: #d8dcd7; --edge: #737e80; --accent: #0d5c63; --on-accent: #fff; --danger: #a40000; --ok: #1c6b1c; --water: #0d5c63; --on-water: #fff; }
 @media (prefers-color-scheme: dark) {
-:root { --ground: #121718; --surface: #1b2223; --ink: #e7ecea; --muted: #a6b1b1; --line: #333e3f; --edge: #758486; --accent: #7fcfcf; --on-accent: #062628; --danger: #ff8f85; --ok: #85d18f; }
+:root { --ground: #121718; --surface: #1b2223; --ink: #e7ecea; --muted: #a6b1b1; --line: #333e3f; --edge: #758486; --accent: #7fcfcf; --on-accent: #062628; --danger: #ff8f85; --ok: #85d18f; --water: #0f3438; --on-water: #e7ecea; }
 }
 body { overflow-wrap: anywhere; font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; background: var(--ground); color: var(--ink); }
-header { background: var(--surface); border-bottom: 1px solid var(--line); }
+header { position: relative; background: var(--water); color: var(--on-water); --behind: var(--water); }
+/* The net: a scalloped edge under the water. */
+header::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 7px; background: radial-gradient(circle at 50% 0, var(--water) 6px, transparent 7px) 0 0 / 16px 7px repeat-x; pointer-events: none; }
 header > div, main, footer { box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: 0.5rem 1rem; }
 header > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.5rem; }
-header p { margin: 0.5rem 0; font-weight: 700; }
-header p a { color: var(--ink); text-decoration: none; }
-header button { border-color: var(--edge); color: var(--ink); font-weight: 400; }
+header p { margin: 0.25rem 0; }
+header a { color: var(--on-water); }
+header p a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; font: 700 1.3rem/1 ui-serif, Georgia, serif; text-decoration: none; }
+header nav a { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2.75rem; text-decoration: none; }
+header nav a:hover { text-decoration: underline; }
+header nav a[aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; }
+header button { gap: 0.35rem; background: transparent; border-color: color-mix(in srgb, var(--on-water) 60%, transparent); color: var(--on-water); font-weight: 400; }
+header :focus-visible { outline-color: var(--on-water); }
+.icon { width: 1.15em; height: 1.15em; flex: none; }
+/* On a phone the words and Log out need the one line. */
+@media (max-width: 30rem) { header nav ul { gap: 0 1.1rem; } header nav .icon { display: none; } }
 main { padding-top: 1rem; padding-bottom: 3rem; }
 footer { color: var(--muted); font-size: 0.9rem; }
+h1, h2, .rows b { font-family: ui-serif, Georgia, serif; }
 h1 { font-size: 1.75rem; line-height: 1.25; margin: 0.5rem 0 1rem; }
 h2 { font-size: 1.25rem; margin: 2rem 0 0.5rem; }
 a { color: var(--accent); text-underline-offset: 0.2em; }
@@ -263,7 +275,8 @@ const KIND_NAMES: Record<string, string> = {
 // What a page only knows when it's sent, see sendHtml: the nightly copies, and whose login it is. `who` is a person's name,
 // 'server password', or absent as long as there are no people to tell apart.
 // `owner` is whether to show what only an owner can do.
-export type Late = { copies: CopyNotes; who?: { person: string } | 'server password'; owner: boolean };
+// `here` is the route the page answers, absent when there's none.
+export type Late = { copies: CopyNotes; who?: { person: string } | 'server password'; owner: boolean; here?: string };
 
 export function layout(title: string, body: Html | ((late: Late) => Html), signedIn: boolean): Html {
   const write = (late: Late) => html`<!doctype html>
@@ -272,12 +285,13 @@ export function layout(title: string, body: Html | ((late: Late) => Html), signe
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · sallimmang admin</title>
+<link rel="icon" href="/admin/icon.svg" type="image/svg+xml">
 <style>${CSS}</style>
 </head>
 <body>
 <header>
 <div>
-<p><a href="/admin">sallimmang admin</a></p>
+<p><a href="/admin">${MARK}sallimmang</a></p>
 ${signedIn ? nav(late) : ''}
 </div>
 </header>
@@ -333,15 +347,21 @@ function dayAndTime(at: Date): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}, ${time}`;
 }
 
-function nav({ who, owner }: Late): Html {
+function nav({ who, owner, here }: Late): Html {
+  // Which of the three somebody is in. The page itself, or something under it: a screen reader says which.
+  const link = (to: string, name: string, icon: Html): Html => {
+    const inside = to === '/admin' ? here !== undefined && !/^\/admin\/(tokens|people)\b/.test(here) : here?.startsWith(`${to}/`);
+    const current = here === to ? html` aria-current="page"` : inside ? html` aria-current="true"` : '';
+    return html`<li><a href="${to}"${current}>${icon}${name}</a></li>`;
+  };
   return html`<nav aria-label="Admin">
 <ul role="list">
-<li><a href="/admin">Types</a></li>
-${owner ? html`<li><a href="/admin/tokens">Tokens</a></li>
-<li><a href="/admin/people">People</a></li>` : ''}
+${link('/admin', 'Types', ICONS.types)}
+${owner ? html`${link('/admin/tokens', 'Tokens', ICONS.tokens)}
+${link('/admin/people', 'People', ICONS.people)}` : ''}
 ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hush">Logged in with: </span>Server password</li>` : html`<li><span class="hush">Logged in as </span>${who.person}</li>`}
 <li>
-<form method="post" action="/admin/logout"><button>Log out</button></form>
+<form method="post" action="/admin/logout"><button>${ICONS.out}Log out</button></form>
 </li>
 </ul>
 </nav>`;
