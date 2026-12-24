@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openStore, type Store } from '../src/store.ts';
-import { createEntry, updateEntry } from '../src/entries.ts';
+import { createEntry, doubledRefusal, updateEntry } from '../src/entries.ts';
 import { readPaste } from '../src/paste.ts';
 import { sentBoxes } from '../src/admin-entries.ts';
 import { readTypeFile, writeTypeFile } from '../src/type-file.ts';
@@ -201,9 +201,40 @@ test('ticking refuses doubles already there, names them, and changes no entry', 
   const two = createEntry(store, 'article', { title: 'Two', web_address: 'budget' });
   assert.ok(one.ok && two.ok);
   const refusal = refusedWith(tickAddress(store));
-  assert.match(refusal, /2 entries have a value that another one has too\. Change them, then tick it\. "budget": 2 entries/);
+  assert.match(refusal, /2 entries have a value that another one has too\. Change them, then tick it\./);
   assert.equal(store.getType('article')?.fields.some((field) => field.unique === true), false);
   assert.equal(store.getEntry('article', one.entry.id)?.data.web_address, 'budget ');
+  store.close();
+});
+
+test('ticking names each doubled value with its entries, grouped, and the bringing-back line says what was held', () => {
+  const store = fresh();
+  makeWebsite(store);
+  const a = createEntry(store, 'article', { title: 'Council', web_address: 'council-meeting' });
+  const b = createEntry(store, 'article', { title: 'Council again', web_address: 'council-meeting' });
+  const c = createEntry(store, 'article', { title: 'Budget', web_address: 'budget' });
+  const d = createEntry(store, 'article', { title: 'Budget too', web_address: 'budget' });
+  assert.ok(a.ok && b.ok && c.ok && d.ok);
+  const result = tickAddress(store);
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.deepEqual(result.groups?.map((group) => group.value).sort(), ['budget', 'council-meeting']);
+  const council = result.groups?.find((group) => group.value === 'council-meeting');
+  assert.deepEqual([...(council?.entries ?? [])].sort(), [a.entry.id, b.entry.id].sort());
+  assert.equal(result.moreGroups, 0);
+  assert.deepEqual(result.entries, []);
+  store.close();
+});
+
+test('bringing back an entry whose value another one holds now says what was held', () => {
+  const store = fresh();
+  makeWebsite(store);
+  assert.ok(changeType(store, 'article', { version: latest(store, 'article'), label: 'Article', fields: [title, { ...address, unique: true }] }).ok);
+  assert.ok(createEntry(store, 'article', { title: 'Budget', web_address: 'budget' }).ok);
+  const back = doubledRefusal(store, store.getType('article')!, { title: 'Back', web_address: 'budget' }, undefined, true);
+  if (!back || back.ok || back.reason !== 'invalid') throw new Error('expected a refusal naming the field');
+  assert.match(back.message, /^Not saved: 1 field needs fixing\.$/);
+  assert.match(back.fields[0]!.message, /^"Web address" was "budget", which another Article has now: Budget\. Change it here, or change that one first\.$/);
   store.close();
 });
 

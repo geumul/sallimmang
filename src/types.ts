@@ -76,6 +76,10 @@ export type Refusal = {
   // `entries` holds the ids of the entries that stop the change, so a screen can link them. Empty
   // when the refusal is not about entries.
   entries: string[];
+  // A "No two the same" tick refused over values held by more than one entry: each value with the entries that hold it
+  // (at most NOTICE_ENTRIES of them, the rest counted in `more`), and the values past the first twenty in `moreGroups`.
+  groups?: { value: string; entries: string[]; more: number }[];
+  moreGroups?: number;
   // The parts of the form the message is about. Empty when it is about the whole form, like a stale save.
   pointers: Pointer[];
   // Publishing can't be turned off yet: the entries are the ones with something waiting.
@@ -790,14 +794,15 @@ function doubledValues(store: Store, type: string, field: FieldDef): Refusal | u
   const doubled = [...groups].filter(([, ids]) => ids.length > 1);
   if (doubled.length === 0) return undefined;
   const count = doubled.reduce((sum, [, ids]) => sum + ids.length, 0);
-  const lines = doubled.slice(0, 20).map(([value, ids]) => `"${value}": ${ids.length} entries`);
-  const more = doubled.length > 20 ? ` and ${doubled.length - 20} more` : '';
+  // The page lists each value with its entries (`groups`), so the message doesn't repeat them.
   return {
     ok: false,
     message:
       `"${field.label}" can't be "No two the same" yet: ${count === 1 ? '1 entry has' : `${count} entries have`} a value that ` +
-      `another one has too. Change them, then tick it. ${lines.join('; ')}${more}`,
-    entries: shown(doubled.flatMap(([, ids]) => ids)),
+      'another one has too. Change them, then tick it.',
+    entries: [],
+    groups: doubled.slice(0, 20).map(([value, ids]) => ({ value, entries: shown(ids), more: Math.max(0, ids.length - 20) })),
+    moreGroups: Math.max(0, doubled.length - 20),
     pointers: [],
   };
 }
