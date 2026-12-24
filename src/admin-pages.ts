@@ -433,7 +433,7 @@ ${
       ? html`<div class="sheet"><p>Nothing to write yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then start writing.</p>
 <p class="actions"><a href="/admin/setup" class="button main">Go to setup</a></p></div>`
       : html`<p>Nothing to write yet. An owner sets it up.</p>`
-    : html`${types.length <= 4 ? html`<p class="actions">${types.map((type, i) => html`<a href="/admin/types/${type.key}/entries/new" class="button${i === 0 ? ' main' : ''}">${ICONS.plus}New ${type.label}</a>`)}</p>` : ''}
+    : html`${types.length <= 4 ? html`<p class="actions">${types.map((type) => html`<a href="/admin/types/${type.key}/entries/new" class="button">${ICONS.plus}New ${type.label}</a>`)}</p>` : ''}
 ${find}
 ${waiting.length === 0 ? '' : html`<h2>Not published yet</h2>
 <ul class="rows" role="list">${waiting.map(
