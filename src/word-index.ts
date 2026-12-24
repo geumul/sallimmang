@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { dayTimeShown } from './day-time.ts';
-import { namingFields, textIn } from './entry-name.ts';
+import { hasWords, namingFields, textFields, textIn, titleIn } from './entry-name.ts';
 import { wordsOfRich } from './rich-text.ts';
 import { folded, NO_SPACES, otherForms } from './search.ts';
 import type { Entry, FieldDef, Filter, Store, TypeRecord } from './store.ts';
@@ -32,8 +32,8 @@ const typeMark = (type: string) => `\ue000t${keyed(type)}`;
 const choiceMark = (field: string, choice: string) => `\ue000c${keyed(field)}\ue000${keyed(choice)}`;
 // On an entry with something longer than a word gets, like a picture pasted as text. That isn't kept, so such an entry could have anything.
 const LONG_MARK = '\ue000l';
-// What an entry may be called by (#238): the words of each of its short fields once more, a whole one of them, and which text fields
-// are filled.
+// What an entry may be called by (#238, #272): the words of each of its short fields once more and of the start of its long ones, a whole
+// one of the short, and which text fields are filled.
 const nameMark = (field: string, word: string) => `\ue000n${keyed(field)}\ue000${word}`;
 const LONG_NAME_MARK = '\ue000m';
 const wholeMark = (name: string) => `\ue000e${createHash('sha256').update(folded(name.trim())).digest('hex').slice(0, 16)}`;
@@ -128,7 +128,7 @@ export class WordIndex {
   could(type: TypeRecord, words: readonly string[], where: readonly Filter[] = []): Asking | undefined {
     try {
       if (!this.#ready()) return undefined;
-      const every = this.#everyWord(type, words);
+      const every = words.map((word) => this.#waysTo(type, word, 0)).filter((ways) => ways !== 'any');
       return every.length === 0 ? undefined : this.#asking([...this.#ofThese(type, where), ...every]);
     } catch {
       this.#drop();
@@ -136,32 +136,27 @@ export class WordIndex {
     }
   }
 
-  // Of those, the ones that could have every word where a word of their name starts (#272). `nameless` don't have the field that would
-  // name them, so those could be called anything. Undefined also for a type that's called by something long, or has no text.
-  called(type: TypeRecord, words: readonly string[], where: readonly Filter[] = []): { some: Asking; nameless: Asking } | undefined {
+  // Of those, the ones that could have every word where a word starts in the first text they have (#272): one asking for each field
+  // that may be. Undefined when it can't say.
+  titled(type: TypeRecord, words: readonly string[], where: readonly Filter[] = []): Asking[] | undefined {
     try {
-      const by = namingFields(type);
-      if (!by || !this.#ready()) return undefined;
-      const these = this.#ofThese(type, where);
-      const starting = words.flatMap((word) =>
-        this.#nameHas(by.all, [word, ...(word.length <= 30 ? otherForms(word) : [])].map((one) => {
-          const pieces = piecesOf(one);
-          // A word that has more after it is all of a word there too.
-          return pieces.map((piece, i) => (i < pieces.length - 1 ? (this.#knownNamed.has(piece) ? [piece] : []) : this.#startingWith(piece)));
-        })),
-      );
-      return {
-        some: this.#asking([...these, [[[filledMark(by.text.key)]]], ...starting]),
-        nameless: this.#asking([...these, ...this.#everyWord(type, words)], filledMark(by.text.key)),
-      };
+      if (!this.#ready()) return undefined;
+      const texts = textFields(type);
+      // An entry always has one that's required, so nothing after it comes first.
+      const last = texts.findIndex((field) => field.required);
+      return texts.slice(0, last < 0 ? undefined : last + 1).map(({ key }, i) => {
+        const starting = words.flatMap((word): Way[][] => {
+          const forms = [word, ...(word.length <= 30 ? otherForms(word) : [])].map(piecesOf);
+          if (forms.some((pieces) => pieces.length === 0)) return [];
+          // A piece that has more after it is all of a word there too.
+          return [[...forms.map((pieces) => pieces.map((piece, n) => [`${nameMark(key, piece)}${n === pieces.length - 1 ? '*' : ''}`])), [[LONG_NAME_MARK]]]];
+        });
+        return this.#asking([...this.#ofThese(type, where), [[[filledMark(key)]]], ...starting], texts.slice(0, i).map((one) => filledMark(one.key)));
+      });
     } catch {
       this.#drop();
       return undefined;
     }
-  }
-
-  #everyWord(type: TypeRecord, words: readonly string[]): Way[][] {
-    return words.map((word) => this.#waysTo(type, word, 0)).filter((ways) => ways !== 'any');
   }
 
   #ofThese(type: TypeRecord, where: readonly Filter[]): Way[][] {
@@ -172,18 +167,6 @@ export class WordIndex {
     return [typeMark(type.key), ...marks].map((mark) => [[[mark]]]);
   }
 
-  // One word of what's looked for, in one of these fields: any of `ways`, and each is the words there are for its pieces. None when
-  // nearly every name could have it, and then it's not asked for.
-  #nameHas(fields: readonly FieldDef[], ways: readonly string[][][]): Way[][] {
-    const asked = ways.map((parts) => parts.filter((some) => some.length <= MOST_WORDS));
-    if (asked.some((parts) => parts.length === 0)) return [];
-    const there = asked.filter((parts) => parts.every((some) => some.length > 0));
-    return [[
-      ...there.flatMap((parts) => fields.map(({ key }) => parts.map((some) => some.map((word) => nameMark(key, word))))),
-      [[LONG_NAME_MARK]],
-    ]];
-  }
-
   // The same for finding one by its name (find.ts), and `name` is all that was typed. `whole` could be called exactly that and `some`
   // could have the words in their name. `nameless` don't have the field that would name them, so those could be called anything.
   // Undefined also for a type that's called by something long.
@@ -192,11 +175,16 @@ export class WordIndex {
       const by = namingFields(type);
       if (!by || !this.#ready()) return undefined;
       const filled = [[[typeMark(type.key)]], [[filledMark(by.text.key)]]].map((way) => [way]);
-      const every = words.flatMap((word) => this.#nameHas(by.all, [piecesOf(word).map((piece) => this.#with(piece, false, this.#allNamed))]));
+      const every = words.flatMap((word): Way[][] => {
+        const parts = piecesOf(word).map((piece) => this.#with(piece, false, this.#allNamed)).filter((some) => some.length <= MOST_WORDS);
+        if (parts.length === 0) return [];
+        const there = parts.every((some) => some.length > 0) ? by.all : [];
+        return [[...there.map(({ key }) => parts.map((some) => some.map((one) => nameMark(key, one)))), [[LONG_NAME_MARK]]]];
+      });
       return {
         whole: this.#asking([...filled, [[[wholeMark(name)]]]]),
         some: this.#asking([...filled, ...every]),
-        nameless: this.#asking([[[[typeMark(type.key)]]]], filledMark(by.text.key)),
+        nameless: this.#asking([[[[typeMark(type.key)]]]], [filledMark(by.text.key)]),
       };
     } catch {
       this.#drop();
@@ -210,7 +198,7 @@ export class WordIndex {
     return this.#words !== undefined && this.#low === 0;
   }
 
-  #asking(every: readonly (readonly Way[])[], lacking?: string): Asking {
+  #asking(every: readonly (readonly Way[])[], lacking: readonly string[] = []): Asking {
     return (before, limit) => {
       try {
         // Closed or emptied while the search was letting others go first.
@@ -275,7 +263,6 @@ export class WordIndex {
       else if (kind === 'picture') texts.push((entry.data[key] as PictureRef).description ?? '');
       else if (kind !== 'yes_no') texts.push(kind === 'date_time' ? dayTimeShown(stored) : stored);
       if (kind !== 'text' && kind !== 'number' && kind !== 'date' && kind !== 'date_time') continue;
-      if (kind === 'text') marks.push(filledMark(key));
       names.push({ key, name: texts.at(-1)! });
     }
     const words = new Set(piecesOf(folded(`${texts.join('\n')}\n${wordsOfRich(formatted.join('\n'))}`)));
@@ -292,6 +279,13 @@ export class WordIndex {
       fresh += `${word}\n`;
     }
     this.#all += fresh;
+    for (const field of type.fields.filter(hasWords)) {
+      const title = titleIn(field, entry.data);
+      if (title === '') continue;
+      marks.push(filledMark(field.key));
+      // Those of a short one are all in it already, below.
+      if (field.kind !== 'text') for (const word of piecesOf(folded(title))) marks.push(word.length > LONGEST_WORD ? LONG_NAME_MARK : nameMark(field.key, word));
+    }
     for (const { key, name } of names) {
       marks.push(wholeMark(name));
       for (const word of piecesOf(folded(name))) {
@@ -338,17 +332,6 @@ export class WordIndex {
     }
     ways.push([[...marks, LONG_MARK]]);
     return ways;
-  }
-
-  // The words there are in names that start with this.
-  #startingWith(piece: string): string[] {
-    const found: string[] = [];
-    for (let at = this.#allNamed.indexOf(`\n${piece}`); at >= 0 && found.length <= MOST_WORDS; ) {
-      const end = this.#allNamed.indexOf('\n', at + 1);
-      found.push(this.#allNamed.slice(at + 1, end));
-      at = this.#allNamed.indexOf(`\n${piece}`, end);
-    }
-    return found;
   }
 
   // The words there are with this in them, or that have it where a word ends: before a number counts too, see wantedFor.

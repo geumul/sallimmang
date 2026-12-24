@@ -41,11 +41,13 @@ export class StoreWords {
     }
   }
 
-  // The numbers of the entries that have `every` one of these and not `lacking`, below `before`, the highest first.
-  find(every: readonly (readonly Way[])[], before: number, limit: number, lacking?: string): number[] {
+  // The numbers of the entries that have `every` one of these and none of `lacking`, below `before`, the highest first. A word with
+  // a * after it is the start of one.
+  find(every: readonly (readonly Way[])[], before: number, limit: number, lacking: readonly string[] = []): number[] {
+    const quoted = (word: string) => (word.endsWith('*') ? `"${word.slice(0, -1)}" *` : `"${word}"`);
     const any = (parts: readonly string[], between: string) => (parts.length === 1 ? parts[0]! : `(${parts.join(between)})`);
-    const query = every.map((ways) => any(ways.map((way) => any(way.map((some) => any(some.map((word) => `"${word}"`), ' OR ')), ' AND ')), ' OR ')).join(' AND ');
-    return (this.#find.all(lacking === undefined ? query : `(${query}) NOT "${lacking}"`, before, limit) as { seq: number }[]).map(({ seq }) => seq);
+    const query = every.map((ways) => any(ways.map((way) => any(way.map((some) => any(some.map(quoted), ' OR ')), ' AND ')), ' OR ')).join(' AND ');
+    return (this.#find.all(lacking.length === 0 ? query : `(${query}) NOT (${lacking.map(quoted).join(' OR ')})`, before, limit) as { seq: number }[]).map(({ seq }) => seq);
   }
 
   close(): void {

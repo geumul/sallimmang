@@ -7,7 +7,7 @@
 // see why the entry was found.
 
 import { dayTimeShown } from './day-time.ts';
-import { namesOf, textIn } from './entry-name.ts';
+import { namesOf, textFields, textIn, titleIn } from './entry-name.ts';
 import { MARKS_BETWEEN, wordsOfRich } from './rich-text.ts';
 import type { Data, Entry, EntryPage, FieldDef, Filter, Placed, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
@@ -62,15 +62,15 @@ function wantedFor(word: string): Wanted {
 export const NO_SPACES = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((script) => `\\p{sc=${script}}`).join('');
 const IN_A_WORD = `[[\\p{L}\\p{M}\\p{N}]--[${NO_SPACES}]]`;
 
-// Whether each of these words starts a word in a name (#272), folded both: "bert" does in "Storm Bert" and doesn't in "Gilberto". In
+// Whether each of these words starts a word in a title (#272), folded both: "bert" does in "Storm Bert" and doesn't in "Gilberto". In
 // writing without spaces nobody can tell where a word starts, so there anywhere will do. The other forms of a word count as they do above.
-function startingIn(words: readonly string[]): (name: string) => boolean {
+function startingIn(words: readonly string[]): (title: string) => boolean {
   const wanted = words.map((word) => {
     const forms = (word.length <= 30 ? otherForms(word) : []).map((form) => `${form}(?![\\p{L}\\p{M}])`);
     const start = new RegExp(`^${IN_A_WORD}`, 'v').test(word) ? `(?<!${IN_A_WORD})` : '';
     return new RegExp(`${start}(?:${[word.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'), ...forms].join('|')})`, 'v');
   });
-  return (name) => wanted.every((one) => one.test(name));
+  return (title) => wanted.every((one) => one.test(title));
 }
 
 // Korean can be stored as whole syllables or as their letters. They look the same, so they're found the same.
@@ -127,16 +127,16 @@ const INDEXED_AT_MOST = 2000;
 const NUMBERS_AT_ONCE = 5000;
 // Of the ones the index says are called something, nearly all are.
 const NAMED_AT_ONCE = 50;
-// How far into a name is looked. A name can be all of an article.
-const NAME_LONGEST = 300;
-// The two halves of a list with words in it: those that are called that, and the rest.
-const CALLED = '1';
+// The two halves of a list with words in it: those that have them in their title, and the rest.
+const TITLED = '1';
 const REST = '2';
 
 type Wanted = { could: (text: string) => boolean; couldMarked: (text: string) => boolean; isIn: (text: string) => boolean };
 
 // One page of the entries that have all the words and fit all of `where` (#236), newest saved first, or with `by` the lowest value
-// in that field first. With words and no `by`, those with every word at the start of a word in their name come before the rest (#272).
+// in that field first. With words and no `by`, those with every word at the start of a word in their title come before the rest (#272): the
+// first text they have. That's their name, except that a name can also be a day or what an entry points at, and most that have the words
+// there would come first anyway.
 // Either can be none. It reads entries only until the page is full, so a common word is quick; a word that's
 // nowhere reads them all. With an index it reads only those that could have the words, as long as the index can say.
 //
@@ -157,19 +157,20 @@ export async function searchEntries(
   const { limit, gone, where = [], by } = options;
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   const wanted = words.map(folded).map(wantedFor);
-  const inName = by === undefined && words.length > 0 ? startingIn(words.map(folded)) : undefined;
+  const texts = textFields(type);
+  const inTitle = by === undefined && words.length > 0 && texts.length > 0 ? startingIn(words.map(folded)) : undefined;
+  const titleOf = (entry: Entry) => texts.map((field) => titleIn(field, entry.data)).find((title) => title !== '') ?? '';
   // Those that fit, each with its place.
   const thatFit = (some: readonly Placed[]): Found[] => {
     const these = some.filter(({ entry }) => fits(entry.data, where));
     const fit = wanted.length === 0 ? these : matching(store, fields, wanted, these);
-    const names = inName && namesOf(store, type, fit.map(({ entry }) => entry), 'every', NAME_LONGEST);
-    return fit.map(({ entry, seq, created }, i) => {
+    return fit.map(({ entry, seq, created }) => {
       if (by !== undefined) return { entry, place: { at: textIn(entry.data, by), n: created } };
-      return { entry, place: { at: inName ? (inName(folded(names![i]![0] ?? '')) ? CALLED : REST) : '', n: seq } };
+      return { entry, place: { at: inTitle ? (inTitle(folded(titleOf(entry))) ? TITLED : REST) : '', n: seq } };
     });
   };
-  const at = inName && options.at !== CALLED ? REST : (options.at ?? '');
-  const start: Place | undefined = options.before === undefined ? undefined : { at: by === undefined && !inName ? '' : at, n: options.before };
+  const at = inTitle && options.at !== TITLED ? REST : (options.at ?? '');
+  const start: Place | undefined = options.before === undefined ? undefined : { at: by === undefined && !inTitle ? '' : at, n: options.before };
 
   const newest = store.lastSave();
   // Reads these until there are more than a page of those at `half`, no more of either than that, or 'gone' or 'unknown'. What's
@@ -181,7 +182,7 @@ export async function searchEntries(
       // What's saved since then is for later: it may be somewhere else by now, and the next page would start there.
       for (const one of thatFit(some.filter(({ seq }) => seq <= newest))) {
         if (start && inOrder(start, one.place) >= 0) continue;
-        const which = inName && one.place.at;
+        const which = inTitle && one.place.at;
         const list = kept.get(which) ?? [];
         if (list.length <= limit) kept.set(which, [...list, one]);
       }
@@ -194,20 +195,16 @@ export async function searchEntries(
   const turns = (from?: Place) => inTurn(store, type, fields, words.map(folded), { start: from, limit, index: options.index, where, by });
 
   let found: Found[] | undefined;
-  if (inName && start?.at !== REST) {
-    // The index knows who could be called this. Then the rest is only looked at if those don't fill the page.
-    const asked = options.index?.called(type, words.map(folded), where);
-    const below = start?.n ?? newest + 1;
-    const lists: Found[] = [];
-    for (const ask of asked ? [asked.some, asked.nameless] : []) {
-      const list = await read(untilNone(readAsked(store, ask, below)), CALLED);
+  if (inTitle && start?.at !== REST) {
+    // The index knows which could have them in their title. Then the rest is only looked at if those don't fill the page.
+    found = [];
+    for (const ask of options.index?.titled(type, words.map(folded), where) ?? [() => undefined]) {
+      const list = await read(untilNone(readAsked(store, ask, start?.n ?? newest + 1)), TITLED);
       if (list === 'gone') return undefined;
-      if (list === 'unknown') break;
-      lists.push(...list);
-      if (ask !== asked!.nameless) continue;
-      found = lists;
+      found = list === 'unknown' ? undefined : [...found, ...list];
+      if (!found) break;
     }
-    if (found && found.filter(({ place }) => place.at === CALLED).length <= limit) {
+    if (found && found.filter(({ place }) => place.at === TITLED).length <= limit) {
       const rest = await read(turns(), REST);
       if (typeof rest === 'string') return undefined;
       found.push(...rest);
@@ -215,7 +212,7 @@ export async function searchEntries(
   }
   // Going down through all that have the words finds both halves. The first one isn't complete until the end.
   if (!found) {
-    const all = await read(turns(start?.at === CALLED ? undefined : start), inName && (start?.at ?? CALLED));
+    const all = await read(turns(start?.at === TITLED ? undefined : start), inTitle && (start?.at ?? TITLED));
     if (typeof all === 'string') return undefined;
     found = all;
   }
@@ -241,7 +238,7 @@ export async function searchEntries(
   return {
     entries: shown.map(({ entry }) => entry),
     next: next?.n ?? null,
-    at: next && (by !== undefined || inName) ? next.at : undefined,
+    at: next && (by !== undefined || inTitle) ? next.at : undefined,
     // With words in it, that would take reading them all.
     total: wanted.length > 0 || where.length === 0 ? undefined : store.countFitting(type.key, where) + unpublished.length,
   };
@@ -294,7 +291,7 @@ function waitingThatFit(store: Store, type: TypeRecord, thatFit: (some: readonly
     const [then] = thatFit([{ ...over, entry: { ...over.entry, version: 0, data: { ...over.entry.data, ...data } } }]);
     const [now] = then ? thatFit([over]) : [];
     // In order of a day it stays at the one that's published, also when it moves to an earlier one.
-    return then && (!now || (now.place.n === then.place.n && now.place.at === REST && then.place.at === CALLED)) ? [{ entry: over.entry, place: then.place }] : [];
+    return then && (!now || (now.place.n === then.place.n && now.place.at === REST && then.place.at === TITLED)) ? [{ entry: over.entry, place: then.place }] : [];
   });
   return [...thatFit(store.newEntries(type.key)), ...changed];
 }

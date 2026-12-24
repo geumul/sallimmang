@@ -112,6 +112,23 @@ export function namingFields(type: TypeRecord): { text: FieldDef; all: FieldDef[
   return { text, all: [...there.slice(0, there.indexOf(text)).filter((field) => MEASURED.has(field.kind)), text] };
 }
 
+// The fields with words, one of which is what somebody remembers an entry by.
+export function textFields(type: TypeRecord): FieldDef[] {
+  return type.fields.filter((field) => !field.hidden && hasWords(field));
+}
+
+export function hasWords(field: FieldDef): boolean {
+  return TEXTS.has(field.kind);
+}
+
+// How far into one of those is looked. It can be all of an article.
+const TITLE_LONGEST = 300;
+
+// What an entry has in one of those, as far as a title goes.
+export function titleIn(field: FieldDef, data: Data): string {
+  return cut(calledBy(field, textIn(data, field.key).trim()), TITLE_LONGEST);
+}
+
 // The text of every filled field of its own that could name an entry, in field order, choices last.
 function ownNames(type: TypeRecord, entry: Entry, most: number): { kind: string; text: string }[] {
   // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything. A reference is an id, and

@@ -347,11 +347,11 @@ test('a divider of stars, or brackets that never close, take no time to look thr
 });
 
 // Somebody who remembers the headline shouldn't have to go through what was saved since (#272).
-test('those with the words in their name come first, and only where a word starts', async (t) => {
+test('those with the words in their title come first, and only where a word starts', async (t) => {
   const { add, find } = world(t);
   const ana = add({ name: 'Bert Hall' }, 'person');
   for (const title of ['Storm Bert shuts the quay', '태풍이 온다', '東京に台風', 'Under-storms', "O'Brien wins"]) add({ title });
-  // Called after who it's with.
+  // Called after who it's with, and that isn't a title: it's among the rest.
   add({ cook: ana });
   for (const title of ['Albert at sea', 'Gilberto', 'The storming of it', 'Soup']) add({ title, method: 'The storms, and Bert. 태풍 台風 brien' });
   const finds: [string, string[]][] = [
@@ -367,5 +367,5 @@ test('those with the words in their name come first, and only where a word start
     if (text === 'storm bert') assert.deepEqual(titles, [first, then, 'The storming of it', 'Gilberto', 'Albert at sea']);
     assert.ok(titles.includes(then), text);
   }
-  assert.deepEqual((await find('BERT')).slice(0, 3), [undefined, 'Storm Bert shuts the quay', 'Soup']);
+  assert.deepEqual(await find('BERT'), ['Storm Bert shuts the quay', 'Soup', 'The storming of it', 'Gilberto', 'Albert at sea', undefined]);
 });
