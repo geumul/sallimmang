@@ -77,14 +77,16 @@ export function addWaiting(store: Store, typeKey: string, sent: Data, id?: strin
   });
 }
 
-// Publish on the form of a new entry: kept and published, or neither.
-export function addPublished(store: Store, typeKey: string, sent: Data, id?: string, by: Writer | null = null): Kept {
+// Publish on the form of a new entry: kept and published, or neither. `later` is Publish later (#225): it's kept if it could be
+// published, and waits. So it does if this form was sent before and has been given a time since.
+export function addPublished(store: Store, typeKey: string, sent: Data, id?: string, by: Writer | null = null, later = false): Kept {
   try {
     return store.transaction((): Kept => {
       const kept = addWaiting(store, typeKey, sent, id, by);
       // Nothing waiting: it was published already.
       if (!kept.ok || !kept.waiting) return kept;
-      const done = publish(store, typeKey, kept.id, { waiting: kept.waiting.version }, by);
+      const asking = later ? SOME_TIME : isTimed(store, kept.id) ? {} : undefined;
+      const done = publish(store, typeKey, kept.id, { waiting: kept.waiting.version }, by, asking);
       if (!done.ok) throw new TakenBack(done);
       return done;
     });
@@ -234,6 +236,17 @@ export function fixPublished(
 // `n` of its mark if it showed that it's unpublished.
 export type Seen = { waiting: number; entry?: number; unpublished?: number };
 
+export type Asking = { by?: string };
+
+// Whether it would go once a time is set for it, before anybody has said which: whatever it points at has till then.
+const SOME_TIME: Asking = { by: '9999-12-31T23:59:59.999Z' };
+
+// Whether it goes out by itself later than `now` (#225). Until then Publish asks first.
+export function isTimed(store: Store, id: string, now = new Date()): boolean {
+  const timed = store.getTimed(id);
+  return timed !== undefined && !timed.late && !timed.refused && timed.due > now.toISOString();
+}
+
 // Stricter than a Save on purpose: if any of `seen` has moved, somebody would send out what they haven't looked at. An
 // unpublished entry goes back by this and nothing else, with or without something waiting.
 export function publish(
@@ -242,11 +255,12 @@ export function publish(
   id: string,
   seen: Seen,
   by: Writer | null = null,
-  // Says whether it would go, and writes nothing. With `by`, whether it would at that moment (#225): a new entry it points at
-  // that's set to go out by then counts as published.
-  asking?: { by?: string },
+  // Says whether it would go, and writes nothing, not even the start of a transaction: a page asks this while it's made, and has to
+  // open while the file is in use. With `by`, whether it would at that moment (#225): a new entry it points at that's set to go out
+  // by then counts as published.
+  asking?: Asking,
 ): Kept {
-  return store.transaction((): Kept => {
+  const go = (): Kept => {
     const found = publishingType(store, typeKey);
     if (!found.ok) return found;
     const { type } = found;
@@ -316,7 +330,8 @@ export function publish(
     // Read in this transaction, so it can't have moved.
     if (!written.ok) throw new Error(`entry ${id} moved while it was being published`);
     return { ok: true, id };
-  });
+  };
+  return asking ? go() : store.transaction(go);
 }
 
 // Puts an earlier save's values on an unpublished entry (#295). An ordinary save would put them in `entry`, so here they wait
@@ -352,8 +367,8 @@ export function putBackWaiting(store: Store, typeKey: string, id: string, sent: 
 }
 
 // What the form's Publish came to. `already`: nothing differs from what apps get, so there was nothing to send out.
-// `asks`: it's unpublished (#295), so what was typed is saved and nothing went out. It would have: `publish` with this is what
-// the page that asks sends. `again`: the page said it was unpublished and it's been published since, so what was typed is saved,
+// `asks`: it's unpublished (#295), it has a time it goes out at (#225), or Publish later was pressed. So what was typed is saved and
+// nothing went out. It would have: `publish` with this is what the page that asks sends. `again`: the page said it was unpublished and it's been published since, so what was typed is saved,
 // and `waiting` says whether that left anything to publish.
 // `stale`: somebody saved since the page was opened. `apps-clash`: what apps get has been changed under a waiting box.
 export type Sent =
@@ -382,6 +397,8 @@ export function saveAndPublish(
   // No `entry` for a new one, which has never been published.
   seen: Seen,
   by: Writer | null = null,
+  // Publish later: saved, if it could be published.
+  later = false,
 ): Sent {
   try {
     return store.transaction((): Sent => {
@@ -394,10 +411,11 @@ export function saveAndPublish(
       if (!saved.waiting && !mark) return { ok: true, already: true };
       if (moved) throw new TakenBack({ ok: false, reason: 'stale' });
       const asks = { entry: seen.entry, waiting: saved.waiting?.version ?? 0, unpublished: mark?.n };
-      // For one that's unpublished it's only asked, so that nobody gets the question about what can't go out.
-      const done = publish(store, typeKey, id, asks, by, mark && {});
+      // Only asked then, so that nobody gets the question about what can't go out.
+      const asking = later ? SOME_TIME : mark || isTimed(store, id) ? {} : undefined;
+      const done = publish(store, typeKey, id, asks, by, asking);
       if (!done.ok) throw new TakenBack(done.reason === 'clash' ? { ...done, reason: 'apps-clash' } : done);
-      return mark ? { ok: true, asks } : { ok: true, already: false };
+      return asking ? { ok: true, asks } : { ok: true, already: false };
     });
   } catch (error) {
     if (error instanceof TakenBack) return error.refused;

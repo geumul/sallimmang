@@ -21,3 +21,16 @@ export function personTime(iso: string): string {
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
 }
+
+// On the server's clock, for what goes out at a time somebody picked on it (#225): "06:00", and "24 Dec 2026, 06:00". No UTC after it.
+export function clockTime(at: Date): string {
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
+export function clockDay(at: Date): string {
+  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}`;
+}
+
+export function clockDayTime(at: Date): string {
+  return `${clockDay(at)}, ${clockTime(at)}`;
+}

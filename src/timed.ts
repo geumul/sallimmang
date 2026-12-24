@@ -29,7 +29,7 @@ export function setTime(
   seen: SeenTime,
   by: Writer | null = null,
   now = new Date(),
-): { ok: true; timed: Timed } | Refused | { ok: false; reason: 'passed' | 'too-far' } {
+): { ok: true; timed: Timed } | Refused | { ok: false; reason: 'passed' } | { ok: false; reason: 'too-far' } {
   return store.transaction(() => {
     const due = momentOf(when);
     if (due <= now) return { ok: false, reason: 'passed' };
@@ -50,6 +50,32 @@ export function takeTimeOff(store: Store, id: string, n: number): boolean {
     store.removeTimed(id);
     return true;
   });
+}
+
+// How it is with a time, for a page. `going`: it goes out then, as things are now. `stuck`: it won't, and `why` is Publish's no by now.
+// `due`: it should be out and isn't yet. `late`: it went out, at `late`. `refused`: it couldn't, and `why` is what's still in the way,
+// if anything is. Writes nothing.
+export type TimeNow = { timed: Timed } & (
+  | { how: 'going' }
+  | { how: 'stuck'; why: Refused }
+  | { how: 'due' }
+  | { how: 'late'; late: string }
+  | { how: 'refused'; keys: string[]; why?: Refused }
+);
+
+export function timeNow(store: Store, id: string, now = new Date()): TimeNow | undefined {
+  const timed = store.getTimed(id);
+  if (!timed) return undefined;
+  if (timed.late) return { timed, how: 'late', late: timed.late };
+  const { type, due } = timed;
+  const seen = { waiting: store.getWaiting(type, id)?.version ?? 0, entry: store.getEntry(type, id)?.version, unpublished: store.getUnpublished(id)?.n };
+  if (timed.refused) {
+    const result = publish(store, type, id, seen, timed.by, {});
+    return { timed, how: 'refused', keys: timed.refused.keys, ...(result.ok ? {} : { why: result }) };
+  }
+  if (due <= now.toISOString()) return { timed, how: 'due' };
+  const result = publish(store, type, id, seen, timed.by, { by: due });
+  return result.ok ? { timed, how: 'going' } : { timed, how: 'stuck', why: result };
 }
 
 // What came of one. Undefined when there was nothing to do any more.

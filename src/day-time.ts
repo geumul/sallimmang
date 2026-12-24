@@ -43,3 +43,9 @@ export function momentOf(dayTime: string): Date {
   const second = new Date(first.getTime() + back);
   return back > 0 && second.getHours() === first.getHours() && second.getMinutes() === first.getMinutes() ? second : first;
 }
+
+// The other way round: what this machine's clock says at a moment, as it's stored.
+export function dayTimeAt(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${String(at.getFullYear()).padStart(4, '0')}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
+}

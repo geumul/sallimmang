@@ -2,23 +2,15 @@
 // and not in UTC like the other times on a page: those are when something happened, this is when somebody wants it.
 
 import { html, type Html } from './html.ts';
-import { MONTHS } from './person-time.ts';
+import { clockDay, clockDayTime, clockTime } from './person-time.ts';
 import type { Timed } from './store.ts';
 import { LATE } from './timed.ts';
-
-const hour = (d: Date): string => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-
-// "24 Dec 2026, 06:00".
-export function clockTime(moment: string | Date): string {
-  const d = new Date(moment);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hour(d)}`;
-}
 
 // For a row: "24 Dec, 06:00", with the year if it's another one.
 export function clockShort(moment: string | Date, now = new Date()): string {
   const d = new Date(moment);
-  const year = d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`;
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}, ${hour(d)}`;
+  const day = d.getFullYear() === now.getFullYear() ? clockDay(d).replace(/ \d+$/, '') : clockDay(d);
+  return `${day}, ${clockTime(d)}`;
 }
 
 // `set`: it goes when it's time. `stuck`: the time has passed and it's still tried, so something is in the way. `refused`: it
@@ -42,5 +34,5 @@ export function timedRow(timed: Timed | undefined, now = new Date()): Html | und
 // On a page that asks before something that takes the time off.
 export function timedLost(timed: Timed | undefined): Html | '' {
   if (!timed || timed.refused || timed.late !== undefined) return '';
-  return html`<p>It's set to go out <time datetime="${timed.due}">${clockTime(timed.due)}</time>. It won't after this.</p>`;
+  return html`<p>It's set to go out <time datetime="${timed.due}">${clockDayTime(new Date(timed.due))}</time>. It won't after this.</p>`;
 }

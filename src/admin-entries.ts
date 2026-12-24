@@ -17,15 +17,16 @@ import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { keptBy, linesUnder, placeholderBy } from './field-settings.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
-import { personTime } from './person-time.ts';
+import { clockDayTime, clockTime, personTime } from './person-time.ts';
 import { formattedOf, picturesIn, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
 import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT, UNSAVED_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type Timed, type TypeRecord, type Writer } from './store.ts';
-import { clockTime, timedLost } from './timed-words.ts';
+import { timedLost } from './timed-words.ts';
 import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
+import { listed, offersLater, savedLine, timeLines, type TimeShown } from './admin-timed.ts';
 import { unpublishedList, type Off } from './admin-unpublish.ts';
 import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, underLabel, type Shot } from './admin-picture.ts';
 import { narrowedLine, narrowedTitle, narrowForm, dayOf, pointingLines, type Narrowed, type Pointing } from './admin-narrow.ts';
@@ -186,6 +187,10 @@ export type EntryForm = {
   clash?: ClashShown;
   // Only on the own page of an entry whose type has publishing on.
   publishing?: Publishing;
+  // On that page and the one that fixes what's published: when it goes out by itself (#225), or what came of that.
+  time?: TimeShown;
+  // Said on the way back to it: when it went out, by a page from before then.
+  went?: Date;
   // Only on a page that puts an earlier save back, on such a type.
   apps?: Apps;
   // Bringing back one that was never published, with publishing off now: it goes to apps, and the page says so.
@@ -213,8 +218,6 @@ export type EntryForm = {
   fixing?: boolean;
   // On that form, the boxes that have a change waiting.
   under?: Publishing['boxes'];
-  // And when those are set to go out (#225).
-  goes?: string;
   // The entry has earlier saves to look at.
   earlier?: boolean;
   // Somebody else threw away changes of the reader's, and they're still there to bring back (#357).
@@ -881,6 +884,9 @@ export const BACK = {
   cleared: 'Earlier saves deleted.',
   unpublished: 'Saved, not published.',
   published: 'Published.',
+  // A time to go out (#225).
+  timeSet: "Time set. Apps don't get it until then.",
+  timeOff: 'No time set now. The changes are still waiting.',
   same: 'Nothing to publish. Apps already get what you see.',
   // For an unpublished entry (#295). `already` has the mark in it, and is said in notice().
   off: "Unpublished. Apps don't get it now. Check your site, in case it kept a copy.",
@@ -889,17 +895,19 @@ export const BACK = {
   putOff: "Put back, not published. Apps don't get it until you press Publish.",
   nothingOff: "Nothing to bring back. It's all here already.",
   sameOff: "Nothing new to save. Apps still don't get it.",
+  timeOffOff: 'No time set now. It stays unpublished.',
   again: 'It was published again after you opened this page, so apps get it now.',
   againSaved: 'It was published again after you opened this page, so apps get it now. Your changes are saved, not published.',
 };
 
 // What's said on the way back to an entry, as it is by then: the address stays when somebody reloads the page.
-const WHILE_OFF: Partial<Record<keyof typeof BACK, keyof typeof BACK>> = { now: 'nowOff', put: 'putOff', nothing: 'nothingOff', same: 'sameOff' };
+const WHILE_OFF: Partial<Record<keyof typeof BACK, keyof typeof BACK>> = { now: 'nowOff', put: 'putOff', nothing: 'nothingOff', same: 'sameOff', timeOff: 'timeOffOff' };
 export function backSaid(back: string | undefined, { off, waiting }: { off: boolean; waiting: boolean }): keyof typeof BACK | undefined {
   if (back === undefined || !Object.hasOwn(BACK, back)) return undefined;
   const said = back as keyof typeof BACK;
   if (off) return WHILE_OFF[said] ?? (['again', 'againSaved', 'fixed', 'fixedUnder'].includes(said) ? undefined : said);
-  if (said === 'off' || said === 'offAlready' || said === 'nowOff' || said === 'putOff' || said === 'nothingOff' || said === 'sameOff') return undefined;
+  if (said === 'off' || said === 'offAlready' || said === 'nowOff' || said === 'putOff' || said === 'nothingOff' || said === 'sameOff' || said === 'timeOffOff') return undefined;
+  if (said === 'timeOff' && !waiting) return undefined;
   if (said === 'fixed' || said === 'fixedUnder') return waiting ? 'fixedUnder' : 'fixed';
   return said === 'againSaved' && !waiting ? 'again' : said;
 }
@@ -907,7 +915,7 @@ export function backSaid(back: string | undefined, { off, waiting }: { off: bool
 function lostSaid(lost: EntryForm['lost'], way: 'out' | 'back'): string {
   if (!lost) return '';
   const who = lost.by === 'you' ? 'You' : `${lost.by.name.charAt(0).toUpperCase()}${lost.by.name.slice(1)}`;
-  return ` ${who} had set it to go ${way} ${clockTime(lost.due)}. It won't now.`;
+  return ` ${who} had set it to go ${way} ${clockDayTime(new Date(lost.due))}. It won't now.`;
 }
 
 // The one box at the top after a save, a Back or a merge. The other person's lines are inside it, after what was said,
@@ -915,7 +923,17 @@ function lostSaid(lost: EntryForm['lost'], way: 'out' | 'back'): string {
 function notice(form: EntryForm): Html | '' {
   if (form.moveDone) return html`<div role="status" tabindex="-1" autofocus><p>${form.moveDone}</p></div>`;
   const off = form.publishing?.off;
-  const said = form.saved ? 'Saved.' : form.back === 'offAlready' && off ? `It was already unpublished, since ${off.since}.${lostSaid(form.lost, 'back')}` : form.back ? `${BACK[form.back]}${form.back === 'off' ? lostSaid(form.lost, 'out') : ''}` : form.moved ? 'Nothing was saved from this page.' : undefined;
+  const said = form.went
+    ? `It went out at ${clockTime(form.went)} while you had this open.`
+    : form.saved
+      ? 'Saved.'
+      : form.back === 'offAlready' && off
+        ? `It was already unpublished, since ${off.since}.${lostSaid(form.lost, 'back')}`
+        : form.back
+          ? ((form.back === 'unpublished' && form.time && savedLine(form.time)) || `${BACK[form.back]}${form.back === 'off' ? lostSaid(form.lost, 'out') : ''}`)
+          : form.moved
+            ? 'Nothing was saved from this page.'
+            : undefined;
   if (said === undefined) return '';
   const back =
     form.back === 'thrown' && form.entry && form.bringable !== undefined
@@ -1004,6 +1022,10 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   const landing = form.updated ? (dropdowns.find((field) => gone.has(field.key)) ?? unpicked ?? dropdowns[0]) : sought ?? (form.added ? fields[0] : undefined);
   const line = form.updated ? 'updated' : sought === undefined ? 'added' : unseen.length > 0 ? 'notyet' : `field-${fields.indexOf(sought)}-found`;
   const { publishing } = form;
+  // A pick that's gone is said here as it is at its box.
+  const time = form.time && { ...form.time, why: form.time.why.map((error) => ({ ...error, message: gone.get(error.key) ?? error.message })) };
+  // The time what waits goes out at, while there's still one to come.
+  const until = time && ['going', 'stuck'].includes(time.how) ? time.due : undefined;
   const save = publishing ? "Save, don't publish" : fixing ? 'Publish the fix' : 'Save';
   // A new entry that's been saved and never published: apps have nothing of it.
   const neverOut = entry && publishing?.neverOut;
@@ -1034,6 +1056,7 @@ ${
             : ''
         }`
 }
+${entry && publishing && time ? timeLines(`${list}/${entry.id}`, time, { entry: form.version || undefined, waiting: publishing.waiting, unpublished: publishing.saw === undefined ? undefined : Number(publishing.saw), n: time.n }) : ''}
 ${goesOut ? html`<p id="at-once">This is what apps get now. What you change here goes to them at once. Changes that aren't published stay waiting.</p>` : ''}
 ${entry && form.threwYours ? html`<p>${form.threwYours.name} threw away your changes, <time datetime="${form.threwYours.at}">${personTime(form.threwYours.at)}</time>. You can bring them back from <a href="${savesList(type.key, entry.id)}">Earlier saves</a>.</p>` : ''}
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
@@ -1074,9 +1097,9 @@ ${
         const changed = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
         const waits = publishing?.boxes.get(field.key);
         const still =
-          waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by, off !== undefined, waits.moved, clashed !== undefined);
+          waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by, off !== undefined, waits.moved, clashed !== undefined ? '' : until ? ` It won't go out at ${clockTime(until)} until somebody picks.` : ' Publish will ask which one to keep.');
         const waiter = goesOut ? form.under?.get(field.key) : undefined;
-        const lines = [changed, still?.line, waiter && underLine(waiter, form.goes), pickOff(field, value.trim())].filter((one) => one !== undefined);
+        const lines = [changed, still?.line, waiter && underLine(waiter, until), pickOff(field, value.trim())].filter((one) => one !== undefined);
         const note = lines.length === 0 ? undefined : html`${lines.map((one, j) => html`${j > 0 ? ' ' : ''}${one}`)}`;
         const box =
           field.kind === 'picture'
@@ -1096,7 +1119,7 @@ ${form.apps ? appsLine(form.apps) : ''}
 ${bringing && type.publishing ? html`<p>Brought back, it isn't published.</p><input type="hidden" name="off" value="1">` : ''}
 ${form.sendsOut ? html`<p id="at-once">This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps.</p><input type="hidden" name="live" value="1">` : ''}
 <p><button class="main"${form.apps || form.sendsOut || goesOut ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing || fixing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
-      publishing ? html` <button name="publish" value="1"${also ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
+      publishing ? html` <button name="publish" value="1"${also ? html` aria-describedby="also"` : ''}>Publish</button>${offersLater(time) ? html` <button name="later" value="1">Publish later</button>` : ''}` : ''
     }${
       // After the main button, so that Enter in a box still saves.
       dropdowns.length === 0 ? '' : html` <button name="lists" value="update">Update the lists</button>`
@@ -1217,11 +1240,11 @@ function fieldBox(field: FieldDef, i: number, value: string, error: Html | undef
   const errorId = `${id}-error`;
   const noteId = `${id}-kept`;
   const noteHtml = note === undefined ? html`` : html`<br><span id="${noteId}">${note}</span>`;
-  const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
+  const invalid = error === undefined && line !== 'refusal' ? html`` : html` aria-invalid="true"`;
   // A date's format is said in words beside the box, and the box is tied to it, so a screen reader reads it too.
   const formatId = `${id}-format`;
   const format = FORMATS[field.kind];
-  // `line` is set on the one box the keyboard starts on: it's the id of the line at the top that's tied to it.
+  // `line` is set on the one box the keyboard starts on: it's the id of the line at the top that's tied to it. `refusal` is one about this box.
   const start = line === undefined ? html`` : html` autofocus`;
   const emptyId = `${id}-empty`;
   const empty = picker !== undefined && picker.options.length === 0;
@@ -1324,15 +1347,20 @@ ${typed ? html`</div></div>` : ''}
   }${noteHtml}</p>`;
 }
 
-// Steps, Meal and Photo: a comma between, and "and" before the last one.
-const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+// The box on the page that asks when an entry goes out (#225): a date field's, named f_when. `clock` is the line under it that says what
+// time it is there. `line` as in fieldBox.
+export function timeBox(value: string, { line, clock }: { line?: string; clock?: string }): Html {
+  const field = { key: 'when', label: 'Day and time', kind: 'date_time', required: false, hidden: false };
+  return fieldBox(field, 0, value, undefined, line, undefined, clock === undefined ? undefined : html`${clock}`);
+}
 
-// Under a box of what's published that has a change waiting on top (#356).
-function underLine({ by: saver, own }: { by: Saver; own: boolean }, goes?: string): Html {
+// Under a box of what's published that has a change waiting on top (#356). `until` is when that goes out, if it has a time: nobody's
+// there then to be asked.
+function underLine({ by: saver, own }: { by: Saver; own: boolean }, until: Date | undefined): Html {
   const by = own ? 'you' : saver;
   const who = by === 'you' ? 'You have' : `${by.name.charAt(0).toUpperCase()}${by.name.slice(1)} has`;
   const theirs = by === 'you' ? 'yours' : `${by.name}'s`;
-  if (goes !== undefined) return html`${who} a change waiting in this box, set to go out ${clockTime(goes)}. If you change it here too, none of it goes out then, until somebody picks which to keep.`;
+  if (until) return html`${who} a change waiting in this box, set to go out ${clockDayTime(until)}. If you change it here too, none of it goes out then, until somebody picks which to keep.`;
   return html`${who} a change waiting in this box. If you change it here too, publishing ${theirs} will ask which to keep.`;
 }
 
@@ -1357,8 +1385,8 @@ function appsStill(
   by: Saver,
   off: boolean,
   moved: Moved | undefined,
-  // Publish is asking about this box on this page, so there's no need to say it will.
-  asking: boolean,
+  // What comes of it, said last. Nothing where Publish is asking about this box on this page.
+  ask: string,
 ): { line: Html; more?: Html } {
   const who = by === 'you' ? 'you' : by.name;
   // To apps a pick that's unpublished is an empty box.
@@ -1378,7 +1406,6 @@ function appsStill(
     const who = last === undefined ? '' : last.by === 'you' ? 'You' : `${last.by.name.charAt(0).toUpperCase()}${last.by.name.slice(1)}`;
     const when = last === undefined ? '' : html`${who} changed ${what} on <time datetime="${last.at}">${personTime(last.at)}</time>, ${since}`;
     const told = last === undefined ? `${what === 'that' ? 'That' : 'The published text'} changed ${since}` : when;
-    const ask = asking ? '' : ' Publish will ask which one to keep.';
     if (said === 'empty') return { line: html`Apps now get nothing here. ${told}${ask}` };
     if (field.kind === 'picture') return { line: html`${told}${ask} Apps get this now:<br>${said}` };
     if (long) return { line: html`${told}${ask}`, more: closed() };

@@ -15,6 +15,7 @@ import { addWaiting, unpublish } from '../../src/publishing.ts';
 import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Store } from '../../src/store.ts';
+import { setTime } from '../../src/timed.ts';
 import { issueToken } from '../../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../../src/types.ts';
 import { withStore } from '../server.ts';
@@ -97,6 +98,11 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const off = must(createEntry(seeded, 'recipe', { title: `Off ${LONG}` })).entry;
   must(unpublish(seeded, 'recipe', off.id, 'admin'));
   const asks = new URLSearchParams({ version: String(off.version), w: '0', u: String(seeded.getUnpublished(off.id)!.n) });
+  // And one that goes out at a time (#225).
+  const goes = unpublished(`Goes ${LONG}`);
+  const showed = { waiting: seeded.getWaiting('recipe', goes)!.version };
+  const { n } = must(setTime(seeded, 'recipe', goes, '9000-01-01T06:00', showed, { person: must(addPerson(seeded, { name: `w${LONG.slice(0, 59)}`, kind: 'editor' })).person.id, name: '' })).timed;
+  const showing = new URLSearchParams({ w: String(showed.waiting), n: String(n) });
   const person0 = seeded.getType('person')!;
   seeded.updateType('person', { label: person0.label, fields: person0.fields, publishing: true });
   // As long as a name can be, and its link is looked at twice: by a stranger, and by who made it.
@@ -178,6 +184,9 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `${list}/${off.id}/publish?${asks}`,
     `/admin/types/person/entries/${cook.id}/unpublish`,
     `${list}/${waits}`,
+    `${list}/${goes}`,
+    `${list}/${goes}/time?${showing}`,
+    `${list}/${goes}/publish?${showing}`,
     `${list}/${waits}/delete`,
     `${list}/deleted`,
     `${list}/deleted/${dropped}`,
