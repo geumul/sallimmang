@@ -659,7 +659,7 @@ export function entryListPage(
   const looked = words.join(' ');
   const on = narrowed && isNarrowed(narrowed.on) ? narrowed : undefined;
   const by = on?.on.by;
-  const elsewhere = searching && notes.others ? html` <a href="${everywhere(words)}">Look in every type</a>` : html``;
+  const elsewhere = searching && notes.others ? html` <a href="${everywhere(words)}">Look in everything</a>` : html``;
   const older = addressOf(looked, on?.on ?? { picked: new Map() });
   older.set('before', String(page.next));
   if (page.at !== undefined) older.set('at', page.at);
