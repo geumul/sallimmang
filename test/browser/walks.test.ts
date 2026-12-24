@@ -940,6 +940,14 @@ function asked(page: Page): { seen: string[]; answer: { accept: boolean } } {
   return { seen, answer };
 }
 
+// Leaves the form by its link and says yes to the browser's question. The question comes before the page goes, so this
+// waits for the list: a `goto` in between can be cut off by the link's own way there, ERR_ABORTED.
+async function leaveUnsaved(page: Page, dialogs: { seen: string[] }): Promise<void> {
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await page.waitForURL(/\/entries$/);
+  assert.equal(dialogs.seen.length, 1, 'the browser asked once');
+}
+
 test('words left unsaved are offered back, and Get them back fills the form without saving (#308)', async (t) => {
   const path = recipes();
   const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
@@ -949,8 +957,7 @@ test('words left unsaved are offered back, and Get them back fills the form with
 
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
   assert.equal(await keptCopies(page), 1, 'the words are kept');
 
   await page.goto(NEW);
@@ -972,8 +979,7 @@ test('typing after the offer leaves the kept words as they were until they are a
 
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
 
   await page.goto(NEW);
   await page.waitForSelector('#kept-offer');
@@ -995,8 +1001,7 @@ test('Throw them away takes the words out, and Save takes them out too (#308)', 
 
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
   await page.goto(NEW);
   await page.waitForSelector('#kept-offer');
   await page.getByRole('button', { name: 'Throw them away' }).click();
@@ -1028,8 +1033,7 @@ test('Get them back keeps what someone else saved in a box the copy did not chan
   const { path, page, dialogs, seeded } = await storyWithLink(t);
   await page.goto(storyPage(seeded.id));
   await page.fill('[name=f_headline]', 'Gale');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
   withStore(path, (store) => must(updateEntry(store, 'story', seeded.id, seeded.version, { headline: 'Storm warning', body: 'BOB REWROTE THIS' })));
 
   await page.goto(storyPage(seeded.id));
@@ -1047,8 +1051,7 @@ test('Get them back on a box someone else changed too is refused, not saved over
   const { path, page, dialogs, seeded } = await storyWithLink(t);
   await page.goto(storyPage(seeded.id));
   await page.fill('[name=f_headline]', 'Gale');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
   withStore(path, (store) => must(updateEntry(store, 'story', seeded.id, seeded.version, { headline: 'Lull', body: 'first draft' })));
 
   await page.goto(storyPage(seeded.id));
@@ -1094,8 +1097,7 @@ test('Log out takes this login\'s words out, so the next person at the computer 
 
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal and rice');
   // The offer from before is still there, so its copy stays with this page's own.
@@ -1120,8 +1122,7 @@ test('a new login of the same person is offered the copy, and nobody else is (#3
 
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
 
   const again = withStore(path, (store) => makeLink(store, id, null)!);
   await asPerson(page, again);
@@ -1141,8 +1142,7 @@ test('a tab that never typed in the form leaves the kept words of another tab al
   const quiet = await page.context().newPage();
   await quiet.goto(NEW);
   await page.fill('[name=f_title]', 'Dal');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
   assert.equal(await keptCopies(page), 1, 'the words are kept');
 
   await quiet.reload();
@@ -1286,8 +1286,7 @@ test('an offer ignored while typing on: the newest copy is offered first, and Th
 
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
 
   // Ignored: the offer is up and twenty minutes of typing go on under it, in a page of their own.
   await page.goto(NEW);
@@ -1313,8 +1312,7 @@ test('a tab opened before the other tab typed, saved with nothing changed, leave
   const quiet = await page.context().newPage();
   await quiet.goto(storyPage(seeded.id));
   await page.fill('[name=f_headline]', 'Gale');
-  await page.getByRole('link', { name: 'Back to entries' }).click();
-  await until(async () => dialogs.seen.length === 1);
+  await leaveUnsaved(page, dialogs);
   assert.equal(await keptCopies(page), 1);
 
   await press(quiet, 'Save entry');
