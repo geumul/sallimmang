@@ -134,7 +134,7 @@ function savedList({ person, you, saves }: PersonShown): Html {
   const heading = html`<h2 id="saved">What ${who} saved in the last ${DAYS_KEPT} days</h2>`;
   const deleted = html`What ${who} deleted is under each type's Deleted entries.`;
   if (total === 0) return html`${heading}
-<p>Nothing that's still kept. ${deleted}</p>`;
+<p>Nothing to list. ${deleted}</p>`;
   return html`${heading}
 <p>${total} ${total === 1 ? 'entry' : 'entries'}, each with the time of ${you ? 'your' : 'their'} last save. An entry saved more than ${SAVES_KEPT} times since may not be listed. ${deleted}</p>
 ${theirRows(rows, 'saved')}

@@ -95,7 +95,7 @@ test('a person who saved nothing is said to have, with where to look for what th
   const bare = await open(url);
   assert.doesNotMatch(bare, /Not published yet|preview link/);
   for (const page of [bare, await open(`/admin/people/${ana.id}`)])
-    assert.match(page, /<h2 id="saved">What Ana saved in the last 30 days<\/h2>\s*<p>Nothing that's still kept\. What Ana deleted is under each type's Deleted entries\.<\/p>/);
+    assert.match(page, /<h2 id="saved">What Ana saved in the last 30 days<\/h2>\s*<p>Nothing to list\. What Ana deleted is under each type's Deleted entries\.<\/p>/);
   const type = store.getType('article')!;
   store.updateType('article', { label: type.label, fields: type.fields, previewAddress: 'https://example.com/p?id={id}' });
   assert.match(await open(url), /<p id="preview-link">Ana may have the preview link\. If it has a secret in it, change it\.<\/p>/);
