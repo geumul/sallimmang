@@ -1178,6 +1178,28 @@ test('a save that never arrived is still offered when somebody else saved meanwh
   assert.equal(await isOffered(page), false);
 });
 
+test('words got back and then sent offline are still offered after another save there (#308)', async (t) => {
+  const { path, page, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_body]', 'one');
+  await page.goto('/admin');
+  await page.goto(storyPage(seeded.id));
+  await press(page, 'Get them back');
+  await page.fill('[name=f_body]', 'one two');
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: 'Save entry' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(500);
+  await page.context().setOffline(false);
+  await page.goto(storyPage(seeded.id));
+  assert.equal(await isOffered(page), true);
+  await page.fill('[name=f_headline]', 'Gale');
+  await press(page, 'Save entry');
+  assert.equal(storyRows(path)[0]?.headline, 'Gale');
+  assert.equal(await isOffered(page), true, 'that save had other words in it');
+  await press(page, 'Get them back');
+  assert.equal(await page.inputValue('[name=f_body]'), 'one two');
+});
+
 test('a save with the offer still up leaves the kept words, and they are offered again (#308)', async (t) => {
   const { path, page, seeded } = await storyWithLink(t);
   await page.goto(storyPage(seeded.id));

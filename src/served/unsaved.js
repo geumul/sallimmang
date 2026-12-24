@@ -68,8 +68,6 @@ function namesOf(of                 )           {
 
 
 
-
-
 function keptKeys()           {
   try {
     return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((key) => key.startsWith(KEPT));
@@ -128,9 +126,22 @@ function sweep()       {
   }
 }
 
-// The address after a save says so: `added` is the new entry, `saved` and `back` are said on the entry's own page. A copy that was sent
-// and that the form now holds is saved, so it goes. Said once: a reload of the address isn't a save.
-function landed(person        , of                 )       {
+// Which page's copy this tab sent last. The words can't tell: what's on the entry after a save may be somebody else's, in a box
+// both have changed, and an older copy that never arrived may be the same but for that box.
+const SENT = 'sallimmang-sent';
+
+function lastSent(key         )                {
+  try {
+    if (key !== undefined) sessionStorage.setItem(SENT, key);
+    return sessionStorage.getItem(SENT);
+  } catch {
+    return null;
+  }
+}
+
+// The address after a save says so: `added` is the new entry, `saved` and `back` are said on the entry's own page. The copy this tab
+// sent last is the one that landed, so it goes, and any other that was sent stays. Said once: a reload of the address isn't a save.
+function landed(person        )       {
   const here = new URL(location.href);
   const at = here.searchParams;
   const own = /\/entries\/([^/]+)$/.exec(here.pathname)?.[1];
@@ -141,7 +152,7 @@ function landed(person        , of                 )       {
     if (kept?.sent !== true || ownerOf(key) !== person) continue;
     // An add's copy has the id the entry was saved under: that save landed, whatever the form shows now.
     const added = kept.words.some(([name, value]) => name === 'id' && value === saved);
-    const edited = addressOf(key).endsWith(`/entries/${saved}`) && (kept.restored === true || holds(kept, of));
+    const edited = addressOf(key).endsWith(`/entries/${saved}`) && key === lastSent();
     if (added || edited) removeKept(key);
   }
   for (const name of ['added', 'saved', 'back']) at.delete(name);
@@ -151,8 +162,6 @@ function landed(person        , of                 )       {
 if (form) {
   // Marked by the server: nothing in it is saved, so it's a change whatever it looks like.
   const unsavedFromServer = form.hasAttribute('data-unsaved');
-  // Drawn from the words Get them back handed back. Its save merges like any save: a box it didn't change keeps what someone else saved.
-  const restored = form.hasAttribute('data-restored');
   // The person, when there is one: the server password isn't a person, so nothing is kept.
   const person = form.dataset.keep;
   const address = form.getAttribute('action') ?? '';
@@ -169,7 +178,7 @@ if (form) {
     startWords = JSON.stringify(wordsOf(form));
   };
 
-  const copyOf = ()       => ({ at: Date.now(), words: pairsOf(form), stamp: stampOf(form), names: namesOf(form), ...(restored ? { restored } : {}) });
+  const copyOf = ()       => ({ at: Date.now(), words: pairsOf(form), stamp: stampOf(form), names: namesOf(form) });
 
   // The page's copy is what's typed, while it differs from what was loaded. A page the server drew unsaved is always kept.
   const keepCopy = () => {
@@ -280,7 +289,7 @@ if (form) {
     if (where === undefined) return;
     sweep();
     if (unsavedFromServer) keepCopy();
-    landed(person ?? '', form);
+    landed(person ?? '');
     offerNext();
   };
   if (document.readyState === 'complete') begin();
@@ -295,8 +304,10 @@ if (form) {
     if (event.target === form && !event.defaultPrevented) {
       saving = true;
       const by = (event               ).submitter?.getAttribute('name') ?? '';
-      const kept = where === undefined ? undefined : readKept(where);
-      if (where !== undefined && kept !== undefined && !['restore', 'lists', 'find'].includes(by)) {
+      if (where === undefined || ['restore', 'lists', 'find'].includes(by)) return;
+      lastSent(where);
+      const kept = readKept(where);
+      if (kept !== undefined) {
         writeKept(where, { ...kept, sent: true });
         sentOwn = true;
       }
