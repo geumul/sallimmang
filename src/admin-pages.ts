@@ -195,6 +195,8 @@ figure { margin: 1rem 0; }
 .box :is(span, b, strong, i, em, font, a) { font-size: inherit !important; line-height: inherit !important; }
 .box a { color: var(--accent) !important; }
 .box figure { margin: 0.75rem 0; padding: 0.5rem; border: 1px dashed var(--edge); border-radius: 6px; }
+.box figure.picked { outline: 3px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.box figure.picked::selection, .box figure.picked *::selection { background: transparent; color: inherit; }
 .box figure img { display: block; max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .box figcaption { min-height: 2.25lh; padding: 0.4rem 0.6rem; border: 1px solid var(--edge); border-radius: 6px; }
 .box figcaption:is(:empty, :has(> br:only-child))::before { content: "Caption, shown under the picture"; color: var(--muted); }
