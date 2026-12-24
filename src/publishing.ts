@@ -28,12 +28,6 @@ export type Refused =
 // `waiting` is what waits for the entry now, not there if nothing does.
 export type Kept = { ok: true; id: string; waiting?: Waiting } | Refused;
 
-// A box of the form, as for a plain Save (#127). `opened` is the mark of what it showed, which is what's waiting if
-// anything is. `live` is the mark of what the page said apps get, for a box where that's something else. `pick` and
-// `shown` answer a refused Publish: the waiting one (`yours`) or what apps get (`theirs`), and the mark of what the
-// screen said apps get.
-export type WaitingBox = SentBox & { live?: string };
-
 // `hasOwn`, because `constructor` is a legal key.
 const at = (data: Data, key: string): unknown => (Object.hasOwn(data, key) ? data[key] : null);
 const same = (a: unknown, b: unknown): boolean => valueMark(a) === valueMark(b);
@@ -102,11 +96,15 @@ export function addPublished(store: Store, typeKey: string, sent: Data, id?: str
 
 // Save, don't publish. The boxes are merged by their marks, as `mergeEntry` does, onto what the form shows: what's
 // published with what's waiting on top. `shownOf` is what the form would show for an entry.
+//
+// A box is as for a plain Save (#127). `opened` is the mark of what it showed, which is what's waiting if anything is. `pick`
+// and `shown` answer a refused Publish: the waiting one (`yours`) or what apps get (`theirs`), and the mark of what the
+// screen said apps get.
 export function saveWaiting(
   store: Store,
   typeKey: string,
   id: string,
-  boxes: readonly WaitingBox[],
+  boxes: readonly SentBox[],
   shownOf: (entry: Entry) => Map<string, string>,
   by: Writer | null = null,
 ): Kept {
@@ -123,8 +121,6 @@ export function saveWaiting(
     const shown = shownOf({ ...page, data: { ...live, ...waiting?.data } });
     const published = shownOf({ ...page, data: live });
     const mine: [string, unknown][] = [];
-    // The boxes that were sent with what's published now on the screen.
-    const saw = new Set<string>();
     // The waiting boxes that were asked about, and are to stay.
     const picked = new Set<string>();
     // The boxes typed back to what's published. By the box's text: a script's line endings aren't a form's.
@@ -156,7 +152,6 @@ export function saveWaiting(
           if (typed === out) back.add(box.key);
         }
       }
-      if ((box.live ?? box.opened) === out) saw.add(box.key);
     }
     if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
     const valid = checked(store, found.type, Object.fromEntries(mine), id);
@@ -175,9 +170,9 @@ export function saveWaiting(
       }
       const old = waiting && Object.hasOwn(waiting.data, key) ? waiting.was[key]! : undefined;
       const changed = !old || !same(data[key], waiting!.data[key]);
-      // A save that leaves a box alone leaves its mark alone, whatever was on the screen: somebody else's title isn't an
-      // answer about the price.
-      const mark = !old || picked.has(key) || (changed && saw.has(key)) ? valueMark(at(live, key)) : old.mark;
+      // Only picking is an answer. Typing on in a box isn't: under a long text what apps get is folded shut, and a fix made
+      // there meanwhile would go out undone with nobody asked.
+      const mark = !old || picked.has(key) ? valueMark(at(live, key)) : old.mark;
       was[key] = changed ? { mark, by, at: now } : { ...old, mark };
     }
 
@@ -345,7 +340,7 @@ export function saveAndPublish(
   store: Store,
   typeKey: string,
   id: string,
-  boxes: readonly WaitingBox[],
+  boxes: readonly SentBox[],
   shownOf: (entry: Entry) => Map<string, string>,
   // No `entry` for a new one, which has never been published.
   seen: Seen,

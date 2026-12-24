@@ -1479,15 +1479,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const by = writtenBy(last?.by ?? null, youOf(request));
       return { waiting: waiting.version, apps: {}, boxes: new Map(), neverOut: { by: by === 'you' ? 'you' : by.name } };
     }
-    const published = valuesOf(type, apps);
     const you = youOf(request);
     // With nobody added yet, the server password is one person: what it changed is the reader's own.
     const alone = loginOf(request) === 'server password' && !store.hasPeople();
-    const boxes = visibleFieldsOf(type).flatMap(({ key }): [string, { live: string; by: Saver; own: boolean }][] => {
+    const boxes = visibleFieldsOf(type).flatMap(({ key }): [string, { by: Saver; own: boolean }][] => {
       if (!waiting || !Object.hasOwn(waiting.data, key)) return [];
       const writer = waiting.was[key]!.by;
       const by = writtenBy(writer, you);
-      return [[key, { live: markOf(published.get(key) ?? ''), by, own: by === 'you' || (alone && writer === 'admin') }]];
+      return [[key, { by, own: by === 'you' || (alone && writer === 'admin') }]];
     });
     const off = offOf(request, id);
     return { waiting: waiting?.version ?? 0, apps: apps.data, boxes: new Map(boxes), off, saw: off && String(off.n) };
@@ -1503,8 +1502,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   ) {
     const { id } = request.params;
     const own = `/admin/types/${type.key}/entries/${id}`;
-    // A box that apps get something else in says what was on the screen for that (l_<key>).
-    const boxes = sentBoxes(type, sent).map((box) => ({ ...box, live: sent.get(`l_${box.key}`) ?? undefined }));
+    const boxes = sentBoxes(type, sent);
     const shownOf = (entry: Entry) => valuesOf(type, entry);
     const seenWaiting = sent.get('w') === null ? Number.NaN : Number(sent.get('w'));
     const result = sent.has('publish')
