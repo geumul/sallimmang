@@ -78,12 +78,9 @@ export function doubledRefusal(store: Store, type: TypeRecord, data: Data, excep
     const other = store.holderOf(type.key, field.key, value, except);
     if (!other) return [];
     const name = entryName(store, type, other, 'every');
-    return [
-      {
-        key: field.key,
-        message: `Another ${type.label} has the ${field.label} "${value}" already: ${name}. Change yours, or change that one first.`,
-      },
-    ];
+    const before = `Another ${type.label} has the ${field.label} "${value}" already: `;
+    const after = '. Change yours, or change that one first.';
+    return [{ key: field.key, message: before + name + after, entry: { id: other.id, before, name, after } }];
   });
   if (fields.length === 0) return undefined;
   const count = fields.length === 1 ? '1 field needs' : `${fields.length} fields need`;

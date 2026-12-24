@@ -124,6 +124,12 @@ test('a second entry with the same value is refused, and the first one is named;
     second.ok ? '' : second.fields[0]!.message,
     'Another Article has the Web address "council-meeting" already: Council meeting moves to May. Change yours, or change that one first.',
   );
+  // The name of the other entry is a link on the page (#219), so the refusal says where its name starts and ends.
+  if (first.ok && second.ok === false && second.reason === 'invalid') {
+    const link = second.fields[0]!.entry;
+    assert.equal(link?.id, first.entry.id);
+    assert.equal(link && link.before + link.name + link.after, second.fields[0]!.message);
+  }
   // Saving the entry that has it again is not a double of itself.
   if (first.ok) {
     const again = updateEntry(store, 'article', first.entry.id, first.entry.version, { title: 'Council meeting moves to 12 May' });

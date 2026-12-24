@@ -166,7 +166,7 @@ export function pictureBox(
   box: string,
   value: string,
   shot: Shot | undefined,
-  error: string | undefined,
+  error: Html | undefined,
   line: string | undefined,
   // A line under the box that says something about it (the other person's change, kept). Tied to the box.
   note?: Html,
