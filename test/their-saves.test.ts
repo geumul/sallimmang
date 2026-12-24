@@ -89,11 +89,13 @@ test('what a person has not published is said before they are taken out, and on 
   assert.ok(store.getWaiting('article', draft.id), 'nothing changed hands');
 });
 
-test('a person who saved nothing gets neither list, and the preview link is only named where there is one', async (t) => {
+test('a person who saved nothing is said to have, with where to look for what they deleted, and the preview link is only named where there is one', async (t) => {
   const { store, ana, open } = await desk(t);
   const url = `/admin/people/${ana.id}/out`;
   const bare = await open(url);
-  assert.doesNotMatch(bare, /Not published yet|saved in the last|preview link/);
+  assert.doesNotMatch(bare, /Not published yet|preview link/);
+  for (const page of [bare, await open(`/admin/people/${ana.id}`)])
+    assert.match(page, /<h2 id="saved">What Ana saved in the last 30 days<\/h2>\s*<p>Nothing that's still kept\. What Ana deleted is under each type's Deleted entries\.<\/p>/);
   const type = store.getType('article')!;
   store.updateType('article', { label: type.label, fields: type.fields, previewAddress: 'https://example.com/p?id={id}' });
   assert.match(await open(url), /<p id="preview-link">Ana may have the preview link\. If it has a secret in it, change it\.<\/p>/);
@@ -110,7 +112,7 @@ test('a long list comes in pages, with nothing lost between them though the time
   for (let pages = 0; url; pages++) {
     assert.ok(pages < 3);
     const page: string = await open(url);
-    assert.match(page, /230 entries, each with the time of their last save/);
+    assert.match(page, /230 entries, each with the time of their last save[^<]*What Bo deleted is under each type's Deleted entries/);
     seen.push(...names(section(page, SAVED)!) as string[]);
     url = /<a href="([^"#]*)#saved">Earlier ones<\/a>/.exec(page)?.[1]?.replaceAll('&amp;', '&');
   }
@@ -123,5 +125,5 @@ test('a save from more than 30 days ago is not on the list', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() - 31 * 24 * 60 * 60 * 1000 });
   add('Old news', bo.by);
   t.mock.timers.reset();
-  assert.doesNotMatch(await open(`/admin/people/${bo.id}`), /Old news|saved in the last/);
+  assert.doesNotMatch(await open(`/admin/people/${bo.id}`), /Old news/);
 });

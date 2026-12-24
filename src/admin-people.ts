@@ -126,13 +126,17 @@ const theirRows = (rows: readonly Theirs[], did: string) => html`<ul class="rows
   (row) => html`<li><a href="${row.href}"><b>${row.name}</b><span class="hush">, </span><span class="when">${row.type}, ${did} <time datetime="${row.at}">${personTime(row.at)}</time>${row.note === '' ? '' : `, ${row.note}`}</span></a></li>`,
 )}</ul>`;
 
-// Everything they saved lately, one line for each entry. It's long, so it goes last on a page.
-function savedList({ person, you, saves }: PersonShown): Html | '' {
+// Everything they saved lately, one line for each entry. It's long, so it goes last on a page. Somebody may only have
+// deleted things, so it's there with nothing in it too, and says where those are.
+function savedList({ person, you, saves }: PersonShown): Html {
   const { rows, total, earlier, later } = saves;
-  if (total === 0) return '';
   const who = you ? 'you' : person.name;
-  return html`<h2 id="saved">What ${who} saved in the last ${DAYS_KEPT} days</h2>
-<p>${total} ${total === 1 ? 'entry' : 'entries'}, each with the time of ${you ? 'your' : 'their'} last save. An entry saved more than ${SAVES_KEPT} times since may not be listed.</p>
+  const heading = html`<h2 id="saved">What ${who} saved in the last ${DAYS_KEPT} days</h2>`;
+  const deleted = html`What ${who} deleted is under each type's Deleted entries.`;
+  if (total === 0) return html`${heading}
+<p>Nothing that's still kept. ${deleted}</p>`;
+  return html`${heading}
+<p>${total} ${total === 1 ? 'entry' : 'entries'}, each with the time of ${you ? 'your' : 'their'} last save. An entry saved more than ${SAVES_KEPT} times since may not be listed. ${deleted}</p>
 ${theirRows(rows, 'saved')}
 ${later ? html`<p><a href="/admin/people/${person.id}#saved">Newest ones</a></p>` : ''}
 ${earlier === undefined ? '' : html`<p><a href="${earlier}">Earlier ones</a></p>`}`;
