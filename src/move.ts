@@ -19,7 +19,9 @@ export type MovedTo =
   | { ok: true; moved: number }
   // `gone`: the old one or the new one isn't there, or the new one was deleted on the way, with `moved` done before that.
   // `same`: they're one entry.
-  | { ok: false; reason: 'gone' | 'same'; moved: number };
+  // `stopped`: `stopping` said so between two lots, with `moved` done before that. Nothing is half a lot: what's left is still
+  // under the link, and pressing again does the rest.
+  | { ok: false; reason: 'gone' | 'same' | 'stopped'; moved: number };
 
 // What would move from `from` to `to`, each entry once: published or waiting, through any field, removed ones too. Not `to`
 // itself: it would point at itself.
@@ -30,13 +32,22 @@ export function usersOf(store: Store, from: string, to: string): User[] {
 }
 
 // `type` is the type of `from` and `to`. In lots, each its own transaction and each entry read as it is then. What comes to
-// use `from` after it started stays, and another go takes it.
-export async function moveUses(store: Store, type: string, from: string, to: string, by: Writer | null = null): Promise<MovedTo> {
+// use `from` after it started stays, and another go takes it. `stopping` is asked before each lot: a stop waits for a lot, and
+// docker kills after ten seconds, so a move of 20,000 can't be waited for.
+export async function moveUses(
+  store: Store,
+  type: string,
+  from: string,
+  to: string,
+  by: Writer | null = null,
+  stopping: () => boolean = () => false,
+): Promise<MovedTo> {
   if (from === to) return { ok: false, reason: 'same', moved: 0 };
   if (!store.getEntry(type, from) || !store.getEntry(type, to)) return { ok: false, reason: 'gone', moved: 0 };
   const users = usersOf(store, from, to);
   let moved = 0;
   for (let at = 0; at < users.length; at += MOVE_LOT) {
+    if (stopping()) return { ok: false, reason: 'stopped', moved };
     if (at > 0) await new Promise((resolve) => setImmediate(resolve));
     const lot = store.transaction(() => {
       if (!store.getEntry(type, to)) return undefined;
