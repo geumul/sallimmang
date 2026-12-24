@@ -79,8 +79,9 @@ export function titlesFirst(type: TypeRecord): boolean {
 }
 
 // Korean can be stored as whole syllables or as their letters. They look the same, so they're found the same.
+// A curly apostrophe is the straight one: a title pasted from a document and a desktop keyboard write "ferry’s" and "ferry's".
 export function folded(text: string): string {
-  return text.normalize('NFC').toLowerCase();
+  return text.normalize('NFC').toLowerCase().replace(/[\u2018\u2019]/g, "'");
 }
 
 // Folding every text there is takes longer than reading it, and nearly all of it is folded to find nothing. So a text is
@@ -97,6 +98,8 @@ export function couldHave(word: string, between = ''): (text: string) => boolean
   const pattern = letters.map((letter, i) => {
     // The one capital that folds to two letters. A pattern that ignores capitals doesn't know it.
     if (letter === 'i\u0307') return `(?:i${between}\u0307|\u0130)`;
+    // Folded to a straight one, so a text may have either.
+    if (letter === "'") return "['\u2018\u2019]";
     if ((letter === 'i' && i === letters.length - 1) || (letter === '\u0307' && i === 0)) return `[${letter}\u0130]`;
     return letter.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&');
   });
