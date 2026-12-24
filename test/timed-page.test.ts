@@ -241,10 +241,12 @@ test('one that can’t go is said before the time: what to fix, or which to pick
   const set = await timed();
   const emptied = await press(set.page, 'save', { f_title: '' });
   assert.equal(said(emptied.page), 'Saved, not published.');
-  assert.match(words(emptied.page), new RegExp(`As it is, this won't go out ${SIX}\\. .*Title.* Fix it and save before then, and it does\\. Change the time`));
+  assert.match(words(emptied.page), new RegExp(`As it is, this won't go out ${SIX}\\. .*Title.* Put that right and save before then, and it goes out\\. Change the time`));
+  assert.match(emptied.page, /<div class="missed"><p>As it is/);
   assert.doesNotMatch(emptied.page, LATER);
   const fixed = await press(emptied.page, 'save', { f_title: 'Gale' });
   assert.equal(said(fixed.page), `Saved. It still goes out ${SIX}.`);
+  assert.doesNotMatch(fixed.page, /class="missed"/);
 
   // On the page that would stop it, and once it has.
   const under = await open(`${at()}/published`);
@@ -273,6 +275,7 @@ test('one that couldn’t go says so until it’s published or has a new time, a
   await go(DAY(16, 6));
   const page = await open(at());
   assert.match(words(page), new RegExp(`This didn't go out on ${SIX}\\. .*Title.* Nothing was published\\. Fix it, then press Publish or Publish later\\.`));
+  assert.match(page, /<div class="missed"><p>This didn/);
   assert.match(page, LATER);
   const saved = await press(page, 'save', { f_title: 'Gale' });
   assert.equal(said(saved.page), 'Saved. It has no time set: press Publish or Publish later.');
@@ -298,6 +301,7 @@ test('one that went late says when, until the next save, and one that’s due an
   t.mock.timers.setTime(DAY(16, 6, 20).getTime());
   const due = await open(at());
   assert.ok(words(due).includes(`Due out ${SIX}, and not out yet. sallimmang keeps trying. If this is still here in a few minutes, tell whoever runs sallimmang.`));
+  assert.match(due, /<div class="missed"><p>Due out/);
   await go(DAY(16, 7, 12));
   assert.equal(title(), 'Gale');
   const late = await open(at());

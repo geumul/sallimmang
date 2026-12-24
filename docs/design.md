@@ -29,7 +29,9 @@ are many to pick from.
   column is 40rem at most. A refused box is outlined in the refusal's colour.
 - **A saved field** on the type form is folded to one line (`.field`): its name, its kind, and whether it's required,
   removed or about to be. A refusal about it opens it; one that points at no box opens them all. New fields aren't folded.
-- **A red border** (`role="alert"`) is a refusal. **A green one** (`role="status"`) says something happened.
+- **A red border** (`role="alert"`) is a refusal. **A green one** (`role="status"`) says something happened. A red one
+  with no role (`.missed`) is something that didn't happen, or won't, with nobody there, like an entry that couldn't go out at
+  its time.
 - **What a person fills in or reads through** sits on a sheet (`class="sheet"`). In a form there, the label is bold, how
   to write something is muted, and what's wrong with a box is under it in the refusal's colour.
 - **Finding an entry** is one box over the list (`class="find"`), there once the entries take more than one page. What it
