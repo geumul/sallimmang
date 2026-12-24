@@ -1425,6 +1425,34 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > - Come back here and press your browser's Back button.
 > - If you picked a picture, check it's still there. Then save.
 
+**A picture added to a field that is not formatted text**
+
+> "Photo" isn't formatted text, so a picture can't be added to it here. Pictures go in formatted text.
+
+**A picture added to a field that was removed or never was**
+
+> There's no such field here that takes a picture. It may have been removed: reload the entry.
+
+**A picture added to formatted text, logged out**
+
+> You are logged out, so nothing was kept. Log in again and pick the picture again.
+
+**A picture added to formatted text, from another site**
+
+> This was sent from another site, so nothing was kept.
+
+**A picture added with nothing picked**
+
+> No picture came with that. Pick a JPEG, PNG or WebP.
+
+**A picture added that is not a picture**
+
+> "Body" couldn't read that file as a picture. Pick a JPEG, PNG or WebP.
+
+**A picture added over 25 MB**
+
+> A picture takes up to 25 MB. Pick a smaller one.
+
 **A script sends a picture of its own**
 
 > Not saved: 1 field needs fixing.

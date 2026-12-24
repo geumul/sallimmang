@@ -70,7 +70,7 @@ export async function shrinkAll(files: ReadonlyMap<string, File>): Promise<Map<s
   return uploads;
 }
 
-function whyNot(label: string, upload: Extract<Upload, { ok: false }>): string {
+export function whyNot(label: string, upload: Extract<Upload, { ok: false }>): string {
   switch (upload.reason) {
     case 'too-big':
       return `"${label}" takes up to 25 MB, and this one is ${Math.ceil(upload.size / (1024 * 1024))} MB. Pick a smaller one.`;
