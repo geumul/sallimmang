@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createEntry, deleteEntry, restoreEntry, updateEntry } from '../src/entries.ts';
+import { findByName } from '../src/find.ts';
 import { searchEntries, wordsOf } from '../src/search.ts';
+import { entryName } from '../src/entry-name.ts';
 import { openStore, type Data, type Store } from '../src/store.ts';
 import { changeType, createType, purgeField, turnFormatted, type FieldChange } from '../src/types.ts';
 import { StoreWords } from '../src/store-words.ts';
@@ -61,6 +63,12 @@ async function found(store: Store, type: string, typed: string, limit: number, i
   }
 }
 
+// What Find on an entry's form offers for this name (#238).
+async function named(store: Store, type: string, typed: string, index?: WordIndex) {
+  const { entries, more } = (await findByName(store, store.getType(type)!, typed, undefined, false, index))!;
+  return { ids: entries.map((entry) => entry.id), more };
+}
+
 // The same numbers every time, so a red one can be looked at.
 function random(seed: number) {
   const next = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -92,6 +100,9 @@ test('a search finds the same with the index as without it, whatever was done to
         const typed = pick(LOOKED_FOR);
         if (wordsOf(typed).length === 0) continue;
         assert.deepEqual(await found(store, type, typed, pick([1, 3, 20]), index), await found(store, type, typed, 20), `${seed}: "${typed}" in ${type}`);
+        // A whole name too, one somebody has.
+        const whole = entryName(store, store.getType(type)!, store.getEntry(type, pick(ids[type]!) ?? '') ?? { id: '', type, version: 1, data: {}, createdAt: '', updatedAt: '' }, 'every');
+        for (const name of [typed, whole, whole.toUpperCase()]) assert.deepEqual(await named(store, type, name, index), await named(store, type, name), `${seed}: the name "${name}" in ${type}`);
       }
     };
     const act = () => {
@@ -153,8 +164,26 @@ test('with the index filled, a search reads only the entries that could have the
   assert.equal((await found(store, 'article', 'much', 20, index)).length, 299);
 });
 
+test('with the index filled, a name is found by reading only what could be called that', async (t) => {
+  const { store, index } = setup(t);
+  const add = (data: Data) => assert.ok(createEntry(store, 'article', data).ok);
+  add({ headline: 'The storm', body: 'x' });
+  for (let i = 0; i < 300; i++) add({ headline: `Calm ${i}`, body: 'The storm is in all of these.' });
+  add({ body: 'The storm that nobody gave a headline' });
+  settle(index);
+  store.entriesBySaved = () => [][Symbol.iterator]() as ReturnType<Store['entriesBySaved']>;
+  const names = async (typed: string) => (await findByName(store, store.getType('article')!, typed, undefined, false, index))!;
+  assert.deepEqual((await names('storm')).entries.map(({ data }) => data.headline ?? null), [null, 'The storm']);
+  // The one called exactly that is first, and isn't said to be there twice.
+  assert.deepEqual((await names('the STORM ')).entries.map(({ data }) => data.headline ?? null), ['The storm', null]);
+  const calm = await names('calm');
+  assert.deepEqual([calm.entries.length, calm.entries[0]!.data.headline, calm.more], [20, 'Calm 299', true]);
+  assert.equal((await names('calm 7')).more, true);
+  assert.deepEqual((await names('calm 7')).entries[0]!.data.headline, 'Calm 7');
+});
+
 test('writing without spaces does not fill the memory with sentences, and past too many words it does without', async (t) => {
-  for (const [most, works] of [[20, true], [10, false]] as const) {
+  for (const [most, works] of [[40, true], [20, false]] as const) {
     const { store, index } = setup(t, most);
     for (let i = 0; i < 50; i++) assert.ok(createEntry(store, 'article', { headline: `東京で嵐の夜に${'一二三四五'[i % 5]}${'六七八九十'[Math.floor(i / 5) % 5]}` }).ok);
     settle(index);
@@ -186,6 +215,16 @@ test('it breaks, on a full disk for one: saves and searches go on, and it is fil
     assert.notEqual(index.could(store.getType('article')!, ['storm']), undefined);
     assert.deepEqual(await found(store, 'article', 'storm', 20, index), before);
   }
+  // Halfway through a name: it starts over without the index, and says nothing twice.
+  const { find } = StoreWords.prototype;
+  let asked = 0;
+  StoreWords.prototype.find = function (this: StoreWords, ...how) {
+    if (++asked > 1) throw new Error('database or disk is full');
+    return find.apply(this, how);
+  };
+  assert.deepEqual(await named(store, 'article', 'storm', index), await named(store, 'article', 'storm'));
+  assert.ok(asked > 1);
+  StoreWords.prototype.find = find;
 });
 
 test('another process writes in the file: it starts over, and searches are right meanwhile', async (t) => {

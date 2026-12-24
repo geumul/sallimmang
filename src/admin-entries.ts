@@ -29,6 +29,7 @@ import { narrowedLine, narrowedTitle, narrowForm, dayOf, pointingLines, type Nar
 import { everywhere } from './admin-everything.ts';
 import { addressOf, isNarrowed } from './narrow.ts';
 import type { FieldError } from './validate.ts';
+import type { WordIndex } from './word-index.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
 export const LIST_SHOWN = 20;
@@ -205,7 +206,8 @@ export async function pickersOf(
     current,
     gone,
     unpublished = false,
-  }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry; gone?: () => boolean; unpublished?: boolean },
+    index,
+  }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry; gone?: () => boolean; unpublished?: boolean; index?: WordIndex },
 ): Promise<Map<string, Picker> | undefined> {
   // Two fields may point at the same type, so each type's list is made once.
   const made = new Map<string, Picker>();
@@ -225,7 +227,7 @@ export async function pickersOf(
       continue;
     }
     const words = finding?.words.get(field.key);
-    const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words, gone, unpublished);
+    const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words, gone, unpublished, index);
     if (!result) return undefined;
     const found = result.entries.map((entry) => entry.id);
     const named = [values.get(field.key)?.trim() ?? '', textIn(current?.data, field.key), ...found];
