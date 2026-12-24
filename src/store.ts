@@ -80,6 +80,9 @@ export type Box = { mark: string; by: Writer | null; at: string };
 
 export type Data = Record<string, unknown>;
 
+// One save for Writing's "You saved last" (#240): an entry, or what's waiting on one. `counter` is the save counter, so newer is bigger.
+export type RecentSave = { id: string; type: string; at: string; by: Writer | null; counter: number };
+
 export type Entry = {
   id: string;
   type: string;
@@ -448,9 +451,14 @@ const SCHEMA_11 = `
 ALTER TABLE type ADD COLUMN preview_address TEXT CHECK (preview_address IS NULL OR length(preview_address) <= 2048);
 `;
 
+// Who saved an entry last, newest first: Writing's "You saved last" (#240) reads five of them for one person.
+const SCHEMA_12 = `
+CREATE INDEX entry_saved_by_person ON entry (saved_by_person, seq);
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = {
@@ -1047,6 +1055,40 @@ export class Store {
       )
       .all(limit) as WaitingRow[];
     return rows.map((row) => this.#toWaiting(row));
+  }
+
+  // The newest saves of every type, the last saved first, for Writing's "You saved last" (#240): one person's, or anyone's when
+  // `person` is left out. An entry with something waiting is only there as what's waiting, since that's its last save. Both
+  // are numbered by the save counter, so they sort together.
+  recentSaves(limit: number, person?: number): RecentSave[] {
+    const mine = (by: Writer | null) => person === undefined || (typeof by === 'object' && by !== null && 'person' in by && by.person === person);
+    const entries = (
+      person === undefined
+        ? this.#db.prepare('SELECT * FROM entry WHERE id NOT IN (SELECT entry FROM waiting WHERE thrown IS NULL) ORDER BY seq DESC LIMIT ?').all(limit)
+        : this.#db
+            .prepare(
+              'SELECT * FROM entry WHERE saved_by_person = ? AND id NOT IN (SELECT entry FROM waiting WHERE thrown IS NULL) ORDER BY seq DESC LIMIT ?',
+            )
+            .all(person, limit)
+    ) as EntryRow[];
+    const fromEntries: RecentSave[] = entries.map((row) => ({
+      id: row.id,
+      type: row.type,
+      at: row.updated,
+      by: this.#writer(row.saved_by, row.saved_by_made, row.saved_by_person),
+      counter: row.seq,
+    }));
+    const rows = this.#db
+      .prepare('SELECT * FROM waiting WHERE thrown IS NULL AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY version DESC')
+      .all() as WaitingRow[];
+    const fromWaiting: RecentSave[] = [];
+    for (const row of rows) {
+      if (fromWaiting.length === limit) break;
+      // A row with no box has no one who saved it, so it's no one's last save.
+      const last = Object.values(this.#toWaiting(row).was).sort((a, b) => b.at.localeCompare(a.at))[0];
+      if (last !== undefined && mine(last.by)) fromWaiting.push({ id: row.entry, type: row.type, at: last.at, by: last.by, counter: row.version });
+    }
+    return [...fromEntries, ...fromWaiting].sort((a, b) => b.counter - a.counter).slice(0, limit);
   }
 
   // No entry has this id, or had it and is still kept, and none that's waiting.

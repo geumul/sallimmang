@@ -13,6 +13,7 @@ import {
   brokenPage,
   setupPage,
   writingPage,
+  type WritingNote,
   loadTypesPage,
   loadTypesPreviewPage,
   loadTypesRefusedPage,
@@ -491,7 +492,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Home and types
 
   app.get<{ Querystring: { loaded?: string; password?: string } }>('/', EDITOR, async (request, reply) =>
-    sendHtml(reply, 200, writingHome({ passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '')),
+    sendHtml(reply, 200, writingHome({ passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '', loginOf(request))),
   );
 
   app.get<{ Querystring: { loaded?: string } }>('/setup', OWNER, async (request, reply) =>
@@ -906,20 +907,24 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     };
   }
 
-  // Writing (#240): what's not published yet, newest five of every type, and how many entries each kind has.
+  // Writing (#240): what's not published yet, newest five of every type, what this person saved last, and how many entries each kind has.
   const WRITING_WAITING = 5;
-  function writingHome(notes: { passwordSet?: boolean }, find: Html | ''): Html {
+  function writingHome(notes: { passwordSet?: boolean }, find: Html | '', login: Person | 'server password' | undefined): Html {
     const types = store.listTypes();
-    const changes = store.recentWaiting(WRITING_WAITING);
-    const waiting = changes.map((one) => {
+    const noteOf = (one: { id: string; type: string; at: string; by: Writer | null }): WritingNote => {
       const type = types.find(({ key }) => key === one.type)!;
       const entry = entryOrNew(type, one.id)!;
       const name = listNames(store, type, [entry], 'every')[0]!;
+      return { id: one.id, name, type, at: one.at, by: one.by };
+    };
+    const waiting = store.recentWaiting(WRITING_WAITING).map((one) => {
       const last = Object.values(one.was).sort((a, b) => b.at.localeCompare(a.at))[0];
-      return { id: one.id, name, type, at: one.at, by: last?.by ?? null };
+      return noteOf({ id: one.id, type: one.type, at: one.at, by: last?.by ?? null });
     });
+    // Someone with a login sees their own saves; the server password sees everyone's, as it sees everything else.
+    const saved = store.recentSaves(WRITING_WAITING, login === undefined || login === 'server password' ? undefined : login.id).map(noteOf);
     const counts = new Map(types.map((type) => [type.key, countAll(type)]));
-    return writingPage(types, notes, find, waiting, counts);
+    return writingPage(types, notes, find, waiting, counts, saved, login === 'server password' ? 'Saved last' : 'You saved last');
   }
 
   // From the first one, though a few are all on the page: with no box anywhere it looks like nothing can be searched.

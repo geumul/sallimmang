@@ -220,7 +220,7 @@ test('a stranger\'s database with a high user_version is told it is not ours, no
   const dir = mkdtempSync(join(tmpdir(), 'sallimmang-photos-'));
   const path = join(dir, 'photos.sqlite');
   const raw = new DatabaseSync(path);
-  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 11');
+  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 12');
   raw.close();
   assert.throws(() => openStore(path), (error: unknown) => {
     assert.ok(error instanceof StoreError);

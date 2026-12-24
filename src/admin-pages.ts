@@ -406,7 +406,7 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 }
 
 // A change that isn't published, for the Writing page: its entry by what it's called, its type, and who changed it last and when.
-export type WaitingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null };
+export type WritingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null };
 
 // Writing is everyone's home (#240): a New button for each kind, then the kinds to open. An owner sets them up under Setup.
 // The box that finds words in every kind is `find`. With more than four kinds there are no buttons up here: each row has its own New.
@@ -414,8 +414,10 @@ export function writingPage(
   types: TypeRecord[],
   notes: { passwordSet?: boolean } = {},
   find: Html | '' = '',
-  waiting: readonly WaitingNote[] = [],
+  waiting: readonly WritingNote[] = [],
   counts: ReadonlyMap<string, number> = new Map(),
+  saved: readonly WritingNote[] = [],
+  savedHeading = 'You saved last',
 ): Html {
   return layout(
     'Writing',
@@ -433,6 +435,10 @@ ${find}
 ${waiting.length === 0 ? '' : html`<h2>Not published yet</h2>
 <ul class="rows" role="list">${waiting.map(
         (one) => html`<li><a href="/admin/types/${one.type.key}/entries/${one.id}"><b>${one.name}</b><span class="hush">, </span><span class="when">${one.type.label}, changed <time datetime="${one.at}">${personTime(one.at)}</time>${one.by === null ? '' : ` ${savedBy(one.by)}`}</span></a></li>`,
+      )}</ul>`}
+${saved.length === 0 ? '' : html`<h2>${savedHeading}</h2>
+<ul class="rows" role="list">${saved.map(
+        (one) => html`<li><a href="/admin/types/${one.type.key}/entries/${one.id}"><b>${one.name}</b><span class="hush">, </span><span class="when">${one.type.label}, saved <time datetime="${one.at}">${personTime(one.at)}</time>${one.by === null ? '' : ` ${savedBy(one.by)}`}</span></a></li>`,
       )}</ul>`}
 <h2>Everything</h2>
 <ul class="rows types" role="list">${types.map(
