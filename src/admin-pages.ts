@@ -247,7 +247,8 @@ dl.sheet { padding-top: 0.75rem; }
 .sheet label span { color: var(--muted); font-weight: 400; }
 .sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
 #preview-about { display: inline-block; margin-top: 0.25rem; color: var(--muted); font-size: 0.9rem; }
-.sheet span[id$=-error] { display: inline-block; margin-top: 0.25rem; color: var(--danger); }
+.sheet span[id$=-error], .sheet span[id$=-kept] { display: inline-block; margin-top: 0.25rem; }
+.sheet span[id$=-error] { color: var(--danger); }
 .sheet select ~ a { display: inline-block; margin-top: 0.35rem; }
 .sheet p:has(> button) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .rows { list-style: none; margin: 1rem 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }

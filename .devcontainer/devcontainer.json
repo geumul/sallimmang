@@ -1,0 +1,14 @@
+{
+  "name": "sallimmang demo",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
+  "containerEnv": {
+    "SALLIMMANG_DB": "${containerWorkspaceFolder}/demo.sqlite",
+    "SALLIMMANG_PASSWORD": "demo-sallimmang"
+  },
+  "postCreateCommand": "npm ci && node src/demo-seed.ts",
+  "postStartCommand": "nohup npm start > sallimmang.log 2>&1 &",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "sallimmang", "onAutoForward": "openBrowser" }
+  }
+}
