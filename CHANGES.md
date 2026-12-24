@@ -5,7 +5,9 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 15. Nothing changes from 0.13.0: the file opens as it did.
+File layout: 16. It's changed to when the new version first opens your file: a table for the times that entries are set to go out
+is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.13.0
+won't open it after. Nothing in the admin sets such a time yet.
 
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).

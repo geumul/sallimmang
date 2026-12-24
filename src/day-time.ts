@@ -32,3 +32,14 @@ export function dayTimeFrom(typed: string): string {
 export function dayTimeShown(text: string): string {
   return isDayTime(text) ? text.replace('T', ' ') : text;
 }
+
+// When it's that day and time on this machine's clock. Never early: what the clock skips in spring is as much later, and of a
+// time that comes twice in autumn it's the second.
+export function momentOf(dayTime: string): Date {
+  const [year, month, day, hour, minute] = dayTime.split(/[-T:]/).map(Number) as [number, number, number, number, number];
+  const first = new Date(year, month - 1, day, hour, minute);
+  // How far the clock goes back within a day of it. Then this may be the first of two.
+  const back = (new Date(first.getTime() + 24 * 60 * 60_000).getTimezoneOffset() - first.getTimezoneOffset()) * 60_000;
+  const second = new Date(first.getTime() + back);
+  return back > 0 && second.getHours() === first.getHours() && second.getMinutes() === first.getMinutes() ? second : first;
+}
