@@ -48,6 +48,8 @@ const DOORS = {
     'POST /types/:key/entries/:id/bring-back',
     'GET /types/:key/entries/:id/unpublish',
     'POST /types/:key/entries/:id/unpublish',
+    'GET /types/:key/entries/:id/published',
+    'POST /types/:key/entries/:id/published',
     'GET /types/:key/entries/:id/publish',
     'POST /types/:key/entries/:id/publish',
     'GET /types/:key/entries/:id/saves',

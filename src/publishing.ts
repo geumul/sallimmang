@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { copiedBoxes, copiedData, doubledRefusal, lookupIn, withPictures, type SentBox } from './entries.ts';
+import { copiedBoxes, copiedData, doubledRefusal, lookupIn, mergeEntry, withPictures, type Merged, type SentBox } from './entries.ts';
 import { entryName } from './entry-name.ts';
 import { markOf, valueMark } from './marks.ts';
 import type { Box, Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
@@ -201,6 +201,34 @@ export function unpublish(store: Store, typeKey: string, id: string, by: Writer 
     if (!found.ok) return found;
     if (!store.getEntry(typeKey, id)) return { ok: false, reason: 'no-entry' };
     return { ok: true, already: !store.markUnpublished(id, by) };
+  });
+}
+
+// A fix to what's published while something waits (#356). It goes out at once and what's waiting stays, but for a box that says the same
+// by then: nothing is waiting there any more. The marks stay as they are, so Publish asks about a box that was fixed under it.
+// Publishing turned off meanwhile is no reason to refuse: a save goes to apps then too, which is what the page said.
+export function fixPublished(
+  store: Store,
+  typeKey: string,
+  id: string,
+  version: number,
+  boxes: readonly SentBox[],
+  shownOf: (entry: Entry) => Map<string, string>,
+  by: Writer,
+): Merged | { ok: false; reason: 'unpublished' } {
+  return store.transaction(() => {
+    if (store.getUnpublished(id)) return { ok: false, reason: 'unpublished' };
+    const fixed = mergeEntry(store, typeKey, id, version, boxes, shownOf, by);
+    const waiting = store.getWaiting(typeKey, id);
+    if (!fixed.ok || !waiting) return fixed;
+    const left = Object.keys(waiting.data).filter((key) => !same(waiting.data[key], at(fixed.entry.data, key)));
+    if (left.length === 0) store.removeWaiting(id);
+    else if (left.length < Object.keys(waiting.data).length) {
+      const data = Object.fromEntries(left.map((key) => [key, waiting.data[key]]));
+      const was = Object.fromEntries(left.map((key) => [key, waiting.was[key]!]));
+      store.putWaiting({ type: typeKey, id, isNew: false, data, was }, false);
+    }
+    return fixed;
   });
 }
 
