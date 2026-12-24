@@ -1511,4 +1511,15 @@ test('two pictures in a row: an empty line above the first and between, Delete n
   await page.keyboard.press('Control+z');
   assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
   assert.equal(await page.locator('.box figure').first().locator('figcaption').textContent(), 'Dock');
+
+  // It's picked again after Ctrl+Z. Cutting it or pasting over it does nothing.
+  await page.keyboard.press('Control+x');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  await page.locator('.box').evaluate((box) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', '<p>AA</p><h2>BB</h2>');
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  assert.ok(!(await page.locator('.box').textContent())!.includes('AA'));
 });

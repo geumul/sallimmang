@@ -695,11 +695,13 @@ function boxFor(area                     )       {
       return;
     }
     event.preventDefault();
-    if (event.clipboardData) insert(event.clipboardData);
+    // Over a card it does nothing, like a letter: Ctrl+Z doesn't always bring the picture back.
+    if (event.clipboardData && !selectedCard()) insert(event.clipboardData);
   });
   // Dragged from somewhere else is a paste. Dragged from here to here the browser does well.
   let own = false;
-  box.addEventListener('dragstart', () => (own = true));
+  // With a card in it the first may stay where it was, and then it's there twice.
+  box.addEventListener('dragstart', (event) => (selectedCard() ? event.preventDefault() : (own = true)));
   document.addEventListener('dragend', () => (own = false));
   box.addEventListener('drop', (event) => {
     if (cardAt(event.target)) {
@@ -802,7 +804,7 @@ function boxFor(area                     )       {
     const card = removing ? undefined : cardReached(inputType);
     if (card) {
       event.preventDefault();
-      if (!inputType.startsWith('delete')) return;
+      if (!inputType.startsWith('delete') || inputType === 'deleteByCut') return;
       if (picked(card)) return removeCard(card);
       // Only a caret next to a card picks it: a selection that holds other things is left alone.
       if (!getSelection() .isCollapsed) return;
