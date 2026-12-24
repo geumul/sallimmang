@@ -62,6 +62,8 @@ const photoId = store.holdPicture('recipe', 'photo', photo);
 const full = { title: 'Dal "Tadka" & 밥', method: ' Rinse.\n\nBoil.\r\n', story: '## 할머니\n\nFrom **서울(Seoul)**에서, [here](https://example.com/dal) \\*\n\n- one\n- two', cook_time: 0.1, vegan: true, first_made: '2024-02-29', served_at: '2024-02-29T19:30', course: 'soup', cook: kim.id, photo: { id: photoId, description: 'Yellow dal' }, old_note: 'from before' };
 const dal = add('recipe', full);
 add('recipe', { title: 'Only a title', vegan: false, cook_time: 0 });
+// A picture as a line in a text (#180): the photo above, so this entry gets a copy of its own.
+add('recipe', { title: 'A picture in the story', story: `Before.\n\n![Yellow dal](picture:${photoId}) The pot.\n\nAfter.` });
 const gone = add('recipe', { title: 'Deleted', cook: ana.id });
 made(updateEntry(store, 'recipe', dal.id, dal.version, { ...full, cook_time: 25 }));
 made(deleteEntry(store, 'recipe', gone.id, gone.version, 'every'));
