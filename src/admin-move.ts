@@ -122,7 +122,11 @@ ${
     ? ''
     : html`<p>${waiting === 1 ? '1 has changes waiting. That stays waiting.' : `${waiting} have changes waiting. Those stay waiting.`}</p>`
 }
-<p>There's no one press to move them back. Each one keeps this in its earlier saves.</p>
+<p>${
+  count === 1
+    ? html`There's no one press to move it back. The old one stays in its earlier saves.`
+    : html`There's no one press to move them back. The old one stays in each one's earlier saves.`
+}</p>
 <form method="post" action="/admin/types/${type.key}/entries/${from.id}/move/yes">
 <input type="hidden" name="to" value="${to.id}">
 <input type="hidden" name="count" value="${count}">
