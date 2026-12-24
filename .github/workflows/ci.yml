@@ -52,6 +52,10 @@ jobs:
   # Line endings stay as they are in the download.
   quickstart:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    # A newer push drops the older run, or they line up behind each other for a runner.
+    concurrency:
+      group: quickstart-${{ matrix.os }}-${{ github.ref }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +104,9 @@ jobs:
 
   browser-windows:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    concurrency:
+      group: browser-windows-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
