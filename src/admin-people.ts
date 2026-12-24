@@ -132,7 +132,7 @@ function savedList({ person, you, saves }: PersonShown): Html | '' {
   if (total === 0) return '';
   const who = you ? 'you' : person.name;
   return html`<h2 id="saved">What ${who} saved in the last ${DAYS_KEPT} days</h2>
-<p>${total} ${total === 1 ? 'entry' : 'entries'}, each with the time of ${you ? 'your' : 'their'} last save. One saved more than ${SAVES_KEPT} times since may be missing.</p>
+<p>${total} ${total === 1 ? 'entry' : 'entries'}, each with the time of ${you ? 'your' : 'their'} last save. An entry saved more than ${SAVES_KEPT} times since may not be listed.</p>
 ${theirRows(rows, 'saved')}
 ${later ? html`<p><a href="/admin/people/${person.id}#saved">Newest ones</a></p>` : ''}
 ${earlier === undefined ? '' : html`<p><a href="${earlier}">Earlier ones</a></p>`}`;
