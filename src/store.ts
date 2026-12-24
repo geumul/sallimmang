@@ -1018,6 +1018,17 @@ export class Store {
     return { waiting: shown.map((row) => this.#toWaiting(row)), next: rows.length > options.limit ? shown.at(-1)!.version : null };
   }
 
+  // The newest changes waiting, of every type, the last changed first (#240's Writing page). Same rows as listWaiting.
+  recentWaiting(limit: number): Waiting[] {
+    const rows = this.#db
+      .prepare(
+        'SELECT * FROM waiting WHERE thrown IS NULL ' +
+          'AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY version DESC LIMIT ?',
+      )
+      .all(limit) as WaitingRow[];
+    return rows.map((row) => this.#toWaiting(row));
+  }
+
   // No entry has this id, or had it and is still kept, and none that's waiting.
   isFreeId(id: string): boolean {
     return (

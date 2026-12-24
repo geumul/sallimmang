@@ -12,6 +12,7 @@ File layout: 10, the same as 0.9.0.
   Only published entries can be picked.
 - An entry form asks before it's left with something typed or picked on it: a reload, a closed tab or a link like **Writing**. Saving
   doesn't ask, and a form nobody typed in doesn't either. A form that's back after a refused save, or **Update the lists**, always asks. It needs JavaScript on, as the box and the calendar do.
+- **Writing** lists **Not published yet**: the five newest changes that aren't published, of every kind, with who changed them and when. It's not there when nothing is waiting. Each kind shows how many entries it has.
 
 ## 0.9.0
 

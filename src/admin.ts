@@ -491,7 +491,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Home and types
 
   app.get<{ Querystring: { loaded?: string; password?: string } }>('/', EDITOR, async (request, reply) =>
-    sendHtml(reply, 200, writingPage(store.listTypes(), { passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '')),
+    sendHtml(reply, 200, writingHome({ passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '')),
   );
 
   app.get<{ Querystring: { loaded?: string } }>('/setup', OWNER, async (request, reply) =>
@@ -903,6 +903,22 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         lines: new Map(lines.filter((line): line is [string, string] => line[1] !== undefined)),
       },
     };
+  }
+
+  // Writing (#240): what's not published yet, newest five of every type, and how many entries each kind has.
+  const WRITING_WAITING = 5;
+  function writingHome(notes: { passwordSet?: boolean }, find: Html | ''): Html {
+    const types = store.listTypes();
+    const changes = store.recentWaiting(WRITING_WAITING);
+    const waiting = changes.map((one) => {
+      const type = types.find(({ key }) => key === one.type)!;
+      const entry = entryOrNew(type, one.id)!;
+      const name = listNames(store, type, [entry], 'every')[0]!;
+      const last = Object.values(one.was).sort((a, b) => b.at.localeCompare(a.at))[0];
+      return { id: one.id, name, type, at: one.at, by: last?.by ?? null };
+    });
+    const counts = new Map(types.map((type) => [type.key, countAll(type)]));
+    return writingPage(types, notes, find, waiting, counts);
   }
 
   // From the first one, though a few are all on the page: with no box anywhere it looks like nothing can be searched.

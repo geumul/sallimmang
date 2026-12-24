@@ -6,7 +6,7 @@ import { ICONS, MARK } from './admin-icons.ts';
 import { SETTINGS, settingsFolded, settingsFor, type FieldSettings, type SettingName } from './field-settings.ts';
 import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
-import type { FieldDef, Opens, Token, TypeRecord } from './store.ts';
+import type { FieldDef, Opens, Token, TypeRecord, Writer } from './store.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
@@ -403,7 +403,22 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 
 // Writing is everyone's home (#240): a New button for each kind, then the kinds to open. An owner sets them up under Setup.
 // The box that finds words in every kind is `find`. With more than four kinds there are no buttons up here: each row has its own New.
-export function writingPage(types: TypeRecord[], notes: { passwordSet?: boolean } = {}, find: Html | '' = ''): Html {
+// A change that isn't published, for the Writing page: its entry by what it's called, its type, and who changed it last and when.
+// Who, as the lists say it: "by Ana", "by the token Ben", "in the admin".
+function savedBy(by: Writer): string {
+  if (by === 'admin') return 'in the admin';
+  return 'person' in by ? `by ${by.name}` : `by the token ${by.token}`;
+}
+
+export type WaitingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null };
+
+export function writingPage(
+  types: TypeRecord[],
+  notes: { passwordSet?: boolean } = {},
+  find: Html | '' = '',
+  waiting: readonly WaitingNote[] = [],
+  counts: ReadonlyMap<string, number> = new Map(),
+): Html {
   return layout(
     'Writing',
     ({ owner, who }) => html`<h1>Writing</h1>
@@ -415,11 +430,15 @@ ${
       ? html`<div class="sheet"><p>Nothing to write yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then start writing.</p>
 <p class="actions"><a href="/admin/setup" class="button main">Go to setup</a></p></div>`
       : html`<p>Nothing to write yet. An owner sets it up.</p>`
-    : html`${types.length <= 4 ? html`<p class="actions">${types.map((type, i) => html`<a href="/admin/types/${type.key}/entries/new" class="button${i === 0 ? ' main' : ''}">New ${type.label}</a>`)}</p>` : ''}
+    : html`${types.length <= 4 ? html`<p class="actions">${types.map((type, i) => html`<a href="/admin/types/${type.key}/entries/new" class="button${i === 0 ? ' main' : ''}">${ICONS.plus}New ${type.label}</a>`)}</p>` : ''}
 ${find}
+${waiting.length === 0 ? '' : html`<h2>Not published yet</h2>
+<ul class="rows" role="list">${waiting.map(
+        (one) => html`<li><a href="/admin/types/${one.type.key}/entries/${one.id}"><b>${one.name}</b><span class="hush">, </span><span class="when">${one.type.label}, changed <time datetime="${one.at}">${personTime(one.at)}</time>${one.by === null ? '' : ` ${savedBy(one.by)}`}</span></a></li>`,
+      )}</ul>`}
 <h2>Everything</h2>
 <ul class="rows types" role="list">${types.map(
-        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a>${types.length > 4 ? html` <a class="new" href="/admin/types/${type.key}/entries/new">New<span class="hush"> ${type.label}</span></a>` : ''}</li>`,
+        (type) => html`<li><a href="/admin/types/${type.key}/entries">${type.label}</a><span class="when"> ${counts.get(type.key) ?? 0}</span>${types.length > 4 ? html` <a class="new" href="/admin/types/${type.key}/entries/new">${ICONS.plus}New<span class="hush"> ${type.label}</span></a>` : ''}</li>`,
       )}</ul>`
 }`,
     true,
