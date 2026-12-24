@@ -3,7 +3,7 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.7.1
 
 File layout: 9, the same as 0.7.0.
 
@@ -18,6 +18,8 @@ File layout: 9, the same as 0.7.0.
   deleted entry says which other entry has its value now.
 - The fields of a type can be moved up and down, from its page. The form and the list have them in that order, and it decides what
   entries are called, which the page says.
+- A search for `ferry's` finds `ferry’s`, and the other way round. A title pasted from a document has the second, a keyboard
+  types the first.
 
 ## 0.7.0
 
