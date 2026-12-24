@@ -206,6 +206,8 @@ export type EntryForm = {
   putting?: number;
   // The entry has earlier saves to look at.
   earlier?: boolean;
+  // Somebody else threw away changes of the reader's, and they're still there to bring back (#357).
+  threwYours?: { name: string; at: string };
   // Only on an entry's own page: what points at it.
   pointing?: readonly Pointing[];
   // Where to move what points here, when there's another published entry of this type to move it to (#278).
@@ -996,6 +998,7 @@ ${
       ? html`<p>Unpublished since ${off.since}. Apps don't get it.</p>`
       : html`<p>Published: apps get it. <a href="${list}/${entry.id}/unpublish">Unpublish</a></p>`
 }
+${entry && form.threwYours ? html`<p>${form.threwYours.name} threw away your changes, <time datetime="${form.threwYours.at}">${personTime(form.threwYours.at)}</time>. You can bring them back from <a href="${savesList(type.key, entry.id)}">Earlier saves</a>.</p>` : ''}
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
