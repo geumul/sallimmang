@@ -149,7 +149,7 @@ function calledBy(field: FieldDef, stored: string): string {
   if (field.kind === 'date_time') return dayTimeShown(stored);
   // The first line of it, a heading for one. Taking the marks off all of it takes long, and Find asks for every name there is.
   // A picture at the top isn't what it's called (#180): the first line of words is.
-  if (field.kind === 'rich_text') return wordsOfRich((stored.startsWith('![') ? /^(?!!\[).+$/m.exec(stored)?.[0] : stored.split('\n', 1)[0]) ?? '');
+  if (field.kind === 'rich_text') return wordsOfRich((stored.startsWith('![') ? stored.split('\n').find((line) => line !== '' && !line.startsWith('![')) : stored.split('\n', 1)[0]) ?? '');
   return stored;
 }
 

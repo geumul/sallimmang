@@ -646,6 +646,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - "Body" has a picture that isn't here. Take out the line with "picture:abc" in it, or copy it again from where you got it.
 
+**Formatted text with more pictures than a text can have**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 201: a text can have 200 pictures at most, and this is one more. Take some out, or put them in another field.
+
 **Formatted text with a list in a list**
 
 > Not saved: 1 field needs fixing.

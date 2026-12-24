@@ -120,7 +120,8 @@ To change it, send the text in `data`. It looks like Markdown, but it isn't, so 
 can be left out. `html` makes it `<figure>`, `<img>` and `<figcaption>`, with a whole address in `src`: the one your script
 asked at, so ask at one your visitors can reach. A new picture can't be added yet, in the admin or by a script. One that's in
 sallimmang already can be used again: send a line with its id, from another entry's text or the end of a picture field's `url`,
-and this entry gets a copy of its own, under a new id. A token can take one only from a type it opens.
+and this entry gets a copy of its own, under a new id. A token can take one only from a type it opens. A text has 200
+pictures at most.
 
 What can't be read is refused, with the line. Empty lines and spaces that do nothing are tidied, so `data` may come back spelled a
 little differently from what you sent.

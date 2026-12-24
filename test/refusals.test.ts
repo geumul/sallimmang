@@ -543,6 +543,7 @@ async function collect(t: TestContext): Promise<string> {
       ['a picture from somewhere else', '![The pier](https://example.com/pier.jpg)'],
       ['a picture in a list', '- ![The pier](picture:abc)'],
       ['a picture that is not here', '![The pier](picture:abc)'],
+      ['more pictures than a text can have', '![](picture:abc)\n'.repeat(201)],
       ['a list in a list', '- one\n  - two'],
       ['a heading in a list', '- one\n  ## two'],
       ['an empty item', '- one\n- '],
