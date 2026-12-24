@@ -1222,7 +1222,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       if (said === 'thrown' && bringable === undefined) said = undefined;
       // Not once it's been saved again: then that's not when it went out.
       const went = one(request.query.went) === String(entry.version) ? new Date(entry.updatedAt) : undefined;
-      const notes = { saved: request.query.saved === '1', back: said, bringable, went, lost: lostTime(request, request.query) };
+      // Not once somebody has set it again: the page says when it goes, and "It won't now" over that would be a lie.
+      const lost = pending(entry.id) ? undefined : lostTime(request, request.query);
+      const notes = { saved: request.query.saved === '1', back: said, bringable, went, lost };
       const moved = movedOn(request, type, entry);
       // Back from a move: how many it moved, to whom. Asked for a target that's there, or nothing's said.
       const target = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? store.getEntry(type.key, request.query.to!) : undefined;

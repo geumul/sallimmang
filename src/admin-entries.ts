@@ -676,7 +676,6 @@ export function entryRows(type: TypeRecord, { entries, names, details, waiting }
   )}</ul>`;
 }
 
-// One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
 // Of a type, how many go out by themselves. They're all on one of the lists above it, what waits or what's unpublished.
 function timedLine(timed: { set: number; refused: number } | undefined): Html | '' {
   if (!timed || timed.set + timed.refused === 0) return '';
@@ -684,6 +683,7 @@ function timedLine(timed: { set: number; refused: number } | undefined): Html | 
   return html`<p>${[...many(timed.refused, "didn't go out", "didn't go out"), ...many(timed.set, 'is set to go out', 'are set to go out')].join(' ')}</p>`;
 }
 
+// One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
 export function entryListPage(
   type: TypeRecord,
   page: SearchPage,

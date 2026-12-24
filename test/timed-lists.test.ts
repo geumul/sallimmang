@@ -152,6 +152,12 @@ test('Unpublish from an old page says whose time it took off, and from one that 
   const already = await unpublishFrom(old);
   assert.match(already.page, /It was already unpublished, since [^(]+\(Ana\)\. Ana had set it to go back 16 Jan 2031, 06:00\. It won't now\./);
   assert.equal(store.getTimed(id), undefined);
+  // Ana sets it again, and the same address is loaded again.
+  row(id, {}, ana);
+  const again = words((await send('GET', already.to)).page);
+  assert.match(again, /Goes out 16 Jan 2031, 06:00, by sallimmang's clock\. Set by Ana\./);
+  assert.doesNotMatch(again, /It won't now/);
+  store.removeTimed(id);
   // Again, and there's nothing more to say.
   assert.doesNotMatch((await unpublishFrom(old)).page, /It won't now/);
 
