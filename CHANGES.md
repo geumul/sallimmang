@@ -10,6 +10,8 @@ File layout: 10. It's changed to when the new version first opens your file, wit
 - A new kind of token, **Preview**, for your site's server: by an entry's id it reads what's saved and not published, pictures too. See
   [API](README.md#api). It's there once a type lets people save without publishing. The README has
   [a preview page](README.md#a-preview-page) to start from, with a login.
+- Names in Korean, or anything else a key can't be made from (`Smørbrød`, `2 eggs`), no longer mean making up a key in English for each, one refusal at
+  a time. **Make type** and **Save changes** ask once for all of them, with a key already filled in (`field_1`): press again, or type your own.
 
 ## 0.8.0
 

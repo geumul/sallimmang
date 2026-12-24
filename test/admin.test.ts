@@ -127,11 +127,48 @@ test('a refused new type comes back with what was typed, and the message says wh
     form: { type_label: '<i>Soup</i>', new_label_0: '살림', new_kind_0: 'text' },
   });
   assert.equal(res.statusCode, 422);
-  assert.match(res.body, /needs a key, and one can&#39;t be made from it|needs a key, and one can't be made from it/);
+  assert.match(res.body, /none can be made from &quot;살림&quot;/);
   assert.match(res.body, /value="&lt;i&gt;Soup&lt;\/i&gt;"/);
   assert.match(res.body, /value="살림"/);
   assert.equal(res.body.includes('<i>Soup</i>'), false);
   assert.equal(store.listTypes().length, 0);
+});
+
+test('names no key can be made from are asked about once, all together, with a key filled in for each', async (t) => {
+  const { send, store, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  const names = { type_label: '레시피', new_label_0: '요리 이름', new_kind_0: 'text', new_label_1: 'Field 1', new_kind_1: 'text', new_label_2: '2 eggs', new_kind_2: 'text' };
+  const first = await send('POST', '/admin/types', { form: names });
+  assert.equal(first.statusCode, 422);
+  assert.match(first.body, /from &quot;레시피&quot;, &quot;요리 이름&quot;, &quot;2 eggs&quot;\./);
+  assert.equal(store.listTypes().length, 0);
+
+  // What the page came back with, sent as it is. field_1 is what "Field 1" makes, so it isn't given out twice.
+  const filled = Object.fromEntries([...first.body.matchAll(/name="(type_key|new_key_\d+)" type="text" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
+  assert.deepEqual([filled.type_key, filled.new_key_0, filled.new_key_1, filled.new_key_2], ['type_1', 'field_2', '', 'field_3']);
+  const second = await send('POST', '/admin/types', { form: { ...names, ...filled } });
+  assert.equal(second.statusCode, 303, second.body);
+  assert.deepEqual(store.getType('type_1')?.fields.map((f) => [f.key, f.label]), [['field_2', '요리 이름'], ['field_1', 'Field 1'], ['field_3', '2 eggs']]);
+});
+
+test('a made-up key is never one the type has used, and a removed choice is asked back, not given a new one', async (t) => {
+  const { send, store, logIn } = await setUp(t, { withRecipe: false });
+  await logIn();
+  store.createType({
+    key: 'meal',
+    label: 'Meal',
+    fields: [
+      { key: 'field_1', label: '옛것', kind: 'text', required: false, hidden: true },
+      { key: 'course', label: 'Course', kind: 'choice', required: false, hidden: false, choices: [{ key: 'choice_1', label: '밥', hidden: true }, { key: 'soup', label: 'Soup', hidden: false }] },
+    ],
+  });
+  const form = { version: '1', type_label: 'Meal', keep_course: 'on', label_course: 'Course', kind_course: 'choice', 'choice-keep-course-soup': 'on' };
+  const added = await send('POST', '/admin/types/meal', { form: { ...form, new_label_0: '이름', new_kind_0: 'text', 'choice-lines-course': '국' } });
+  assert.match(added.body, /name="new_key_0" type="text" value="field_2"/);
+  assert.match(added.body, /name="choice-addkey-course-0" type="text" value="choice_2"/);
+
+  const back = await send('POST', '/admin/types/meal', { form: { ...form, 'choice-lines-course': '밥' } });
+  assert.match(back.body, /was removed from &quot;Course&quot; earlier/);
 });
 
 test('a stale change is refused and nothing is written', async (t) => {

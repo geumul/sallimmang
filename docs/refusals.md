@@ -157,7 +157,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A name no key can be made from**
 
-> "살림" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, starting with a letter, like cook\_time. You can change it until the type has its first entry.
+> Not saved yet. Programs use keys, which start with a letter from a to z, and none can be made from "살림". Its Key box has one filled in: press Make type again to keep it, or type your own first. It can't change once the type has its first entry.
 >
 > Go to:
 >
@@ -173,7 +173,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A field label no key can be made from**
 
-> "2 eggs" needs a key, and one can't be made from it. Type one: lowercase letters, numbers and underscores, starting with a letter, like cook\_time. You can change it until the type has its first entry.
+> Not saved yet. Programs use keys, which start with a letter from a to z, and none can be made from "2 eggs". Its Key box has one filled in: press Make type again to keep it, or type your own first. It can't change once the type has its first entry.
 >
 > Go to:
 >
