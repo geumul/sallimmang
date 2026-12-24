@@ -3,9 +3,10 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.10.0
 
-File layout: 12. Opening it adds one column to the table of types and an index on entries, and changes nothing else. A copy is made first, as always.
+File layout: 12. It's changed to when the new version first opens your file: one column is added to the table of types and an index on
+entries, and nothing else changes. A copy is made first, as always. 0.9.0 won't open it after.
 
 - A publishing type can have the address of its preview page (**Preview page address** on its Setup page, with `{id}` where
   the entry's id goes). Its entry form then has **Preview what's saved**, which opens that entry's page in a new tab.
