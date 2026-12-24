@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import sharp from 'sharp';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
+import { valueMark } from '../../src/marks.ts';
 import { addWaiting, unpublish } from '../../src/publishing.ts';
 import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { shrink } from '../../src/shrink.ts';
@@ -171,6 +172,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `${list}?q=${LONG}&data.course=long&data.cook=${entry.data.cook}&data.cooked.from=2026-12-01`,
     `${list}?data.cooked.from=soon`,
     `${list}/${entry.id}/throw-away`,
+    `${list}/${entry.id}/published`,
     `${list}/${off.id}`,
     `${list}/${off.id}/publish?${asks}`,
     `/admin/types/person/entries/${cook.id}/unpublish`,
@@ -1016,6 +1018,35 @@ test('typing after the offer leaves the kept words as they were until they are a
   assert.equal(await page.inputValue('[name=f_title]'), 'Dal', 'the kept words, not what was typed after the offer');
   assert.deepEqual(titles(path), []);
   assert.deepEqual(await accessibilityProblems(page), []);
+});
+
+test('words typed as a fix to what is published are offered on that page only, and go once the fix is out (#356)', async (t) => {
+  const path = recipes();
+  const [link, own] = withStore(path, (store) => {
+    const type = store.getType('recipe')!;
+    store.updateType('recipe', { label: type.label, fields: type.fields, publishing: true });
+    const entry = must(createEntry(store, 'recipe', { title: 'Soup' })).entry;
+    const was = { title: { mark: valueMark('Soup'), by: 'admin' as const, at: '' } };
+    store.putWaiting({ type: 'recipe', id: entry.id, isNew: false, data: { title: 'Rewrite' }, was }, true);
+    return [makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!, `/admin/types/recipe/entries/${entry.id}`];
+  });
+  const { page } = await open(t, path);
+  await asPerson(page, link!);
+  const dialogs = asked(page);
+
+  await page.goto(`${own}/published`);
+  await page.fill('[name=f_title]', 'Soup, fixed');
+  await page.getByRole('link', { name: 'Cancel, change nothing' }).click();
+  await page.waitForURL(/[0-9a-f]$/);
+  assert.equal(dialogs.seen.length, 1, 'the browser asked once');
+  assert.equal(await page.locator('#kept-offer').count(), 0, "a fix isn't offered as part of the rewrite");
+  await page.goto(`${own}/published`);
+  await page.getByRole('button', { name: 'Get them back' }).click();
+  await page.getByText('Your words from before are back.').waitFor();
+  assert.equal(await page.inputValue('[name=f_title]'), 'Soup, fixed');
+  await press(page, 'Publish the fix');
+  assert.equal(await page.inputValue('[name=f_title]'), 'Rewrite');
+  await until(async () => (await keptCopies(page)) === 0);
 });
 
 test('Throw them away takes the words out, and Save takes them out too (#308)', async (t) => {

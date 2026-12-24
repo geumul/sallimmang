@@ -204,6 +204,10 @@ export type EntryForm = {
   why?: ReadonlyMap<string, string>;
   // This form puts an earlier save back, one that no longer fits the type as it is. It's that save's version.
   putting?: number;
+  // This form changes what's published while something waits (#356): `entry` is what apps get, and pressing its button sends it out.
+  fixing?: boolean;
+  // On that form, the boxes that have a change waiting.
+  under?: Publishing['boxes'];
   // The entry has earlier saves to look at.
   earlier?: boolean;
   // Somebody else threw away changes of the reader's, and they're still there to bring back (#357).
@@ -848,6 +852,9 @@ export const BACK = {
   kept: "This entry had been brought back, so it wasn't deleted for good.",
   put: 'Put back. What was there before is under Earlier saves.',
   putOut: 'Put back. Apps get it now. What was there before is under Earlier saves.',
+  // After a fix (#356).
+  fixed: 'Published. Apps get it now.',
+  fixedUnder: 'Published. Apps get it now. A box with a waiting change still shows that change.',
   putUnder: 'Put back. Apps get it now. A box with a waiting change still shows that change.',
   thrown: 'Waiting changes thrown away.',
   brought: 'Brought back, not published.',
@@ -872,8 +879,9 @@ const WHILE_OFF: Partial<Record<keyof typeof BACK, keyof typeof BACK>> = { now: 
 export function backSaid(back: string | undefined, { off, waiting }: { off: boolean; waiting: boolean }): keyof typeof BACK | undefined {
   if (back === undefined || !Object.hasOwn(BACK, back)) return undefined;
   const said = back as keyof typeof BACK;
-  if (off) return WHILE_OFF[said] ?? (said === 'again' || said === 'againSaved' ? undefined : said);
+  if (off) return WHILE_OFF[said] ?? (['again', 'againSaved', 'fixed', 'fixedUnder'].includes(said) ? undefined : said);
   if (said === 'off' || said === 'offAlready' || said === 'nowOff' || said === 'putOff' || said === 'nothingOff' || said === 'sameOff') return undefined;
+  if (said === 'fixed' || said === 'fixedUnder') return waiting ? 'fixedUnder' : 'fixed';
   return said === 'againSaved' && !waiting ? 'again' : said;
 }
 
@@ -913,12 +921,14 @@ export function scriptsOf(type: TypeRecord, pickers: ReadonlyMap<string, Picker>
 }
 
 export function entryFormPage(store: Store, form: EntryForm): Html {
-  const { type, entry, failure, bringing = false, putting } = form;
+  const { type, entry, failure, bringing = false, putting, fixing = false } = form;
   const fields = visibleFieldsOf(type);
   const heading = bringing
     ? `Bring back this ${type.label} entry`
     : putting !== undefined
       ? `Put back an earlier ${type.label} save`
+      : fixing
+        ? "Fix what's published"
       : entry
         ? `Change this ${type.label} entry`
         : `New ${type.label} entry`;
@@ -927,7 +937,7 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
     ? list
     : putting !== undefined
       ? `${savesList(type.key, entry.id)}/${putting}`
-      : `${list}/${bringing ? 'deleted/' : ''}${entry.id}`;
+      : `${list}/${bringing ? 'deleted/' : ''}${entry.id}${fixing ? '/published' : ''}`;
   // A picked entry that isn't in the list any more was deleted. The validator's words for that are for a script. It stays picked, so
   // that only a person takes it out: with No answer in its place the next press would empty the box (#276).
   const pickers = new Map(form.pickers);
@@ -969,11 +979,13 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
   const landing = form.updated ? (dropdowns.find((field) => gone.has(field.key)) ?? unpicked ?? dropdowns[0]) : sought ?? (form.added ? fields[0] : undefined);
   const line = form.updated ? 'updated' : sought === undefined ? 'added' : unseen.length > 0 ? 'notyet' : `field-${fields.indexOf(sought)}-found`;
   const { publishing } = form;
-  const save = publishing ? "Save, don't publish" : 'Save';
+  const save = publishing ? "Save, don't publish" : fixing ? 'Publish the fix' : 'Save';
   // A new entry that's been saved and never published: apps have nothing of it.
   const neverOut = entry && publishing?.neverOut;
   const also = alsoLine(fields, publishing);
   const off = publishing?.off;
+  // Unpublished while the page was open, a fix goes nowhere, and apps get nothing.
+  const goesOut = fixing && !store.getUnpublished(entry!.id);
   // Apps get the box of a pick that's unpublished empty (#295), now or once this is what they get.
   const pickOff = (field: FieldDef, value: string): string | undefined => {
     if (field.kind !== 'reference' || value === '' || !store.getUnpublished(value)) return undefined;
@@ -990,8 +1002,14 @@ ${
     ? ''
     : off
       ? html`<p>Unpublished since ${off.since}. Apps don't get it.</p>`
-      : html`<p>Published: apps get it. <a href="${list}/${entry.id}/unpublish">Unpublish</a></p>`
+      : html`<p>Published: apps get it. <a href="${list}/${entry.id}/unpublish">Unpublish</a></p>${
+          publishing.waiting > 0
+            ? html`
+<p>Only a correction to send out? You can <a href="${list}/${entry.id}/published">fix what's published</a>, and the waiting changes stay waiting.</p>`
+            : ''
+        }`
 }
+${goesOut ? html`<p id="at-once">This is what apps get now. What you change here goes to them at once. Changes that aren't published stay waiting.</p>` : ''}
 ${entry && form.threwYours ? html`<p>${form.threwYours.name} threw away your changes, <time datetime="${form.threwYours.at}">${personTime(form.threwYours.at)}</time>. You can bring them back from <a href="${savesList(type.key, entry.id)}">Earlier saves</a>.</p>` : ''}
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
@@ -1031,7 +1049,8 @@ ${
         const changed = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
         const waits = publishing?.boxes.get(field.key);
         const still = waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by, off !== undefined);
-        const lines = [changed, still?.line, pickOff(field, value.trim())].filter((one) => one !== undefined);
+        const waiter = goesOut ? form.under?.get(field.key) : undefined;
+        const lines = [changed, still?.line, waiter && underLine(waiter), pickOff(field, value.trim())].filter((one) => one !== undefined);
         const note = lines.length === 0 ? undefined : html`${lines.map((one, j) => html`${j > 0 ? ' ' : ''}${one}`)}`;
         const box =
           field.kind === 'picture'
@@ -1050,7 +1069,7 @@ ${also}
 ${form.apps ? appsLine(form.apps) : ''}
 ${bringing && type.publishing ? html`<p>Brought back, it isn't published.</p><input type="hidden" name="off" value="1">` : ''}
 ${form.sendsOut ? html`<p id="at-once">This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps.</p><input type="hidden" name="live" value="1">` : ''}
-<p><button class="main"${form.apps || form.sendsOut ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
+<p><button class="main"${form.apps || form.sendsOut || goesOut ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing || fixing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
       publishing ? html` <button name="publish" value="1"${also ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
     }${
       // After the main button, so that Enter in a box still saves.
@@ -1062,6 +1081,8 @@ ${
     ? html`<p><a href="${action}">Cancel, leave it deleted</a></p>`
     : putting !== undefined
       ? html`<p><a href="${list}/${entry!.id}">Cancel, keep it as it is</a></p>`
+      : fixing
+        ? html`<p><a href="${list}/${entry!.id}">Cancel, change nothing</a></p>`
       : html`${entry && form.pointing ? pointingLines(entry, entryName(store, type, entry, 'every'), form.pointing) : ''}${
           form.moveLink ? html`<p><a href="${form.moveLink}">Move them to another ${type.label}</a></p>` : ''
         }${previewLine(type, entry)}<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
@@ -1279,6 +1300,14 @@ ${typed ? html`</div></div>` : ''}
 
 // Steps, Meal and Photo: a comma between, and "and" before the last one.
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+// Under a box of what's published that has a change waiting on top (#356).
+function underLine({ by: saver, own }: { by: Saver; own: boolean }): Html {
+  const by = own ? 'you' : saver;
+  const who = by === 'you' ? 'You have' : `${by.name.charAt(0).toUpperCase()}${by.name.slice(1)} has`;
+  const theirs = by === 'you' ? 'yours' : `${by.name}'s`;
+  return html`${who} a change waiting in this box. If you change it here too, publishing ${theirs} will ask which to keep.`;
+}
 
 // Somebody else's waiting changes go out with Publish, so the page with that button says whose, and ties the button to it (id "also").
 export function alsoLine(fields: readonly FieldDef[], publishing: Publishing | undefined): Html | '' {
