@@ -1374,7 +1374,7 @@ test('a save that never arrived on a new entry says to look in Writing first (#3
 });
 
 // A picture line (#180) has no place in the box with buttons yet, and what the box can't hold it would drop.
-test('formatted text with a picture stays in the plain box, and a save keeps the line', async (t) => {
+test('a picture in formatted text is a card: its caption and what is in it are typed, Enter saves nothing, and Remove takes it out (#180)', async (t) => {
   const path = newPath();
   const made = withStore(path, (store) => {
     must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
@@ -1385,8 +1385,149 @@ test('formatted text with a picture stays in the plain box, and a save keeps the
   await logIn(page);
   await page.goto(`/admin/types/article/entries/${made.id}`);
   await page.locator('input[name=f_title]').fill('The pier');
-  assert.equal(await page.locator('.box').count(), 0);
+  const card = page.locator('.box figure[data-picture]');
+  assert.equal(await card.count(), 1);
+  assert.equal(await card.getAttribute('contenteditable'), 'false');
+  const address = page.url();
+
+  await card.locator('figcaption').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' 1968');
+  // Enter in a caption is not a new line, and not a save of the entry.
+  await page.keyboard.press('Enter');
+  assert.equal(page.url(), address);
+  assert.equal(await page.locator('input[name=f_title]').count(), 1);
+  await card.getByLabel("What's in the picture, for someone who can't see it").fill('A small white boat');
+  await page.keyboard.press('Enter');
+  assert.equal(page.url(), address);
+  assert.equal(await card.count(), 1);
+
   await press(page, 'Save entry');
   const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
-  assert.deepEqual([saved.data.title, saved.data.body], ['The pier', made.data.body]);
+  assert.match(saved.data.body as string, /^!\[A small white boat\]\(picture:[\w-]+\) The harbour\. 1968$/);
+
+  // Removed, it's gone from the text, and a save says so.
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('.box figure[data-picture]').getByRole('button', { name: 'Remove picture', exact: true }).click();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 0);
+  await press(page, 'Save entry');
+  assert.equal(withStore(path, (store) => store.getEntry('article', made.id)!.data.body), null);
+});
+
+test('a card is kept from the tools: Ctrl+B in a caption makes nothing bold, and Remove picture works from the keyboard (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    const held = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('not really') });
+    return must(createEntry(store, 'article', { title: 'Pier', body: `Before.\n\n![a boat](picture:${held}) The harbour.\n\nAfter.` })).entry;
+  });
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const card = page.locator('.box figure[data-picture]');
+  await card.locator('figcaption').click();
+  await page.keyboard.press('Control+b');
+  await page.keyboard.type('Dock');
+  assert.equal(await card.locator('figcaption b, figcaption strong').count(), 0);
+  assert.equal(await card.locator('figcaption').textContent(), 'The harbour.Dock');
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /\n\n!\[a boat\]\(picture:[\w-]+\) The harbour\.Dock\n\nAfter\.$/);
+
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('.box figure[data-picture] figcaption').click();
+  // Caption, then what's in it, then Remove picture: from there, Enter removes it.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.getByRole('button', { name: 'Remove picture', exact: true }).evaluate((el) => el === document.activeElement), true);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 0);
+  await press(page, 'Save entry');
+  const after = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.equal(after.data.body, 'Before.\n\nAfter.');
+});
+
+test('two pictures in a row: an empty line above the first and between, Delete next to a card does nothing, Ctrl+A in a caption, and Remove can be undone (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    const one = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('one') });
+    const two = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('two') });
+    return must(createEntry(store, 'article', { title: 'Pier', body: `![a boat](picture:${one}) The harbour.\n\n![a gull](picture:${two}) Gull.` })).entry;
+  });
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const box = page.locator('.box');
+  // An empty line above the first picture and between the two, so there's a place to type.
+  assert.equal(await box.evaluate((el) => el.firstElementChild!.nodeName === 'P' && el.firstElementChild!.textContent === ''), true);
+  assert.equal(await box.locator('figure + p + figure').count(), 1);
+  assert.equal(await box.locator('figure[data-picture]').count(), 2);
+
+  // Delete at the end of a line above a card takes nothing.
+  await page.locator('.box figure').first().evaluate((el) => {
+    const before = el.previousElementSibling!;
+    const range = document.createRange();
+    range.selectNodeContents(before);
+    range.collapse(false);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await page.keyboard.press('Delete');
+  assert.equal(await box.locator('figure[data-picture]').count(), 2);
+
+  // Ctrl+A in a caption selects the caption, and typing replaces only that.
+  await box.locator('figure').first().locator('figcaption').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Dock');
+  assert.equal(await box.locator('figure').first().locator('figcaption').textContent(), 'Dock');
+  assert.equal(await box.locator('figure[data-picture]').count(), 2);
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /^!\[a boat\]\(picture:[\w-]+\) Dock\n\n!\[a gull\]\(picture:[\w-]+\) Gull\.$/);
+
+  // Removed, then Ctrl+Z brings it back, caption and all.
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('.box figure').first().getByRole('button', { name: 'Remove picture', exact: true }).click();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
+  await page.locator('.box > p').last().click();
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  assert.equal(await page.locator('.box figure').first().locator('figcaption').textContent(), 'Dock');
+
+  // Delete at the end of the line above picks the card, a second Delete takes it out, and Ctrl+Z brings it back (#342).
+  await page.locator('.box figure').first().evaluate((el) => {
+    const before = el.previousElementSibling!;
+    const range = document.createRange();
+    range.selectNodeContents(before);
+    range.collapse(false);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  assert.equal(await page.locator('.box figure').first().locator('figcaption').textContent(), 'Dock');
+
+  // It's picked again after Ctrl+Z. Cutting it or pasting over it does nothing.
+  await page.keyboard.press('Control+x');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  await page.locator('.box').evaluate((box) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', '<p>AA</p><h2>BB</h2>');
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  assert.ok(!(await page.locator('.box').textContent())!.includes('AA'));
+
+  // Clicking the photo picks the card, with a ring, and a cut leaves it where it is.
+  await page.locator('.box figure img').first().dispatchEvent('click');
+  await page.locator('.box figure.picked').waitFor();
+  await page.keyboard.press('Control+x');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
 });

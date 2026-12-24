@@ -194,6 +194,13 @@ figure { margin: 1rem 0; }
 .box * { color: inherit !important; background: none !important; font-family: inherit !important; }
 .box :is(span, b, strong, i, em, font, a) { font-size: inherit !important; line-height: inherit !important; }
 .box a { color: var(--accent) !important; }
+.box figure { margin: 0.75rem 0; padding: 0.5rem; border: 1px dashed var(--edge); border-radius: 6px; }
+.box figure.picked { outline: 3px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.box figure.picked::selection, .box figure.picked *::selection { background: transparent; color: inherit; }
+.box figure img { display: block; max-width: 100%; max-height: 12rem; width: auto; height: auto; }
+.box figcaption { min-height: 2.25lh; padding: 0.4rem 0.6rem; border: 1px solid var(--edge); border-radius: 6px; }
+.box figcaption:is(:empty, :has(> br:only-child))::before { content: "Caption, shown under the picture"; color: var(--muted); }
+.box figure p { margin: 0.4rem 0 0; font-size: 0.95em; }
 .box blockquote, .formatted blockquote { margin: 1rem 0; padding-left: 0.75rem; border-left: 4px solid var(--edge); }
 .box blockquote + blockquote { margin-top: -1rem; padding-top: 1rem; }
 .compared .box a::after { content: " (" attr(href) ")"; }
