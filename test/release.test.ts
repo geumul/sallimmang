@@ -16,6 +16,7 @@ import { createEntry, restoreEntry, updateEntry } from '../src/entries.ts';
 import { publish, bringBack } from '../src/publishing.ts';
 import { linkFor, logIn, mayBeInAs } from '../src/people.ts';
 import { openStore, SCHEMA_VERSION, type Writer } from '../src/store.ts';
+import { TimedPublishing } from '../src/timed.ts';
 import { VERSION } from '../src/version.ts';
 import { linesByVersion } from './fixtures/changes.ts';
 
@@ -40,6 +41,9 @@ type Waits = Record<'changed' | 'thrown' | 'fresh' | 'binned' | 'by', string> & 
 // By id, entries of a type with publishing on that were unpublished (#295): `off` by the person `by`, holding `photo`, with
 // `after` picking it, and `admins` by the admin, with a change waiting. There are none before layout 15.
 type Unpublished = Record<'off' | 'admins' | 'after' | 'by', string> & { photo: { url: string; sha256: string } };
+// By id, entries set to go out at a time (#225): one that went out late, at the moment `went`, one the admin set that couldn't
+// go then, and one that's `due` at the moment `at`. The other two were set by the person `by`. There are none before layout 16.
+type Times = Record<'late' | 'refused' | 'due' | 'by' | 'at' | 'went', string>;
 // What a script did with its token: saved over, deleted, and changed a box that waits.
 type Scripted = { savedOver: string; deleted: string; by: Writer };
 const WITHOUT_WAITS = [...WITHOUT_WHO, '0.3.0-who', '0.4.0', '0.5.0'];
@@ -67,7 +71,7 @@ test('there is a file from the first release', () => assert.ok(releases.includes
 
 for (const release of releases) {
   test(`a file from ${release} opens, and a script that read it reads the same`, async (t) => {
-    const { dal, gone, picture, person, out, invited, who, scripted, waits, unpublished, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; who?: Who; scripted?: Scripted; waits?: Waits; unpublished?: Unpublished; said: Said[] };
+    const { dal, gone, picture, person, out, invited, who, scripted, waits, unpublished, timed, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; who?: Who; scripted?: Scripted; waits?: Waits; unpublished?: Unpublished; timed?: Times; said: Said[] };
     const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-release-')), 'data.sqlite');
     copyFileSync(join(FIXTURES, `${release}.db`), path);
     // What was deleted is kept for 30 days, and this file gets older than that.
@@ -188,6 +192,21 @@ for (const release of releases) {
       assert.equal(store.getEntry('story', admins)!.data.title, 'Down too, fixed');
       const photo = await app.inject({ url: unpublished.photo.url });
       assert.equal(createHash('sha256').update(photo.rawPayload).digest('hex'), unpublished.photo.sha256);
+    }
+
+    // What was set to go out still goes then, and what couldn't stays where it is.
+    assert.ok(timed || before < 16);
+    if (timed) {
+      const of = (id: string) => store.getTimed(id)!;
+      const named = (by: Writer | null) => (by && typeof by === 'object' && 'person' in by ? by.name : by);
+      assert.deepEqual([of(timed.late).late, named(of(timed.late).by)], [timed.went, timed.by]);
+      assert.deepEqual([of(timed.refused).refused, of(timed.refused).by], [{ at: timed.went, reason: 'invalid', keys: ['title'] }, 'admin']);
+      const { by, due } = of(timed.due);
+      assert.equal(named(by), timed.by, 'it still says who set it');
+      assert.equal(due, timed.at);
+      await new TimedPublishing(store, () => {}).look(() => new Date(due));
+      assert.equal(store.getEntry('story', timed.due)!.data.title, 'In 2100');
+      assert.equal(store.getEntry('story', timed.refused), undefined);
     }
 
     // The removed field's value is still under there.

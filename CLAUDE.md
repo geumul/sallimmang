@@ -109,9 +109,17 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     every way out asks for the mark: the API by id, in lists, in filters on a pick and in the box of a pick, where it reads
     as `null`, and pictures. A preview token alone gets it. Only `publish()` takes a mark off, and what points at the entry
     gets a new version then, like an entry that changes (rule 12): it reads differently, and a save of the `null` mustn't land.
-    `publish()` is only called for a marked one from the page that asks, never from the form, and what a person types or puts
+    `publish()` is only called for a marked one from the page that asks or at a time set there (rule 19), never from the form, and what a person types or puts
     back on it waits. A page that says apps don't get something sends the mark back (`u`), so it can't put on the site what it
     said it wouldn't.
+19. An entry that's set to go out at a time (#225) has a row in `timed`, one at most. The time is a moment, picked on the server's
+    clock: when the clocks change or the server moves, it stays the moment that was meant. It's for the entry, not for what was typed: whatever
+    waits by then goes, as `publish()` in the name of whoever set it. Never early, and what the server was off for goes at the next
+    start and says it was late. If `publish()` says no, that's kept on the row and only Publish or a new time gets it out, never a
+    save or the reason going away. A busy file or a full disk isn't a no. The file takes the time off by itself (triggers) once what
+    waits is published, thrown away or deleted. Unpublishing does it in `markUnpublished`, also when the entry was off already. Nothing
+    brings one back. A time can be what puts an unpublished
+    entry on the site again, if it was set from a page that said it's unpublished.
 
 ## Rules for the code
 
