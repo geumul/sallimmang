@@ -443,13 +443,13 @@ const SCHEMA_10 = `
 ALTER TABLE token ADD COLUMN preview INTEGER NOT NULL DEFAULT 0 CHECK (preview = 0 OR (preview = 1 AND access = 'read'));
 `;
 
-// Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
-// has been released is never edited.
 // The address of a type's preview page (#248), with `{id}` where an entry's id goes. Not in the type file: it's this copy's.
 const SCHEMA_11 = `
 ALTER TABLE type ADD COLUMN preview_address TEXT CHECK (preview_address IS NULL OR length(preview_address) <= 2048);
 `;
 
+// Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
+// has been released is never edited.
 const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

@@ -54,6 +54,10 @@ export function previewAddressProblem(text: string): string | undefined {
   const address = text.trim();
   if (address === '') return undefined;
   const example = 'like https://preview.example.com/preview?id={id}';
+  // Letters, as the database counts them: the column is CHECKed at the same length.
+  if ([...address].length > 2048) {
+    return `The preview page address is over 2048 letters. Make it shorter, ${example}.`;
+  }
   if (address.split('{id}').length !== 2) {
     return `The preview page address needs {id} once, where the entry's id goes, ${example}.`;
   }
@@ -65,6 +69,10 @@ export function previewAddressProblem(text: string): string | undefined {
   }
   if (web.protocol !== 'https:' && web.protocol !== 'http:') {
     return `The preview page address has to start with https:// (or http:// on this computer), ${example}.`;
+  }
+  // `new URL` forgives https:/x, and on an https admin that link would go to the admin itself.
+  if (!/^https?:\/\//i.test(address)) {
+    return `The preview page address isn't a web address. Start it with https://, ${example}.`;
   }
   return undefined;
 }

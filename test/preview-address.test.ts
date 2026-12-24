@@ -17,6 +17,18 @@ test('a preview address has {id} once, and is a web address', () => {
   assert.match(previewAddressProblem('https://x.example/{id}/{id}') ?? '', /needs \{id\} once/);
   assert.match(previewAddressProblem('preview.example.com/?id={id}') ?? '', /isn't a web address/);
   assert.match(previewAddressProblem('ftp://example.com/?id={id}') ?? '', /has to start with https:\/\/ \(or http:\/\/ on this computer\)/);
+  // `new URL` forgives one slash, and on an https admin that link goes to the admin itself.
+  assert.match(previewAddressProblem('https:/x.example/{id}') ?? '', /isn't a web address/);
+});
+
+test('a preview address is at most 2048 letters, counted as the database counts them', () => {
+  const fits = `https://x.example/${'a'.repeat(2048 - 'https://x.example/{id}'.length)}{id}`;
+  assert.equal([...fits].length, 2048);
+  assert.equal(previewAddressProblem(fits), undefined);
+  assert.match(previewAddressProblem(`${fits}a`) ?? '', /over 2048 letters/);
+  // Letters, not bytes: 2048 of a letter that takes two bytes in UTF-8 still fits.
+  const accented = `https://x.example/${'é'.repeat(2048 - 'https://x.example/{id}'.length)}{id}`;
+  assert.equal(previewAddressProblem(accented), undefined);
 });
 
 test('the link for an entry puts its id in the address', () => {

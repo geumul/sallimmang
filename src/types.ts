@@ -64,7 +64,8 @@ export type TypeChange = {
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
-export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices' | 'target' | SettingName;
+// `preview` is the type's preview page address (#248), with no change.
+export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices' | 'target' | 'preview' | SettingName;
 
 // Where a refusal points on the form: one part of the field at `change`, the index in the list of fields that
 // was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
@@ -163,7 +164,7 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
       return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`, [{ part: 'label' }]);
     }
     const addressProblem = change.previewAddress === undefined ? undefined : previewAddressProblem(change.previewAddress);
-    if (addressProblem) return refuse(addressProblem);
+    if (addressProblem) return refuse(addressProblem, [{ part: 'preview' }]);
 
     let newKey = key;
     const wantedKey = givenKey(change.key);

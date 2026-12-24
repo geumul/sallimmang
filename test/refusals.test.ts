@@ -517,6 +517,8 @@ async function collect(t: TestContext): Promise<string> {
     say('A preview page address with no {id} in it', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'https://preview.example.com/preview' } }));
     say('A preview page address that is not a web address', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'preview.example.com/?id={id}' } }));
     say('A preview page address that is not http or https', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'ftp://example.com/?id={id}' } }));
+    say('A preview page address with one slash after https:', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'https:/x.example/?id={id}' } }));
+    say('A preview page address over 2048 letters', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: `https://x.example/${'a'.repeat(2100)}?id={id}` } }));
   }
 
   section('Admin: entries');
