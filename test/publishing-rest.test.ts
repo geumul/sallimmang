@@ -268,6 +268,17 @@ test('somebody whose changes were thrown away is told who did it, until they are
   await ana.post(`${url}/bring-back`, boxesOf(await ana.get(`${url}/saves`), /bring-back/));
   assert.equal(store.getWaiting('dish', dal.id)?.data.story, 'Lentils, and more.');
   assert.doesNotMatch(await ana.get(), told);
+
+  // Thrown away again, and this time typed again by hand, first only waiting and then published.
+  await ben.post(`${url}/throw-away`, boxesOf(await ben.get(`${url}/throw-away`), /throw-away/));
+  assert.match(await ana.get(), told);
+  await ana.post(url, { ...boxesOf(await ana.get(), /class="sheet"/), f_story: 'Something else.' });
+  assert.match(await ana.get(), told);
+  await ana.post(url, { ...boxesOf(await ana.get(), /class="sheet"/), f_story: 'Lentils, and more.' });
+  assert.doesNotMatch(await ana.get(), told);
+  await ana.post(url, { ...boxesOf(await ana.get(), /class="sheet"/), publish: '1' });
+  assert.equal(store.getEntry('dish', dal.id)!.data.story, 'Lentils, and more.');
+  assert.doesNotMatch(await ana.get(), told);
 });
 
 test('throwing away your own changes is not news to you (#357)', async (t) => {
