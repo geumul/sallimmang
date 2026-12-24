@@ -1080,6 +1080,9 @@ function boxFor(area                     )       {
   // A box with no route (a page from before this) has no button: there's nowhere to send a picture.
   addPicture.hidden = route === '';
   originals.hidden = route === '';
+  // The button doesn't take the keyboard on a click, as the other buttons don't: the words typed while a picture goes up stay in
+  // the box, and a space doesn't press Add picture again (#372).
+  addPicture.addEventListener('mousedown', (event) => event.preventDefault());
   addPicture.addEventListener('click', () => pictureFile.click());
   pictureFile.addEventListener('change', () => void pickPicture());
 
@@ -1094,6 +1097,8 @@ function boxFor(area                     )       {
     if (inFlight > 0) {
       event.preventDefault();
       complain(WAIT);
+      // Save was pressed at the bottom of the page and the line is up by the buttons: bring it to where Save was pressed (#372).
+      pictureWrong.scrollIntoView({ block: 'center' });
     }
   });
   area.form?.addEventListener('submit', flush);
