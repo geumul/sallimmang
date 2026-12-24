@@ -123,6 +123,7 @@ import { files, SCRIPT_MARK } from './script.ts';
 import { searchEntries, wordsOf } from './search.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
+import type { WordIndex } from './word-index.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { beforeFormatting } from './before-formatting.ts';
 import { changeType, createType, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
@@ -185,6 +186,8 @@ export type AdminOptions = {
   // After a wrong password, every login attempt under that name is refused without being checked for this many
   // milliseconds times how many wrong ones in a row there have been, up to ten. Tests set it to 0.
   wrongGuessDelayMs?: number;
+  // Makes a search quick (word-index.ts).
+  index?: WordIndex;
 };
 
 // The query of the entry page's address after a plain Save (see movedOn). A parameter that came more than once is no answer.
@@ -192,7 +195,7 @@ type MovedQuery = { moved?: string | string[]; to?: string | string[]; theirs?: 
 const one = (value: string | string[] | undefined): string | undefined => (typeof value === 'string' ? value : undefined);
 
 export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
-  const { store } = options;
+  const { store, index } = options;
   const copies = options.copies ?? (() => ({ on: false }));
   const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request), owner: ownerHere(request) });
   app.decorate('late', late);
@@ -773,7 +776,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const gone = () => reply.raw.destroyed;
       const page =
         words.length > 0
-          ? await searchEntries(store, type, words, { ...options, gone })
+          ? await searchEntries(store, type, words, { ...options, gone, index })
           : type.publishing
             ? store.listWithNew(type.key, options)
             : store.listEntries(type.key, options);

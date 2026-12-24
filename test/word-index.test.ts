@@ -1,0 +1,165 @@
+// The index of words (src/word-index.ts, #236) may never change what a search finds, only how quickly. So the same searches are
+// asked with it and without it, over entries that people go on changing.
+
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createEntry, deleteEntry, restoreEntry, updateEntry } from '../src/entries.ts';
+import { searchEntries, wordsOf } from '../src/search.ts';
+import { openStore, type Data, type Store } from '../src/store.ts';
+import { changeType, createType, purgeField, turnFormatted, type FieldChange } from '../src/types.ts';
+import { WordIndex } from '../src/word-index.ts';
+
+const field = (label: string, kind: string, more: Partial<FieldChange> = {}): FieldChange => ({ label, kind, required: false, ...more });
+const ARTICLE = [
+  field('Headline', 'text'),
+  field('Body', 'long_text'),
+  field('Story', 'rich_text'),
+  field('Pages', 'number'),
+  field('Day_out', 'date'),
+  field('Starts', 'date_time'),
+  field('Paid', 'yes_no'),
+  field('Desk', 'choice', { choices: [{ label: 'City storms' }, { label: 'Sport' }, { label: '서울', key: 'seoul' }] }),
+  field('Writer', 'reference', { target: 'news_writer' }),
+];
+
+function setup(t: TestContext) {
+  const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-words-')), 'data.sqlite');
+  const store = openStore(path);
+  t.after(() => store.close());
+  const make = (label: string, fields: FieldChange[]) => {
+    const made = createType(store, { label, fields });
+    assert.ok(made.ok, JSON.stringify(made));
+  };
+  make('Place', [field('Name', 'text')]);
+  // Called after its place when it has no name of its own.
+  make('News writer', [field('Name', 'text'), field('Town', 'reference', { target: 'place' })]);
+  make('Article', ARTICLE);
+  const index = new WordIndex(store);
+  t.after(() => index.stop());
+  return { path, store, index };
+}
+
+const settle = (index: WordIndex) => {
+  while (index.work());
+};
+
+// Every page of it.
+async function found(store: Store, type: string, typed: string, limit: number, index?: WordIndex): Promise<string[]> {
+  const ids: string[] = [];
+  for (let before: number | undefined; ; ) {
+    const page = (await searchEntries(store, store.getType(type)!, wordsOf(typed), { limit, before, index }))!;
+    ids.push(...page.entries.map((entry) => entry.id));
+    if (page.next === null) return ids;
+    before = page.next;
+  }
+}
+
+// The same numbers every time, so a red one can be looked at.
+function random(seed: number) {
+  const next = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  return { next, pick: <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]! };
+}
+
+const WORDS = ['storm', 'storms', 'Storm-hit', 'story', 'stories', 'city', 'cities', 'box', 'boxes', "o'brien", 'O’Brien', '서울', '서울'.normalize('NFD'), '서울에서', 'café', 'café', 'İstanbul', 'ΟΔΟΣ', 'x2', 'storm2', '12.5', '💩', 'a_b', 'tarticle', 'under-storms', 'c++', '"', 'OR', 'NEAR'];
+const LOOKED_FOR = [...WORDS, 's', 'st', 'tor', 'orm', 'sport', 'sto city', 'storms 서울', '울', '2026', '19:00', '-24', 'true', "brien's", 'nowhere', 'οδος', 'istanbul', 'news_writer', 'tarticle', '+', '. .'];
+
+test('a search finds the same with the index as without it, whatever was done to the entries', async (t) => {
+  for (const seed of [11, 222, 3333]) {
+    const { store, index } = setup(t);
+    const { next, pick } = random(seed);
+    const some = () => Array.from({ length: 1 + Math.floor(next() * 3) }, () => pick(WORDS)).join(pick([' ', ' ', ', ', '\n']));
+    const ids: Record<string, string[]> = { place: [], news_writer: [], article: [] };
+    const maybe = <T>(value: T): T | null => (next() < 0.5 ? value : null);
+    const dataOf = (type: string): Data => {
+      if (type === 'place') return { name: some().replace(/\n/g, ' ') };
+      if (type === 'news_writer') return { name: maybe(some()), town: maybe(pick(ids.place!) ?? null) };
+      const story = some().replace(/[\\*[\]]/g, '').replace(/^/gm, 'So **') .replace(/$/gm, '** it *is*');
+      return {
+        headline: maybe(some()), body: maybe(some()), story: maybe(story), pages: maybe(pick([12, 12.5, 2026])), day_out: maybe('2026-12-24'),
+        starts: maybe('2026-12-24T19:00'), paid: maybe(true), desk: maybe(pick(store.getType('article')!.fields.find((one) => one.key === 'desk')!.choices!).key), writer: maybe(pick(ids.news_writer!) ?? null),
+      };
+    };
+    const same = async () => {
+      for (let i = 0; i < 12; i++) {
+        const type = pick(['article', 'article', 'news_writer']);
+        const typed = pick(LOOKED_FOR);
+        if (wordsOf(typed).length === 0) continue;
+        assert.deepEqual(await found(store, type, typed, pick([1, 3, 20]), index), await found(store, type, typed, 20), `${seed}: "${typed}" in ${type}`);
+      }
+    };
+    const act = () => {
+      const type = pick(['place', 'news_writer', 'article', 'article', 'article']);
+      const id = pick(ids[type]!);
+      const entry = id === undefined ? undefined : store.getEntry(type, id);
+      const what = next();
+      if (!entry || what < 0.5) {
+        const made = createEntry(store, type, dataOf(type));
+        if (made.ok) ids[type]!.push(made.entry.id);
+      } else if (what < 0.85) updateEntry(store, type, entry.id, entry.version, dataOf(type));
+      else if (deleteEntry(store, type, entry.id, entry.version, 'every').ok) {
+        if (next() < 0.5) restoreEntry(store, type, entry.id, entry.version, {});
+        ids[type] = ids[type]!.filter((one) => store.getEntry(type, one));
+      }
+    };
+    for (let i = 0; i < 40; i++) act();
+    // Not filled yet, half filled, filled.
+    await same();
+    index.work();
+    index.work();
+    await same();
+    settle(index);
+    for (let round = 0; round < 15; round++) {
+      for (let i = 0; i < 6; i++) act();
+      if (next() < 0.3) settle(index);
+      await same();
+    }
+    // A new name for a choice, a field that goes, one whose values go, and one that's turned.
+    const change = (edit: (fields: FieldChange[]) => FieldChange[]) => {
+      const type = store.getType('article')!;
+      const now = type.fields.filter((one) => !one.hidden).map((one): FieldChange => ({ from: one.key, label: one.label, kind: one.kind, required: one.required, ...(one.target ? { target: one.target } : {}), ...(one.choices ? { choices: one.choices.map((choice) => ({ from: choice.key, label: choice.label })) } : {}) }));
+      const done = changeType(store, 'article', { version: type.version, label: type.label, fields: edit(now) });
+      assert.ok(done.ok, JSON.stringify(done));
+    };
+    change((fields) => fields.map((one) => (one.from === 'desk' ? { ...one, choices: one.choices!.map((choice, i) => (i === 1 ? { ...choice, label: 'Stories' } : choice)) } : one)));
+    await same();
+    change((fields) => fields.filter((one) => one.from !== 'headline'));
+    await same();
+    assert.ok(purgeField(store, 'article', 'headline', store.getType('article')!.version).ok);
+    await same();
+    assert.ok(turnFormatted(store, 'article', 'body', store.getType('article')!.version).ok);
+    await same();
+    settle(index);
+    await same();
+    index.stop();
+    await same();
+  }
+});
+
+test('with the index filled, a search reads only the entries that could have the word', async (t) => {
+  const { store, index } = setup(t);
+  for (let i = 0; i < 300; i++) assert.ok(createEntry(store, 'article', { headline: `Item ${i}`, body: i === 7 ? 'a storm at sea' : 'nothing much' }).ok);
+  settle(index);
+  // The one that looks what was saved meanwhile only looks at the newest.
+  store.entriesBySaved = function* () {};
+  assert.equal((await found(store, 'article', 'storms', 20, index)).length, 1);
+  assert.equal((await found(store, 'article', 'nowhere', 20, index)).length, 0);
+  assert.equal((await found(store, 'article', 'much', 20, index)).length, 299);
+});
+
+test('another process writes in the file: it starts over, and searches are right meanwhile', async (t) => {
+  const { store, index, path } = setup(t);
+  assert.ok(createEntry(store, 'article', { headline: 'A storm' }).ok);
+  settle(index);
+  const other = new DatabaseSync(path);
+  other.exec(`UPDATE entry SET data = replace(data, 'storm', 'flood')`);
+  other.close();
+  for (const settled of [false, true]) {
+    if (settled) settle(index);
+    assert.equal((await found(store, 'article', 'flood', 20, index)).length, 1);
+    assert.equal((await found(store, 'article', 'storm', 20, index)).length, 0);
+  }
+});
