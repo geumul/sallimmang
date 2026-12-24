@@ -3,6 +3,15 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 14. It's changed to when the new version first opens your file: a table for copied pictures is added, and nothing else
+changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.11.0 won't open it after.
+
+- Formatted text can have pictures in it, so far only by a script, with one that's already here
+  ([how](docs/api.md)). `html` in the API then has `<figure>` and `<img>`: give your pages `img { max-width: 100%; height: auto }`.
+  Behind a proxy other than Caddy, have it send `X-Forwarded-Proto`, or the pictures' addresses start with `http://`.
+
 ## 0.11.0
 
 File layout: 13. It's changed to when the new version first opens your file: an index on earlier saves is added, and nothing else

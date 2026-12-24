@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import type { FieldSettings } from './field-settings.ts';
 import { followPublished } from './marks.ts';
+import { picturesIn, withPictureIds } from './rich-text.ts';
 import { APPLICATION_ID, copyBeforeStart, copyDatabase, messageOf } from './store-copy.ts';
 
 export class StoreError extends Error {}
@@ -374,9 +375,13 @@ CREATE TEMP TRIGGER IF NOT EXISTS save_saved AFTER UPDATE OF data, seq ON main.e
 CREATE TEMP TRIGGER IF NOT EXISTS save_gone AFTER DELETE ON main.entry BEGIN INSERT OR IGNORE INTO save_seen VALUES (OLD.seq); END;
 `;
 
-// The id of the picture in a row's data, under the field of the picture being asked about. Keys are letters, numbers
-// and underscores, so one is safe inside a quoted JSON path.
-const PICTURE_IN = (data: string): string => `json_extract(${data}, '$."' || picture.field || '".id')`;
+// Whether a row's data holds the picture being asked about, under its field: as a picture field's, or in a picture line
+// of formatted text (#180). The id anywhere else in the data doesn't count, and most rows don't have it anywhere, which
+// `instr` says without reading the JSON. Keys are letters, numbers and underscores, so one is safe inside a quoted JSON path.
+const HOLDS = (data: string): string => {
+  const value = (more: string): string => `json_extract(${data}, '$."' || picture.field || '"${more}')`;
+  return `instr(${data}, picture.id) > 0 AND (${value('.id')} IS picture.id OR picture_line(${value('')}, picture.id))`;
+};
 
 // Changes that are saved and not published (#160), next to `entry`: nothing unpublished goes in there, so whatever reads
 // it can't give one away. One row for each entry that has any, and one for each that was thrown away, until it's swept.
@@ -464,9 +469,19 @@ const SCHEMA_13 = `
 CREATE INDEX past_saved_by_person ON past (saved_by_person, updated, entry, type);
 `;
 
+// Formatted text holds pictures too (#180), and pasted into another entry it gets a copy. What a copy was made from is kept,
+// so the same text sent again gets the copy it got. It goes when the copy goes. Not a column of `picture`: `bytes` stays
+// last there.
+const SCHEMA_14 = `
+CREATE TABLE picture_copy (
+  picture TEXT PRIMARY KEY REFERENCES picture(id) ON DELETE CASCADE,
+  source TEXT NOT NULL
+) WITHOUT ROWID;
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = {
@@ -627,6 +642,7 @@ export class Store {
   constructor(db: DatabaseSync, layoutBefore?: number) {
     this.#db = db;
     this.layoutBefore = layoutBefore;
+    db.function('picture_line', { deterministic: true }, (text, id) => (typeof text === 'string' && picturesIn(text).includes(id as string) ? 1 : 0));
     db.exec(PICTURE_WATCH);
   }
 
@@ -702,19 +718,22 @@ export class Store {
     // Taken one by one, by id, from what the touched entries hold. As one UPDATE, SQLite started from the held pictures
     // and walked every entry of their type on every save.
     const held = (table: string, id: string): string =>
-      `SELECT e.${id} AS entry, e.type AS type, value.key AS field, value.value ->> 'id' AS id FROM picture_check ` +
-      `CROSS JOIN ${table} AS e ON e.${id} = picture_check.entry CROSS JOIN json_each(e.data) AS value ` +
-      "WHERE value.type = 'object'";
+      `SELECT e.${id} AS entry, e.type AS type, value.key AS field, ` +
+      "CASE value.type WHEN 'object' THEN value.value ->> 'id' END AS id, CASE value.type WHEN 'text' THEN value.value END AS text " +
+      `FROM picture_check CROSS JOIN ${table} AS e ON e.${id} = picture_check.entry CROSS JOIN json_each(e.data) AS value ` +
+      "WHERE value.type = 'object' OR (value.type = 'text' AND instr(value.value, '](picture:') > 0)";
     const has = this.#db
       .prepare(`${held('entry', 'id')} UNION ALL ${held('waiting', 'entry')}`)
-      .all() as { entry: string; type: string; field: string; id: string }[];
+      .all() as { entry: string; type: string; field: string; id: string | null; text: string | null }[];
     const take = this.#db.prepare('UPDATE picture SET entry = ? WHERE id = ? AND entry IS NULL AND type = ? AND field = ?');
-    for (const one of has) take.run(one.entry, one.id, one.type, one.field);
+    for (const one of has) {
+      for (const id of one.text === null ? [one.id] : picturesIn(one.text)) take.run(one.entry, id, one.type, one.field);
+    }
     this.#db.exec(
         'DELETE FROM picture WHERE entry IN (SELECT entry FROM picture_check) ' +
-        `AND NOT EXISTS (SELECT 1 FROM entry AS e WHERE e.id = picture.entry AND ${PICTURE_IN('e.data')} = picture.id) ` +
-        `AND NOT EXISTS (SELECT 1 FROM past AS p WHERE p.entry = picture.entry AND ${PICTURE_IN('p.data')} = picture.id) ` +
-        `AND NOT EXISTS (SELECT 1 FROM waiting AS w WHERE w.entry = picture.entry AND ${PICTURE_IN('w.data')} = picture.id);` +
+        `AND NOT EXISTS (SELECT 1 FROM entry AS e WHERE e.id = picture.entry AND ${HOLDS('e.data')}) ` +
+        `AND NOT EXISTS (SELECT 1 FROM past AS p WHERE p.entry = picture.entry AND ${HOLDS('p.data')}) ` +
+        `AND NOT EXISTS (SELECT 1 FROM waiting AS w WHERE w.entry = picture.entry AND ${HOLDS('w.data')});` +
         'DELETE FROM picture_check',
     );
   }
@@ -740,7 +759,7 @@ export class Store {
       .prepare(
         'SELECT picture.field AS field, picture.mime AS mime, picture.bytes AS bytes, type.fields AS fields ' +
           'FROM picture JOIN entry AS e ON e.id = picture.entry AND e.type = picture.type ' +
-          `JOIN type ON type.key = picture.type WHERE picture.id = ? AND ${PICTURE_IN('e.data')} = picture.id`,
+          `JOIN type ON type.key = picture.type WHERE picture.id = ? AND ${HOLDS('e.data')}`,
       )
       .get(id) as { field: string; mime: string; bytes: Uint8Array; fields: string } | undefined;
     if (!row) return undefined;
@@ -754,6 +773,15 @@ export class Store {
       | { type: string; field: string; entry: string | null; width: number; height: number }
       | undefined;
     return row && { ...row };
+  }
+
+  // The copy this entry has, in this field, of the picture with this id.
+  pictureCopy(entry: string, field: string, source: string): string | undefined {
+    // From the entry's few pictures: a source can have a copy in a thousand entries.
+    const row = this.#db
+      .prepare('SELECT p.id AS id FROM picture AS p CROSS JOIN picture_copy AS c ON c.picture = p.id WHERE p.entry = ? AND p.field = ? AND c.source = ?')
+      .get(entry, field, source) as { id: string } | undefined;
+    return row?.id;
   }
 
   // For the admin, which sees held, deleted and earlier ones too. Everybody else gets publicPicture.
@@ -2080,24 +2108,50 @@ export class Store {
     }
   }
 
-  // One picture belongs to one entry. Saved to a second one, say by Add on a form that was open on a deleted entry,
-  // that one gets a copy of its own. Returns the data to store.
+  // One picture belongs to one field of one entry. Saved to a second one, say by Add on a form that was open on a deleted
+  // entry, or in formatted text that was copied from one article into another, that one gets a copy of its own. Returns
+  // the data to store.
   #ownPictures(type: TypeRecord, entry: string, data: Data): Data {
     let own = data;
     for (const { key, kind } of type.fields) {
-      if (kind !== 'picture' || !Object.hasOwn(data, key)) continue;
-      const value = data[key] as { id: string } | null;
-      if (value === null) continue;
-      const id = randomBytes(24).toString('base64url');
-      const copied = this.#db
-        .prepare(
-          'INSERT INTO picture (id, type, field, mime, width, height, picked, bytes) ' +
-            'SELECT ?, type, field, mime, width, height, ?, bytes FROM picture WHERE id = ? AND entry != ?',
-        )
-        .run(id, now(), value.id, entry);
-      if (copied.changes > 0) own = { ...own, [key]: { ...value, id } };
+      if (!Object.hasOwn(data, key)) continue;
+      const value = data[key];
+      if (kind === 'picture' && value !== null) {
+        const picture = value as { id: string };
+        const id = this.#ownPicture(type.key, key, entry, picture.id);
+        if (id !== picture.id) own = { ...own, [key]: { ...picture, id } };
+      } else if (kind === 'rich_text' && typeof value === 'string') {
+        const copies = new Map<string, string>();
+        for (const id of picturesIn(value)) {
+          const mine = this.#ownPicture(type.key, key, entry, id);
+          if (mine !== id) copies.set(id, mine);
+        }
+        if (copies.size > 0) own = { ...own, [key]: withPictureIds(value, copies) };
+      }
     }
     return own;
+  }
+
+  // The id this entry holds it by: the same one if it's this field's already, or held for it, and otherwise a copy's. A
+  // copy that was made before comes first, so sending the same again gets the same, also when what it was made from is
+  // gone by now. One that isn't there at all comes back as it is: whether that will do is the caller's to ask.
+  #ownPicture(type: string, field: string, entry: string, id: string): string {
+    const row = this.#db.prepare('SELECT type, field, entry FROM picture WHERE id = ?').get(id) as
+      | { type: string; field: string; entry: string | null }
+      | undefined;
+    if (row && row.type === type && row.field === field && (row.entry === entry || row.entry === null)) return id;
+    const made = this.pictureCopy(entry, field, id);
+    if (made !== undefined) return made;
+    if (!row) return id;
+    const copy = randomBytes(24).toString('base64url');
+    this.#db
+      .prepare(
+        'INSERT INTO picture (id, type, entry, field, mime, width, height, picked, bytes) ' +
+          'SELECT ?, ?, ?, ?, mime, width, height, ?, bytes FROM picture WHERE id = ?',
+      )
+      .run(copy, type, entry, field, now(), id);
+    this.#db.prepare('INSERT INTO picture_copy (picture, source) VALUES (?, ?)').run(copy, id);
+    return copy;
   }
 
   // Keeps an entry as it is, just before a save replaces it.

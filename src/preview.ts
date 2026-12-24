@@ -3,6 +3,7 @@
 
 import { valueMark } from './marks.ts';
 import type { Data, Entry, Store, TypeRecord } from './store.ts';
+import { picturesIn } from './rich-text.ts';
 import { isPicture } from './validate.ts';
 
 // `unpublished`: it differs from what apps get.
@@ -45,7 +46,8 @@ export function previewPicture(store: Store, id: string, opens: (type: string) =
   if (!type || !field || field.hidden) return undefined;
   const data = previewOf(store, type, info.entry)?.entry.data;
   const value = data && Object.hasOwn(data, field.key) ? data[field.key] : null;
-  return isPicture(value) && value.id === id ? store.pictureBytes(id) : undefined;
+  const held = field.kind === 'rich_text' ? typeof value === 'string' && picturesIn(value).includes(id) : isPicture(value) && value.id === id;
+  return held ? store.pictureBytes(id) : undefined;
 }
 
 // The address of a type's preview page (#248), typed by an owner. `{id}` is where an entry's id goes, once. The address is

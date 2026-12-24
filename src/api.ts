@@ -7,7 +7,7 @@
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { createEntry, deleteEntry, pointedSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import { textIn } from './entry-name.ts';
-import { fromThisSite } from './from-this-site.ts';
+import { apiAddress, fromThisSite } from './from-this-site.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { pictureUrl } from './pictures.ts';
@@ -221,7 +221,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
     const last = page.entries.at(-1);
     return {
-      entries: await presentAll(store, type, page.entries, fields),
+      entries: await presentAll(store, type, page.entries, apiAddress(request), fields),
       next: page.next === null || !last ? null : nextOf(page.next, mark, sort && last.data, sort?.key),
     };
   });
@@ -234,16 +234,16 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const entry = previews.has(request) ? preview?.entry : store.getEntry(type.key, id);
     if (!entry) throw refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
     // Only a preview token is ever told, and only when it's so.
-    return { ...present(store, type, entry, fields), ...(preview?.unpublished ? { unpublished: true } : {}) };
+    return { ...present(store, type, entry, apiAddress(request), fields), ...(preview?.unpublished ? { unpublished: true } : {}) };
   });
 
   app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {
     const body = bodyOf(request);
     const sent = fromScript(store, store.getType(request.params.type), dataOf(body, ['data']));
-    const result = createEntry(store, request.params.type, sent, undefined, writers.get(request));
+    const result = createEntry(store, request.params.type, sent, undefined, writers.get(request), opensOf(request));
     if (!result.ok) throw refused(result, request.params, 'Not saved');
     reply.code(201);
-    return present(store, result.type, result.entry);
+    return present(store, result.type, result.entry, apiAddress(request));
   });
 
   app.patch<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
@@ -259,10 +259,10 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const { type: typeKey, id } = request.params;
     const result = store.transaction(() => {
       const read = fromScript(store, store.getType(typeKey), sent, store.getEntry(typeKey, id)?.data);
-      return updateEntry(store, typeKey, id, version, read, writers.get(request));
+      return updateEntry(store, typeKey, id, version, read, writers.get(request), opensOf(request));
     });
     if (!result.ok) throw refused(result, request.params, 'Not saved');
-    return present(store, result.type, result.entry);
+    return present(store, result.type, result.entry, apiAddress(request));
   });
 
   app.delete<{ Params: EntryParams }>('/types/:type/entries/:id', { config: { query: ['version'] } }, async (request, reply) => {
@@ -336,6 +336,7 @@ function visibleFields(type: TypeRecord): TypeRecord['fields'] {
 // Named one by one: what goes out here can't be taken back, so a new property of Entry isn't sent until it's added.
 type Presented = Entry & { html?: Record<string, string | null> };
 
+// `site` is where the request came in, for the pictures in formatted text.
 // `?fields=title,day` (#230): which fields a read brings. Not asked is all of them. One that was removed is left out and
 // not refused, or removing it in the admin would stop every site that names it.
 function fieldsOf(type: TypeRecord, asked: unknown): TypeRecord['fields'] {
@@ -353,8 +354,8 @@ function fieldsOf(type: TypeRecord, asked: unknown): TypeRecord['fields'] {
   return all.filter((field) => names.includes(field.key));
 }
 
-function present(store: Store, type: TypeRecord, entry: Entry, fields = visibleFields(type)): Presented {
-  return { ...withoutHtml(store, entry, fields), ...htmlOf(type, entry, fields) };
+function present(store: Store, type: TypeRecord, entry: Entry, site: string, fields = visibleFields(type)): Presented {
+  return { ...withoutHtml(store, entry, fields), ...htmlOf(store, type, entry, site, fields) };
 }
 
 function withoutHtml(store: Store, entry: Entry, fields: TypeRecord['fields']): Entry {
@@ -369,21 +370,25 @@ function withoutHtml(store: Store, entry: Entry, fields: TypeRecord['fields']): 
 
 // `html` is there only on a type with formatted text (#170): the same keys as in `data`, and only those fields, made into HTML.
 // It stays, empty, when `?fields=` names none of them.
-function htmlOf(type: TypeRecord, entry: Entry, fields: TypeRecord['fields']): { html?: Record<string, string | null> } {
+function htmlOf(store: Store, type: TypeRecord, entry: Entry, site: string, fields: TypeRecord['fields']): { html?: Record<string, string | null> } {
   if (!visibleFields(type).some((field) => field.kind === 'rich_text')) return {};
   const rich = fields.filter((field) => field.kind === 'rich_text');
-  return { html: Object.fromEntries(rich.map(({ key }) => [key, textIn(entry.data, key) === '' ? null : htmlOfRich(textIn(entry.data, key))])) };
+  const shown = (id: string) => {
+    const info = store.pictureInfo(id);
+    return info && { src: `${site}${pictureUrl(id)}`, width: info.width, height: info.height };
+  };
+  return { html: Object.fromEntries(rich.map(({ key }) => [key, textIn(entry.data, key) === '' ? null : htmlOfRich(textIn(entry.data, key), shown)])) };
 }
 
 // How much HTML is made before the others get a turn: 200 long articles are most of a second's work.
 const HTML_AT_ONCE = 256 * 1024;
 
 // A page of them. Everything that has to be looked up is, before anybody else gets in.
-async function presentAll(store: Store, type: TypeRecord, entries: readonly Entry[], fields: TypeRecord['fields']): Promise<Presented[]> {
+async function presentAll(store: Store, type: TypeRecord, entries: readonly Entry[], site: string, fields: TypeRecord['fields']): Promise<Presented[]> {
   const all: Presented[] = entries.map((entry) => withoutHtml(store, entry, fields));
   let size = 0;
   for (const [i, entry] of entries.entries()) {
-    const { html } = htmlOf(type, entry, fields);
+    const { html } = htmlOf(store, type, entry, site, fields);
     if (html === undefined) break;
     all[i]!.html = html;
     for (const made of Object.values(html)) size += made?.length ?? 0;

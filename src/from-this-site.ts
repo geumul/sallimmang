@@ -10,6 +10,13 @@ export function ownAddress(request: FastifyRequest): string {
   return `${request.protocol}://${request.headers.host}`;
 }
 
+// The address a script reached us at, for the HTML it puts in a website (#180). Behind a proxy that does the https we only
+// see http, and the proxy says which it was. Only the answer to whoever said so is made with it.
+export function apiAddress(request: FastifyRequest): string {
+  const https = String(request.headers['x-forwarded-proto'] ?? '').split(',', 1)[0]!.trim() === 'https';
+  return `${https ? 'https' : request.protocol}://${request.headers.host}`;
+}
+
 // Sec-Fetch-Site is the browser's own word on where a form came from, and a page can't change it. It's also the only one
 // that holds behind an https proxy: Origin says https and we only see http, and some proxies put another Host on it.
 //

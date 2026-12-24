@@ -628,11 +628,29 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - Body, line 1: there's a table here, and a table can't be in this text. A line that really starts with | is written \\|.
 
-**Formatted text with a picture**
+**Formatted text with a picture from somewhere else**
 
 > Not saved: 1 field needs fixing.
 >
-> - Body, line 1: there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!.
+> - Body, line 1: there's a picture here that can't be read. A picture in a text is one of this sallimmang's, written !\[what's in it\](picture:…) with the caption after it, and a real \* \[ or \] in either has a \\ in front. A real ! in front of a link is written \\!.
+
+**Formatted text with a picture in a list**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 1: a picture has to be on a line of its own, not in a list or a quote. A real ! in front of a link is written \\!.
+
+**Formatted text with a picture that is not here**
+
+> Not saved: 1 field needs fixing.
+>
+> - "Body" has a picture that isn't here. Take out the line with "picture:abc" in it, or copy it again from where you got it.
+
+**Formatted text with more pictures than a text can have**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 201: a text can have 200 pictures at most, and this is one more. Take some out, or put them in another field.
 
 **Formatted text with a list in a list**
 
@@ -699,6 +717,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 > Not saved: 1 field needs fixing.
 >
 > - Body, line 1: a link can't go to "www.example.com". It goes to a whole address that starts with https://, http:// or mailto:, with no spaces, and ( and ) in it written %28 and %29.
+
+**Pasting a row with a picture that is not here**
+
+> Nothing was added. 1 thing to put right, then copy and paste again. Row 1 is the row of names.
+>
+> - Row 2, "Body": it says "!\[The pier\](picture:abc)". There's a picture line for a picture that isn't here. Take that line out of the cell.
 
 **Saving an entry somebody else saved in the meantime**
 
@@ -1469,7 +1493,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 14); this one understands schema 13. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 15); this one understands schema 14. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
 
 ## Copying the file
 

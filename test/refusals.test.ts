@@ -540,7 +540,10 @@ async function collect(t: TestContext): Promise<string> {
       ['a list written with stars', '* one\n* two'],
       ['a heading of the wrong size', '# The pier'],
       ['a table', '| a | b |'],
-      ['a picture', '![The pier](https://example.com/pier.jpg)'],
+      ['a picture from somewhere else', '![The pier](https://example.com/pier.jpg)'],
+      ['a picture in a list', '- ![The pier](picture:abc)'],
+      ['a picture that is not here', '![The pier](picture:abc)'],
+      ['more pictures than a text can have', '![](picture:abc)\n'.repeat(201)],
       ['a list in a list', '- one\n  - two'],
       ['a heading in a list', '- one\n  ## two'],
       ['an empty item', '- one\n- '],
@@ -555,6 +558,10 @@ async function collect(t: TestContext): Promise<string> {
     ] as const) {
       say(`Formatted text with ${what}`, await admin('POST', '/admin/types/article/entries', { form: { r_body: '1', f_body: text } }));
     }
+    say(
+      'Pasting a row with a picture that is not here',
+      await admin('POST', '/admin/types/article/entries/paste', { form: { id: '33333333-3333-4333-8333-333333333333', text: 'Body\n![The pier](picture:abc)' } }),
+    );
 
     const entry = addRecipe(store);
     const url = `/admin/types/recipe/entries/${entry.id}`;
@@ -999,7 +1006,7 @@ async function collect(t: TestContext): Promise<string> {
     holder.close();
     say(
       'The database is from a newer sallimmang',
-      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 14') }),
+      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 15') }),
     );
   }
 

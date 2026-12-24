@@ -104,7 +104,9 @@ that have such a field, and holds only those fields:
 ```
 
 Put `html.body` in your page as it is. Whatever somebody typed, there are no scripts or styles in it, only `p`, `h2`, `h3`,
-`strong`, `em`, `a`, `ul`, `ol`, `li`, `blockquote` and `br`, and links to `http`, `https` and `mailto`. An empty one is `null` in both.
+`strong`, `em`, `a`, `ul`, `ol`, `li`, `blockquote`, `br`, `figure`, `img` and `figcaption`, and links to `http`, `https` and
+`mailto`. An empty one is `null` in both. Give your page `img { max-width: 100%; height: auto }`, or one photo pushes a phone
+page sideways.
 
 To change it, send the text in `data`. It looks like Markdown, but it isn't, so don't put it through a Markdown library:
 
@@ -113,6 +115,13 @@ To change it, send the text in `data`. It looks like Markdown, but it isn't, so 
 - an empty line starts a new paragraph, a single line break stays one
 - a real `*`, `[`, `]` or `\` has a `\` in front, and so does a real `#`, `>`, `|`, `-` or `1.` at the start of a line: `5 \* 3`, `1986\. A good year`
 - a line can't start with `* `, or it would look like a list. If you turn HTML into this, move a space at the start of an `<em>` in front of it
+
+**A picture** in the text is a line of its own, `![what's in it](picture:Vq3…) The caption.`, both plain words, and either
+can be left out. `html` makes it `<figure>`, `<img>` and `<figcaption>`, with a whole address in `src`: the one your script
+asked at, so ask at one your visitors can reach. A new picture can't be added yet, in the admin or by a script. One that's in
+sallimmang already can be used again: send a line with its id, from another entry's text or the end of a picture field's `url`,
+and this entry gets a copy of its own, under a new id. A token can take one only from a type it opens. A text has 200
+pictures at most.
 
 What can't be read is refused, with the line. Empty lines and spaces that do nothing are tidied, so `data` may come back spelled a
 little differently from what you sent.

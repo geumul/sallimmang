@@ -200,6 +200,8 @@ export function blocksIn(root      , left       )          {
 }
 
 function linesIn(block       )         {
+  // Nothing that's read from a browser is a picture.
+  if (block.kind === 'picture') return [];
   const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
   return lines.flat().map(({ text }) => ({ text: text.replaceAll('\n', ' ') }));
 }
@@ -238,6 +240,8 @@ export function shown(blocks                  )       {
     if (block.kind === 'paragraph') return html`<p>${inline(block.text)}</p>`;
     if (block.kind === 'heading') return block.level === 2 ? html`<h3>${inline(block.text)}</h3>` : html`<h4>${inline(block.text)}</h4>`;
     if (block.kind === 'quote') return html`${block.paragraphs.map((text) => html`<blockquote>${inline(text)}</blockquote>`)}`;
+    // A text with one in it gets no box, see boxFor.
+    if (block.kind === 'picture') return html``;
     const items = block.items.map((item) => html`<li>${inline(item)}</li>`);
     return block.numbered ? html`<ol>${items}</ol>` : html`<ul>${items}</ul>`;
   })}`;
@@ -245,6 +249,7 @@ export function shown(blocks                  )       {
 
 // The words of a block that's one line, undefined if it's more.
 function lineOf(block       )                     {
+  if (block.kind === 'picture') return undefined;
   const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
   return lines.length === 1 ? lines[0] : undefined;
 }
@@ -293,6 +298,8 @@ function boxFor(area                     )       {
   const read = readRich(area.value);
   // Marks that can't be read, from somebody who had the plain box. The page says what's wrong, and there it can be put right.
   if (!read.ok) return;
+  // The box can't hold a picture yet (#180), and what it can't hold it would drop. Such a text stays in the plain one.
+  if (read.blocks.some((block) => block.kind === 'picture')) return;
 
   const { id } = area;
   const field = area.closest             ('.rich') ;

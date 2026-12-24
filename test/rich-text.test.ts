@@ -45,7 +45,7 @@ test('what it cannot hold is refused, with the line and what to write instead', 
     ['a ****b****', 1, "there are 4 * in a row, which doesn't mean anything. A real * is written \\*."],
     ['* a\n* b', 1, 'a list is written with - and not with *. A real * is written \\*.'],
     ['a\n| b | c |', 2, "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|."],
-    ['![pier](https://a.example/a.jpg)', 1, "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!."],
+    ['![pier](https://a.example/a.jpg)', 1, "there's a picture here that can't be read. A picture in a text is one of this sallimmang's, written ![what's in it](picture:…) with the caption after it, and a real * [ or ] in either has a \\ in front. A real ! in front of a link is written \\!."],
     ['# Big', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
     ['#hashtag', 1, 'a heading is written ## and a space, a smaller one ### and a space. A line that really starts with # is written \\#.'],
     ['- a\n  - b', 2, "there's a list inside a list, and lists only go one deep."],
@@ -57,7 +57,7 @@ test('what it cannot hold is refused, with the line and what to write instead', 
     ['> a\n> - b', 2, "a quote can't hold a heading, a list or another quote. If the words really start that way, put a \\ in front."],
     ['- 1986. A good year', 1, "a list item can't be a heading, a quote or another list. If it isn't a list, write 1986\\."],
     ['> 1986. A good year', 1, "a quote can't hold a heading, a list or another quote. If it isn't a list, write 1986\\."],
-    ['- ![pier](https://a.example/a.jpg)', 1, "there's a picture here, and a picture can't be in this text. A real ! in front of a link is written \\!."],
+    ['- ![pier](https://a.example/a.jpg)', 1, "a picture has to be on a line of its own, not in a list or a quote. A real ! in front of a link is written \\!."],
     ['> a\n> | b | c |', 2, "there's a table here, and a table can't be in this text. A line that really starts with | is written \\|."],
     ['C:\\temp', 1, "there's a \\ in front of something that needs none. A real \\ is written \\\\."],
     ['[note]', 1, 'a link is written [words](https://example.com). A real ] is written \\].'],
@@ -140,7 +140,7 @@ function maker(seed: number) {
 
 const wordsIn = (blocks: readonly Block[]): string =>
   blocks
-    .map((block) => (block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text]).map((spans) => spans.map((span) => span.text).join('')))
+    .map((block) => (block.kind === 'picture' ? [] : block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text]).map((spans) => spans.map((span) => span.text).join('')))
     .map((parts, i) => parts.join(blocks[i]!.kind === 'quote' ? '\n\n' : '\n'))
     .join('\n\n');
 
