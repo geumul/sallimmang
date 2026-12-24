@@ -13,6 +13,7 @@ import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { pictureUrl } from './pictures.ts';
 import { htmlOfRich } from './rich-text.ts';
 import { previewOf } from './preview.ts';
+import { PICTURE_MAX_BYTES, shrink, type Shrunk } from './shrink.ts';
 import { findToken } from './tokens.ts';
 import { isPicture, type FieldError } from './validate.ts';
 
@@ -20,7 +21,7 @@ const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 200;
 
 // A code is for good once it's sent. Add one only where a script would act on it.
-type Code = 'stale' | 'pointed_at' | 'unpublished';
+type Code = 'stale' | 'pointed_at' | 'unpublished' | 'busy';
 
 class ApiError extends Error {
   readonly statusCode: number;
@@ -41,6 +42,8 @@ class ApiError extends Error {
 declare module 'fastify' {
   interface FastifyContextConfig {
     query?: readonly string[] | 'its own';
+    // The body is a file and not JSON (#173).
+    file?: boolean;
   }
 }
 
@@ -165,6 +168,9 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
       request.log.error(error);
       return reply.code(500).send(refusal('Something went wrong on the server. Its log says what.'));
     }
+    const { file } = request.routeOptions.config;
+    if (file && status === 400) return reply.code(400).send(refusal("The picture didn't arrive whole. Send it again."));
+    if (file && status === 413) return reply.code(413).send(refusal('A picture can be 25 MB at most. Make it smaller first.'));
     if (status === 400) {
       return reply.code(400).send(refusal("The body isn't JSON we can read. Check the quotes and commas."));
     }
@@ -265,6 +271,8 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
     return present(store, result.type, result.entry, siteOf(request));
   });
 
+  app.register(async (files) => uploads(files, store));
+
   app.patch<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
     const body = bodyOf(request);
     const version = body.version;
@@ -308,6 +316,96 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
     if (!result.ok) throw refused(result, request.params, 'Not deleted');
     return reply.code(204).send();
   });
+}
+
+// How many files from scripts are here at once, being received or waiting to be shrunk. Each takes its 25 MB of memory.
+const UPLOADS_AT_ONCE = 2;
+// Without a byte for this long, whoever was sending has gone, and mustn't keep a place.
+const SILENT_FOR = 60_000;
+
+// A picture by itself, before the entry that will have it (#173): held for a day like one picked on a form (rule 14). In a place
+// of its own, so that nowhere else takes a body that isn't JSON.
+function uploads(app: FastifyInstance, store: Store): void {
+  // Whatever it's called: what it is comes from its first bytes.
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
+
+  let here = 0;
+  // Those with a place, and whether their file is being shrunk. That goes on when the script hangs up, and so does what it takes.
+  const places = new WeakMap<FastifyRequest, { gone: boolean; shrinking: boolean }>();
+  const leave = (place: { gone: boolean; shrinking: boolean }): void => {
+    if (place.gone && !place.shrinking) here--;
+  };
+
+  app.post<{ Params: { type: string; field: string } }>(
+    '/types/:type/fields/:field/pictures',
+    {
+      bodyLimit: PICTURE_MAX_BYTES,
+      config: { file: true },
+      // After the token's been looked at, and before the body's read.
+      onRequest: async (request, reply) => {
+        fieldFor(store, request.params);
+        if (here >= UPLOADS_AT_ONCE) {
+          reply.header('retry-after', '1');
+          throw new ApiError(429, 'Two pictures are being taken in already. Send one at a time, and wait for the answer before the next.', [], 'busy');
+        }
+        here++;
+        const place = { gone: false, shrinking: false };
+        places.set(request, place);
+        // Comes once, after the answer or when the script hangs up before it.
+        reply.raw.once('close', () => {
+          place.gone = true;
+          leave(place);
+        });
+        // Not there on a request that a test makes up.
+        request.raw.socket.setTimeout?.(SILENT_FOR);
+      },
+    },
+    async (request, reply) => {
+      request.raw.socket.setTimeout?.(0);
+      const { body } = request;
+      if (!Buffer.isBuffer(body) || body.length === 0) throw new ApiError(400, 'There is no picture in this. Send the file itself as the body.');
+      const place = places.get(request)!;
+      place.shrinking = true;
+      let picture: Shrunk;
+      try {
+        picture = await shrink(body, 'script');
+      } finally {
+        place.shrinking = false;
+        leave(place);
+      }
+      if (!picture.ok) throw new ApiError(422, whyNot(picture, request.headers['content-type']));
+      // It may have been removed while the picture was on its way.
+      const { type, field } = fieldFor(store, request.params);
+      const id = store.holdPicture(type.key, field.key, picture);
+      return reply.code(201).send({ id, url: pictureUrl(id), width: picture.width, height: picture.height });
+    },
+  );
+}
+
+function fieldFor(store: Store, params: { type: string; field: string }): { type: TypeRecord; field: TypeRecord['fields'][number] } {
+  const type = typeNamed(store, params.type);
+  const takes = visibleFields(type).filter(({ kind }) => kind === 'picture' || kind === 'rich_text');
+  const field = visibleFields(type).find(({ key }) => key === params.field);
+  const which = takes.length > 0 ? `The ones that do: ${takes.map(({ key }) => key).join(', ')}.` : 'No field of this type does.';
+  if (!field) throw new ApiError(404, `There is no field "${params.field}" that takes a picture. Check the spelling. ${which}`);
+  if (!takes.includes(field)) throw new ApiError(422, `"${field.label}" doesn't take pictures. ${which}`);
+  return { type, field };
+}
+
+function whyNot(picture: Extract<Shrunk, { ok: false }>, sentAs: string | undefined): string {
+  switch (picture.reason) {
+    case 'too-big':
+      return 'A picture can be 25 MB at most. Make it smaller first.';
+    case 'too-many-pixels':
+      return `A picture can have 50 megapixels at most, and this one has ${Math.round((picture.width * picture.height) / 1_000_000)}. Make it smaller first.`;
+    case 'heic':
+      return "This is an HEIC picture, and most browsers can't show one. Turn it into a JPEG first.";
+    case 'unreadable':
+      return /^(multipart\/|application\/json)/i.test(sentAs ?? '')
+        ? 'Send the file itself as the body, not in a form or in JSON.'
+        : "This can't be read as a picture. Send a JPEG, PNG or WebP, the file itself as the body.";
+  }
 }
 
 // The API sends a field's key and message. `entry` is for our page's link, so it stays out (#219).
@@ -446,9 +544,9 @@ function picture(store: Store, id: string, description: string): Record<string, 
 
 
 // What a script sent, without the empty boxes that are only how an unpublished pick reads (#295), and with each picture
-// turned back into what's stored. A script can't upload yet, so the only picture
-// it can send is the one the field has: by its address, with any description. Anything else is left as something the
-// validator refuses, `{ id }` too, or a script could move a picture from one entry to another.
+// turned back into what's stored. A picture is sent by its address, with any description: the one the field has, or one that was
+// uploaded for it and that no entry has yet (#173). Anything else is left as something the
+// validator refuses, `{ id }` too, or a script could take a picture from another entry.
 function fromScript(store: Store, type: TypeRecord | undefined, sent: unknown, stored: Data = {}): unknown {
   if (!type || typeof sent !== 'object' || sent === null) return sent;
   const kinds = new Map(visibleFields(type).map((field) => [field.key, field.kind]));
@@ -460,9 +558,19 @@ function fromScript(store: Store, type: TypeRecord | undefined, sent: unknown, s
       // Read as empty and sent back as empty: the pick stays.
       if (kind === 'reference' && empty && typeof has === 'string' && store.getUnpublished(has)) return [];
       if (kind !== 'picture' || empty) return [[key, value]];
-      return [[key, isPicture(has) ? (sameAs(store, has.id, value) ?? false) : false]];
+      const held = heldFor(store, type.key, key, value);
+      return [[key, (isPicture(has) ? sameAs(store, has.id, value) : undefined) ?? (held === undefined ? undefined : sameAs(store, held, value)) ?? false]];
     }),
   );
+}
+
+// The id in what a script sent, if that's a picture that was uploaded for this field and isn't on an entry.
+function heldFor(store: Store, type: string, field: string, sent: unknown): string | undefined {
+  const url = (sent as { url?: unknown }).url;
+  if (typeof url !== 'string' || !url.startsWith(pictureUrl(''))) return undefined;
+  const id = url.slice(pictureUrl('').length);
+  const info = store.pictureInfo(id);
+  return info?.entry === null && info.type === type && info.field === field ? id : undefined;
 }
 
 // `sent` as the stored picture, if it's the one with this id. A width or height that was changed would be ignored, so

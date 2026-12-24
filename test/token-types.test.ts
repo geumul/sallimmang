@@ -88,6 +88,7 @@ test('a token for one type gets nothing of another, by any route or address', as
     ['POST /api/types/:type/entries', 'POST', '/api/types/booking/entries', { data: { wombat: 'x' } }],
     ['PATCH /api/types/:type/entries/:id', 'PATCH', one, { version: 1, data: { wombat: 'x' } }],
     ['DELETE /api/types/:type/entries/:id', 'DELETE', `${one}?version=1`],
+    ['POST /api/types/:type/fields/:field/pictures', 'POST', '/api/types/booking/fields/wombat/pictures', {}],
   ];
   assert.deepEqual(calls.map(([route]) => route).sort(), [...routes].sort(), 'a route nobody has tried with another type');
   for (const [route, method, path, body] of calls) {

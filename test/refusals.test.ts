@@ -78,7 +78,7 @@ async function world(t: TestContext) {
 
   const writer = issueToken(store, { name: 'script', access: 'read+write', types: 'every' }).secret;
 
-  type Call = { token?: string | null; body?: unknown; raw?: string | Buffer; contentType?: string; origin?: string };
+  type Call = { token?: string | null; body?: unknown; raw?: string | Buffer | Buffer; contentType?: string; origin?: string };
   async function api(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, call: Call = {}): Promise<string> {
     const headers: Form = call.origin === undefined ? {} : { origin: call.origin };
     const token = call.token === undefined ? writer : call.token;
@@ -1051,6 +1051,17 @@ async function collect(t: TestContext): Promise<string> {
     const url = `/types/recipe/entries/${entry.entry.id}`;
     const opened = `${add}/${entry.entry.id}`;
     say('A script sends a picture of its own', await api('PATCH', url, { body: { version: 1, data: { photo: { url: '/pictures/mine', description: '' } } } }));
+    const photos = '/types/recipe/fields/photo/pictures';
+    const sent = (raw?: Buffer, contentType = 'image/jpeg') => api('POST', photos, { raw, contentType });
+    say('A script uploads what is not a picture', await sent(NOT_A_PICTURE_BYTES));
+    say('A script uploads a form with the picture in it', await sent(NOT_A_PICTURE_BYTES, 'multipart/form-data; boundary=x'));
+    say('A script uploads nothing', await sent());
+    say('A script uploads an HEIC picture', await sent(heic));
+    say('A script uploads a picture over 25 MB', await sent(Buffer.alloc(26 * 1024 * 1024)));
+    say('A script uploads a picture with too many pixels', await sent(huge));
+    say('A script uploads three pictures at once', (await Promise.all([1, 2, 3].map(() => sent(NOT_A_PICTURE_BYTES)))).find((said) => said.startsWith('Two'))!);
+    say('A script uploads a picture for a field that is not there', await api('POST', '/types/recipe/fields/nope/pictures', { raw: NOT_A_PICTURE_BYTES }));
+    say('A script uploads a picture for a field that takes none', await api('POST', '/types/recipe/fields/title/pictures', { raw: NOT_A_PICTURE_BYTES }));
     say('A list filtered by a picture', await api('GET', '/types/recipe/entries?data.photo=Soup'));
     say('A column of pictures pasted', await admin('POST', `${add}/paste`, { form: { id: PASTE_ID, text: 'Title\tPhoto\nSoup\tsoup.jpg' } }));
     assert.ok(changeType(store, 'recipe', { version: 1, label: 'Recipe', fields: [{ ...title, from: 'title' }] }).ok);

@@ -61,7 +61,7 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     in a text holds nothing. It belongs to one field of one entry, the first that saves it, and another that saves it gets a
     copy, if whoever sends it can open the type it's from. `picture_copy` says what a copy was made from, so the same sent again
     gets the same copy. It's gone for good when neither that entry nor anything in `past` or `waiting` holds it, or a day after
-    it was picked and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's there and
+    it was picked or uploaded and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's there and
     not unpublished (rule 18), a field that isn't removed, holding that id. Nothing stores it.
 15. A person (#132) is never deleted, only taken out, and their name stays taken. What they saved holds their id, so a new
     name is new everywhere. A name is compared folded (`foldName`), and that's stored: changing how means doing every
@@ -139,6 +139,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   thrown away that we didn't name.
 - Stopping is quick, whatever the size of the file: `docker stop` kills after 10 seconds. What `secure_delete` misses is
   left out of the copies, not wiped at the stop.
+- A script's pictures (#173) wait behind everybody at a form (`shrink.ts`), and two are taken in at a time, counted before the
+  body is read: each is 25 MB of memory.
 - Checking or setting a password goes through `Turns` (`turns.ts`): each takes 32 MB and one of the four threads that
   pictures and copies need too.
 - Every admin route says who it's for, `STRANGER`, `EDITOR` or `OWNER` (#132), and the server doesn't start if one doesn't. It
