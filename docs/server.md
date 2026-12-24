@@ -191,7 +191,7 @@ Set these the same way as the password in the [Quickstart](../README.md#quicksta
 | `SALLIMMANG_HOST` | `127.0.0.1` | Who can reach it. As it is, only this machine. `0.0.0.0` is every machine that can reach yours. |
 | `SALLIMMANG_DB` | `sallimmang.sqlite` in this folder | The file with everything in it. |
 | `SALLIMMANG_COPY_TO` | no copies | A folder that's there already. Every night a copy of the file goes into it, see [Your data is one file](data.md). |
-| `SALLIMMANG_URL` | the address your script asked at | Where your website's visitors reach sallimmang, like `https://cms.example.org`. Set it if your site reads the API at another address, such as `http://127.0.0.1:3000`, or the pictures in formatted text don't load for them. |
 | `SALLIMMANG_COPY_HOUR` | `3` | The hour for that, from 0 to 23, on this machine's clock. |
+| `SALLIMMANG_URL` | the address your script asked at | Where your website's visitors reach sallimmang, like `https://cms.example.org`. Set it if your site reads the API at another address, such as `http://127.0.0.1:3000`, or the pictures in formatted text don't load for them. |
 
 **On a server,** they go in a file, see [Change the password or a setting](#change-the-password-or-a-setting).
