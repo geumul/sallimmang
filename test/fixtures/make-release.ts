@@ -98,6 +98,17 @@ store.takeOut(bo.person.id);
 // A type where saving isn't publishing (#160), and a long text that was turned into formatted text (#212): something waiting on
 // an entry that's out, a new one that isn't, a new one that was deleted, and a change that was thrown away.
 made(createType(store, { label: 'Story', publishing: true, fields: [{ label: 'Title', kind: 'text', required: true }, { label: 'Body', kind: 'long_text', required: false }, { label: 'Photo', kind: 'picture', required: false }] }));
+// With the address of its preview page (#248).
+const story = store.getType('story')!;
+made(
+  changeType(store, 'story', {
+    version: story.version,
+    label: 'Story',
+    publishing: true,
+    previewAddress: 'http://127.0.0.1:4000/preview?id={id}',
+    fields: story.fields.map(({ key, label, kind, required }) => ({ from: key, label, kind, required })),
+  }),
+);
 const kept = (result: ReturnType<typeof addWaiting>): { id: string; version: number } => {
   assert.ok(result.ok, JSON.stringify(result));
   return { id: result.id, version: result.waiting?.version ?? 0 };
