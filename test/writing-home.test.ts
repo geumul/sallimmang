@@ -4,8 +4,9 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createType, type FieldChange } from '../src/types.ts';
-import { deleteEntry, restoreEntry } from '../src/entries.ts';
+import { createEntry, deleteEntry, restoreEntry } from '../src/entries.ts';
 import { world } from './world.ts';
+import { addPerson, makeLink, setPassword } from '../src/people.ts';
 
 const unquoted = (text: string) =>
   text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&');
@@ -90,4 +91,60 @@ test('a deleted entry whose change waited is not listed once publishing is off, 
   assert.ok(restoreEntry(store, 'dish', dal.id, store.getDeleted('dish', dal.id)!.entry.version, { name: 'Dal' }).ok);
   assert.ok(store.getEntry('dish', dal.id));
   assert.equal(block(await open(WRITING)), undefined);
+});
+
+// "You saved last" (#240): the newest five saves of one person, or of everyone for the server password. What's waiting counts
+// as that person's save when they made it last, and an entry with something waiting is only there as what's waiting.
+test('You saved last shows the newest five of everyone for the server password, and each person\'s own on the store', async (t) => {
+  const { open, store } = await kitchen(t);
+  const person = (name: string) => {
+    const added = addPerson(store, { name, kind: 'editor' });
+    assert.ok(added.ok);
+    return added.person;
+  };
+  const ana = person('Ana');
+  const bo = person('Bo');
+  const by = (person: { id: number; name: string }) => ({ person: person.id, name: person.name }) as const;
+  assert.ok(createEntry(store, 'menu', { title: 'Soup night' }, undefined, by(ana)).ok);
+  assert.ok(createEntry(store, 'menu', { title: 'Bo menu' }, undefined, by(bo)).ok);
+  assert.ok(createEntry(store, 'dish', { name: 'Dal' }, undefined, by(ana)).ok);
+  assert.ok(createEntry(store, 'menu', { title: 'Late menu' }, undefined, by(bo)).ok);
+  assert.equal(store.recentSaves(5, ana.id).map((one) => one.type + ':' + (one.by as { name: string }).name).join(' '), 'dish:Ana menu:Ana');
+  assert.deepEqual(store.recentSaves(5, bo.id).map((one) => one.type), ['menu', 'menu']);
+  // Anyone's, the newest first, and the change that isn't published counts from its own save.
+  assert.deepEqual(store.recentSaves(5).map((one) => one.type), ['menu', 'dish', 'menu', 'menu']);
+  assert.deepEqual(store.recentSaves(2).map((one) => one.type), ['menu', 'dish']);
+  // The page, as the server password sees it.
+  const page = await open(WRITING);
+  assert.match(page, /<h2>Saved last<\/h2>/);
+  const saved = /<h2>Saved last<\/h2>\s*<ul[\s\S]*?<\/ul>/.exec(page)![0];
+  assert.deepEqual([...saved.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name), ['Late menu', 'Dal', 'Bo menu', 'Soup night']);
+});
+
+test('Writing shows no saved list when nothing has been saved', async (t) => {
+  const { open } = await kitchen(t);
+  assert.doesNotMatch(await open(WRITING), /saved last|Saved last/);
+});
+
+test('logged in as Ana, You saved last lists her saves and not Bo\'s', async (t) => {
+  const { store, app } = await kitchen(t);
+  const ana = addPerson(store, { name: 'Ana', kind: 'editor' });
+  const bo = addPerson(store, { name: 'Bo', kind: 'editor' });
+  assert.ok(ana.ok && bo.ok);
+  assert.ok((await setPassword(store, makeLink(store, ana.person.id, null)!, 'ana and the soup pot')).ok);
+  const by = (person: { id: number; name: string }) => ({ person: person.id, name: person.name }) as const;
+  assert.ok(createEntry(store, 'menu', { title: 'Ana menu' }, undefined, by(ana.person)).ok);
+  assert.ok(createEntry(store, 'menu', { title: 'Bo menu' }, undefined, by(bo.person)).ok);
+  const login = await app.inject({
+    method: 'POST',
+    url: '/admin/login',
+    headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({ name: 'Ana', password: 'ana and the soup pot' }).toString(),
+  });
+  assert.equal(login.statusCode, 303);
+  const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+  const page = (await app.inject({ method: 'GET', url: WRITING, headers: { host: 'localhost:3000', cookie } })).body;
+  const saved = /<h2>You saved last<\/h2>\s*<ul[\s\S]*?<\/ul>/.exec(page)![0];
+  assert.deepEqual([...saved.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name), ['Ana menu']);
+  assert.doesNotMatch(page, /Bo menu/);
 });
