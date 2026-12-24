@@ -3,6 +3,15 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 9, the same as 0.7.1.
+
+- A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
+  quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
+  order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
+  nowhere.
+
 ## 0.7.1
 
 File layout: 9, the same as 0.7.0.
@@ -12,10 +21,6 @@ File layout: 9, the same as 0.7.0.
   and doesn't publish until somebody picks another or No answer yet.
 - With more than 200 to pick from, `Apps still get` under a changed box says the name, not a long id.
 - Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
-- A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
-  quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
-  order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
-  nowhere.
 - Where there are more than 20 writers, or anything else, to pick from, you type part of a name and press the one you mean. Without
   JavaScript it's the list or Find, as before.
 - When **No two the same** can't be ticked yet, the page lists each doubled value with links to the entries that have it. Bringing back a
