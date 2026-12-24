@@ -755,6 +755,13 @@ function boxFor(area                     )       {
     const index = [...box.childNodes].indexOf(card);
     return index >= 0 && range.startContainer === box && range.startOffset === index && range.endOffset === index + 1;
   };
+  // A card that's the whole selection gets a ring, so it looks picked and not just highlighted by the browser.
+  const showPicked = () => {
+    for (const card of box.querySelectorAll             (CARD)) card.classList.toggle('picked', picked(card));
+  };
+  document.addEventListener('selectionchange', () => {
+    if (box.contains(getSelection()?.anchorNode ?? null) || box.querySelector('.picked')) showPicked();
+  });
   // The card a delete or a typed letter would reach from the caret, or that a selection holds.
   const cardReached = (inputType        )                          => {
     if (!inputType.startsWith('delete') && !inputType.startsWith('insert')) return undefined;
