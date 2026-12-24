@@ -457,9 +457,14 @@ function boxFor(area                     )       {
     if (note()) states();
   });
 
+  // A selection that holds a card, as Ctrl+A over the whole article does.
+  const selectedCard = ()          => {
+    const selection = getSelection();
+    return !!selection && selection.rangeCount > 0 && [...box.querySelectorAll(CARD)].some((card) => selection.getRangeAt(0).intersectsNode(card));
+  };
   const press = (tool      ) => {
-    // The tools are for the text. A caption is plain.
-    if (at(CARD)) return;
+    // The tools are for the text. A caption is plain, and a card that's selected is left as it is.
+    if (at(CARD) || selectedCard()) return;
     if (tool === 'link') return void (row.hidden ? askAddress() : closeRow());
     back();
     if (tool === 'bold' && at(HEADINGS)) return;
@@ -740,37 +745,46 @@ function boxFor(area                     )       {
     event.preventDefault();
     press(tool);
   });
-  // A card leaves only by Remove picture. A delete that would reach one, or a typed letter over one, does nothing for now.
+  // A card leaves by Remove picture, or by Delete or Backspace: the first press picks it, the second takes it out. A typed letter
+  // over one does nothing, and nothing a browser does to the lines round one may merge them.
   let removing = false;
-  const reachesCard = (inputType        )          => {
-    if (inputType.startsWith('format')) return false;
+  const picked = (card             )          => {
     const selection = getSelection();
     if (!selection || selection.rangeCount === 0) return false;
     const range = selection.getRangeAt(0);
-    const isCard = (node                         ) => node instanceof Element && node.matches(CARD);
-    if (!range.collapsed) return [...box.querySelectorAll(CARD)].some((card) => range.intersectsNode(card));
-    if (!inputType.startsWith('delete')) return false;
-    const edge = (node      , end         ) => {
-      const at = document.createRange();
-      at.selectNodeContents(node);
-      at.collapse(end);
-      return at;
-    };
-    let before         ;
-    let after         ;
+    const index = [...box.childNodes].indexOf(card);
+    return index >= 0 && range.startContainer === box && range.startOffset === index && range.endOffset === index + 1;
+  };
+  // The card a delete or a typed letter would reach from the caret, or that a selection holds.
+  const cardReached = (inputType        )                          => {
+    if (!inputType.startsWith('delete') && !inputType.startsWith('insert')) return undefined;
+    const selection = getSelection();
+    if (!selection || selection.rangeCount === 0) return undefined;
+    const range = selection.getRangeAt(0);
+    const isCard = (node                         )                          => (node instanceof Element && node.matches(CARD) ? (node               ) : undefined);
+    if (!range.collapsed) return [...box.querySelectorAll             (CARD)].find((card) => range.intersectsNode(card));
+    if (!inputType.startsWith('delete')) return undefined;
+    let before             ;
+    let after             ;
     if (range.startContainer === box) {
-      before = isCard(box.childNodes[range.startOffset - 1]);
-      after = isCard(box.childNodes[range.startOffset]);
+      before = box.childNodes[range.startOffset - 1] ?? null;
+      after = box.childNodes[range.startOffset] ?? null;
     } else {
       const block = topOf(range.startContainer, range.startOffset);
-      // An empty line has its caret at both its ends.
+      // Measured in words, so the end of a text and the end of its paragraph are one place. An empty line is both its ends.
+      const toStart = document.createRange();
+      toStart.selectNodeContents(block);
+      toStart.setEnd(range.startContainer, range.startOffset);
+      const toEnd = document.createRange();
+      toEnd.selectNodeContents(block);
+      toEnd.setStart(range.startContainer, range.startOffset);
       const empty = block.textContent === '';
-      const atStart = empty || range.compareBoundaryPoints(Range.START_TO_START, edge(block, false)) === 0;
-      const atEnd = empty || range.compareBoundaryPoints(Range.END_TO_END, edge(block, true)) === 0;
-      before = atStart && isCard(block.previousSibling);
-      after = atEnd && isCard(block.nextSibling);
+      before = empty || toStart.toString() === '' ? block.previousSibling : null;
+      after = empty || toEnd.toString() === '' ? block.nextSibling : null;
     }
-    return inputType.includes('Forward') ? after : inputType.includes('Backward') ? before : before || after;
+    if (inputType.includes('Forward')) return isCard(after);
+    if (inputType.includes('Backward')) return isCard(before);
+    return isCard(before) ?? isCard(after);
   };
   box.addEventListener('beforeinput', (event) => {
     const { inputType } = event;
@@ -778,7 +792,19 @@ function boxFor(area                     )       {
       if (inputType.startsWith('format') || inputType.startsWith('insertParagraph') || inputType === 'insertLineBreak') event.preventDefault();
       return;
     }
-    if (!removing && reachesCard(inputType)) return event.preventDefault();
+    const card = removing ? undefined : cardReached(inputType);
+    if (card) {
+      event.preventDefault();
+      if (!inputType.startsWith('delete')) return;
+      if (picked(card)) return removeCard(card);
+      // Only a caret next to a card picks it: a selection that holds other things is left alone.
+      if (!getSelection() .isCollapsed) return;
+      const select = document.createRange();
+      select.selectNode(card);
+      getSelection() .removeAllRanges();
+      getSelection() .addRange(select);
+      return;
+    }
     // Ctrl+U, or what a phone's menu offers. There's no underline in this text.
     if (inputType.startsWith('format') && inputType !== 'formatBold' && inputType !== 'formatItalic') event.preventDefault();
     if (inputType === 'formatBold' && at(HEADINGS)) event.preventDefault();
@@ -824,36 +850,33 @@ function boxFor(area                     )       {
     waiting = setTimeout(write, 200);
   };
   // Remove takes the card out, and the caret goes where it was. Cards are at the top of the box, so that's where it's put.
+  // An empty line goes in over the card (insertHTML, not delete): nothing merges with the lines round it, and Ctrl+Z brings the
+  // card back with its words.
+  const removeCard = (card             ) => {
+    const index = [...box.childNodes].indexOf(card);
+    const select = document.createRange();
+    select.selectNode(card);
+    getSelection() .removeAllRanges();
+    getSelection() .addRange(select);
+    removing = true;
+    run('insertHTML', '<p><br></p>');
+    removing = false;
+    // If a browser left the card in, it's taken out plainly, and Ctrl+Z won't bring it back.
+    if (card.isConnected) card.remove();
+    if (box.childNodes.length === 0) box.innerHTML = '<p><br></p>';
+    const where = document.createRange();
+    where.selectNodeContents(box.childNodes[Math.min(index, box.childNodes.length - 1)]);
+    where.collapse(true);
+    getSelection() .removeAllRanges();
+    getSelection() .addRange(where);
+    schedule();
+  };
   box.addEventListener('click', (event) => {
     const button = event.target instanceof Element ? event.target.closest                   ('[data-remove]') : null;
     const card = button && cardAt(button);
     if (!card || card.parentNode !== box) return;
     event.preventDefault();
-    const index = [...box.childNodes].indexOf(card);
-    // What's written, not the empty lines: a browser may take those away with the card, and that's fine.
-    const filled = () => [...box.children].filter((node) => node.textContent !== '').length;
-    const count = filled();
-    const was = box.innerHTML;
-    // As a delete, so Ctrl+Z brings it back. A browser may merge the lines around it instead: then it's put back as it was,
-    // and the card is taken out plainly.
-    const picked = document.createRange();
-    picked.selectNode(card);
-    getSelection() .removeAllRanges();
-    getSelection() .addRange(picked);
-    removing = true;
-    run('delete');
-    removing = false;
-    if (card.isConnected || filled() !== count - 1) {
-      box.innerHTML = was;
-      box.childNodes[index]?.remove();
-    }
-    if (box.childNodes.length === 0) box.innerHTML = '<p><br></p>';
-    const range = document.createRange();
-    range.setStart(box, Math.min(index, box.childNodes.length));
-    range.collapse(true);
-    getSelection() .removeAllRanges();
-    getSelection() .addRange(range);
-    schedule();
+    removeCard(card);
   });
   box.addEventListener('input', (event) => {
     const { inputType } = event              ;

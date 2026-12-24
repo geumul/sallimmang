@@ -1494,4 +1494,21 @@ test('two pictures in a row: an empty line above the first and between, Delete n
   await page.keyboard.press('Control+z');
   assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
   assert.equal(await page.locator('.box figure').first().locator('figcaption').textContent(), 'Dock');
+
+  // Delete at the end of the line above picks the card, a second Delete takes it out, and Ctrl+Z brings it back (#342).
+  await page.locator('.box figure').first().evaluate((el) => {
+    const before = el.previousElementSibling!;
+    const range = document.createRange();
+    range.selectNodeContents(before);
+    range.collapse(false);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  assert.equal(await page.locator('.box figure').first().locator('figcaption').textContent(), 'Dock');
 });
