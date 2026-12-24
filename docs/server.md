@@ -157,6 +157,9 @@ Then look under **People** and **Tokens** before you do anything else:
 
 ## Update it on a server
 
+**To hear there's a new one,** sign in to GitHub and press **Watch**, **Custom**, **Releases** on [sallimmang's page](https://github.com/geumul/sallimmang).
+Without an account, give a feed reader `https://github.com/geumul/sallimmang/releases.atom`. sallimmang doesn't check by itself.
+
 Read [CHANGES.md](../CHANGES.md) first. This stops it, makes a copy, puts the newest release over the old one and starts
 it again:
 

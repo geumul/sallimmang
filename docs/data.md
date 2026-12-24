@@ -61,6 +61,9 @@ with sallimmang stopped, still has both.
 
 ## Update sallimmang
 
+**To hear there's a new one,** sign in to GitHub and press **Watch**, **Custom**, **Releases** on [sallimmang's page](https://github.com/geumul/sallimmang).
+Without an account, give a feed reader `https://github.com/geumul/sallimmang/releases.atom`. sallimmang doesn't check by itself.
+
 On a server set up as in [Put it on a server](server.md), do [this](server.md#update-it-on-a-server) instead.
 
 1. Read [CHANGES.md](../CHANGES.md): what's different, and if your file gets a new layout. The number of yours is at the
