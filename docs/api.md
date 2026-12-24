@@ -28,6 +28,11 @@ DELETE /api/types/:type/entries/:id?version=3
 
 A deleted entry isn't in the API any more. For 30 days it can be brought back in the admin.
 
+An entry saved and never published isn't in it yet: it's in no list, and by id it's a 404, with a read and write token too.
+So a script that changes everything pointing at something, to split a section in two say, can't see or move these, and isn't
+told they're there. Nor can it move unpublished ones (below). When it's done, narrow the list in the admin to the old one and
+see what's left.
+
 An **unpublished** entry, one taken off the site to be fixed, isn't in it either, until it's published again:
 
 - A read token gets the same 404 as for a deleted one, and it isn't in any list. Its pictures' addresses stop answering.
