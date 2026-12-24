@@ -10,6 +10,7 @@ File layout: 10. It's changed to when the new version first opens your file, wit
 - A new kind of token, **Preview**, for your site's server: by an entry's id it reads what's saved and not published, pictures too. See
   [API](README.md#api). It's there once a type lets people save without publishing.
 
+- **Save, don't publish** on a new entry leaves you on it, so you can carry on writing. It used to give you an empty form.
 - A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
   quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
   order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's

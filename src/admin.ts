@@ -925,8 +925,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const text = request.query.added === undefined ? undefined : String(request.query.added);
       const newId = ourId(request.query.id);
       if (newId === undefined) return reply.redirect(blankForm(type.key, text), 303);
-      const entry = text ? entryOrNew(type, text) : undefined;
-      const added = entry && { id: entry.id, name: entryName(store, type, entry, 'every'), neverOut: entry.version === 0 };
+      const entry = text ? store.getEntry(type.key, text) : undefined;
+      const added = entry && { id: entry.id, name: entryName(store, type, entry, 'every') };
       const count = countAll(type);
       return sendForm(reply, 200, { type, values: blankValues(type), version: 0, newId, added, count });
     },
@@ -948,7 +948,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // Enter, and a page from before publishing was on, save without publishing.
       const add = sent.has('publish') ? addPublished : addWaiting;
       const kept = add(store, type.key, data, newId, writerOf(request));
-      if (kept.ok) return reply.redirect(blankForm(type.key, kept.id), 303);
+      if (kept.ok) {
+        // Not published is not finished, so they stay on it (#288). Nothing waiting: this form published it before.
+        if (sent.has('publish')) return reply.redirect(blankForm(type.key, kept.id), 303);
+        const said = kept.waiting ? 'unpublished' : 'published';
+        return reply.redirect(`/admin/types/${type.key}/entries/${kept.id}?back=${said}`, 303);
+      }
       if (kept.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
       const message = sent.has('publish') ? notPublished(kept.fields) : kept.message;
       return sendForm(reply, 422, { ...form, failure: { message, fields: kept.fields } });

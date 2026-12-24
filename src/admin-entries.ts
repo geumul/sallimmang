@@ -1013,13 +1013,11 @@ ${
   );
 }
 
-// On a type with publishing on it says which of the two buttons was pressed, never only that it's saved (#201).
-function addedLine(type: TypeRecord, entry: { id: string; name: string; neverOut?: boolean }, count: number): Html {
+// On a type with publishing on it says Published, never only that it's saved (#201).
+function addedLine(type: TypeRecord, entry: { id: string; name: string }, count: number): Html {
   const total = `${type.label} has ${count} ${count === 1 ? 'entry' : 'entries'} now.`;
   const stop = /[.!?…]$/.test(entry.name) ? '' : '.';
-  const said = entry.neverOut
-    ? `Saved ${entry.name}${stop} Not published.`
-    : `${type.publishing ? 'Published' : 'Added'} ${entry.name}${stop}`;
+  const said = `${type.publishing ? 'Published' : 'Added'} ${entry.name}${stop}`;
   return html`<div role="status" id="added"><p>${said} ${total} <a href="/admin/types/${type.key}/entries/${entry.id}">Open it</a></p></div>`;
 }
 
