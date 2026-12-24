@@ -7,7 +7,7 @@
 // So whatever a browser makes of the HTML in here, blocksIn has to read it. What a page shows is not to be trusted to be tidy.
 
 import { html, type Html } from './html.ts';
-import { inline, isAddress, readRich, tidy, writeRich, type Block, type Span } from './rich-text.ts';
+import { inline, isAddress, readRich, tidy, writeRich, type Block, type Picture, type Span } from './rich-text.ts';
 
 // What a paste had that this kind of text can't hold.
 // `marks` and `notes` are the comments of a Word document: where each one is, and the comments themselves.
@@ -29,9 +29,19 @@ const TEXTS = new Set(['P', 'DIV']);
 // What Word puts in front of an item, and when that's a number: 1. or a) and not a bullet, which may be the letter o.
 const IGNORED = /mso-list:\s*Ignore/i;
 const NUMBER = /\p{N}|^\(?\p{L}+[.)]/u;
+// A picture in the box (#180): a card, `<figure data-picture>`, that isn't typed into. Its caption and what's in it are.
+const CARD = 'figure[data-picture]';
+const cardAt = (node: EventTarget | null): HTMLElement | undefined => (node instanceof Element ? (node.closest<HTMLElement>(CARD) ?? undefined) : undefined);
 const BLOCKS = new Set(
   'P DIV SECTION ARTICLE ASIDE MAIN HEADER FOOTER NAV FIGURE FIGCAPTION ADDRESS DL DT DD FORM FIELDSET DETAILS SUMMARY HR CENTER PRE'.split(' '),
 );
+
+// What a card says. What's typed is read, not the attributes, which only say what the card was made with.
+function cardOf(element: HTMLElement): Picture {
+  const about = element.querySelector('input')?.value ?? '';
+  const caption = (element.querySelector('figcaption')?.textContent ?? '').replace(/\u200b/g, '').replace(/\u00a0/g, ' ');
+  return { kind: 'picture', id: element.getAttribute('data-picture') ?? '', description: about, caption };
+}
 
 // The text in the box, or in a paste when there's a `left` to note what doesn't come along.
 export function blocksIn(root: Node, left?: Left): Block[] {
@@ -150,6 +160,16 @@ export function blocksIn(root: Node, left?: Left): Block[] {
         inside(element, look, item);
         continue;
       }
+      // A card is the picture it stands for. A paste doesn't bring one along yet, so it's counted, as a picture is.
+      if (element.hasAttribute('data-picture')) {
+        if (left) left.pictures++;
+        else {
+          into = undefined;
+          blocks.push(cardOf(element));
+          into = undefined;
+        }
+        continue;
+      }
       if (PICTURES.has(tag)) {
         if (left) left.pictures++;
       } else if (tag === 'BR') {
@@ -239,11 +259,27 @@ export function shown(blocks: readonly Block[]): Html {
     if (block.kind === 'paragraph') return html`<p>${inline(block.text)}</p>`;
     if (block.kind === 'heading') return block.level === 2 ? html`<h3>${inline(block.text)}</h3>` : html`<h4>${inline(block.text)}</h4>`;
     if (block.kind === 'quote') return html`${block.paragraphs.map((text) => html`<blockquote>${inline(text)}</blockquote>`)}`;
-    // A text with one in it gets no box, see boxFor.
-    if (block.kind === 'picture') return html``;
+    if (block.kind === 'picture') return card(block);
     const items = block.items.map((item) => html`<li>${inline(item)}</li>`);
     return block.numbered ? html`<ol>${items}</ol>` : html`<ul>${items}</ul>`;
   })}`;
+}
+
+// A picture as the box shows it: the picture, its caption, and what's in it, which is typed. Remove takes it out.
+function card({ id, description, caption }: Picture): Html {
+  return html`<figure contenteditable="false" data-picture="${id}"><img class="shot" src="/admin/pictures/${id}" alt=""><figcaption contenteditable="true" aria-label="Caption">${caption}</figcaption><p><label>What's in the picture, for someone who can't see it <input type="text" value="${description}"></label> <button type="button" data-remove>Remove picture</button></p></figure>`;
+}
+
+// Put right what a browser made of the cards: Safari takes contenteditable off what insertHTML puts in, and an input's value
+// is copied into its attribute, so that a copy of the box has what's typed.
+function cardsIn(box: HTMLElement): void {
+  for (const card of box.querySelectorAll<HTMLElement>(CARD)) {
+    card.contentEditable = 'false';
+    const caption = card.querySelector<HTMLElement>('figcaption');
+    if (caption) caption.contentEditable = 'true';
+    const about = card.querySelector('input');
+    if (about) about.setAttribute('value', about.value);
+  }
 }
 
 // The words of a block that's one line, undefined if it's more.
@@ -297,8 +333,6 @@ function boxFor(area: HTMLTextAreaElement): void {
   const read = readRich(area.value);
   // Marks that can't be read, from somebody who had the plain box. The page says what's wrong, and there it can be put right.
   if (!read.ok) return;
-  // The box can't hold a picture yet (#180), and what it can't hold it would drop. Such a text stays in the plain one.
-  if (read.blocks.some((block) => block.kind === 'picture')) return;
 
   const { id } = area;
   const field = area.closest<HTMLElement>('.rich')!;
@@ -411,6 +445,8 @@ function boxFor(area: HTMLTextAreaElement): void {
   });
 
   const press = (tool: Tool) => {
+    // The tools are for the text. A caption is plain.
+    if (at(CARD)) return;
     if (tool === 'link') return void (row.hidden ? askAddress() : closeRow());
     back();
     if (tool === 'bold' && at(HEADINGS)) return;
@@ -633,6 +669,13 @@ function boxFor(area: HTMLTextAreaElement): void {
     }, 50);
   };
   box.addEventListener('paste', (event) => {
+    // In a caption, what's pasted is its words. In a box of what's in the picture the browser does it.
+    if (cardAt(event.target)) {
+      if (event.target instanceof HTMLInputElement) return;
+      event.preventDefault();
+      run('insertText', (event.clipboardData?.getData('text/plain') ?? '').replace(/[\r\n]+/g, ' '));
+      return;
+    }
     event.preventDefault();
     if (event.clipboardData) insert(event.clipboardData);
   });
@@ -641,6 +684,10 @@ function boxFor(area: HTMLTextAreaElement): void {
   box.addEventListener('dragstart', () => (own = true));
   document.addEventListener('dragend', () => (own = false));
   box.addEventListener('drop', (event) => {
+    if (cardAt(event.target)) {
+      if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+      return;
+    }
     if (own || !event.dataTransfer) return;
     event.preventDefault();
     const there = document.caretPositionFromPoint?.(event.clientX, event.clientY);
@@ -654,6 +701,12 @@ function boxFor(area: HTMLTextAreaElement): void {
 
   // Not left to the browser: Firefox may keep Ctrl+B for itself, and WebKit on a Mac takes Shift+Enter for an Enter.
   box.addEventListener('keydown', (event) => {
+    // In a card Enter is not a line, nor saves the entry (which it does in a box of a form), and the marks don't apply.
+    if (cardAt(event.target)) {
+      const mark = (event.ctrlKey || event.metaKey) && /^[biu]$/i.test(event.key);
+      if ((event.key === 'Enter' && !(event.target instanceof HTMLButtonElement) && !event.isComposing) || mark) event.preventDefault();
+      return;
+    }
     if (event.key === 'Enter' && event.shiftKey && !event.isComposing && document.queryCommandSupported('insertLineBreak')) {
       event.preventDefault();
       // A heading is one line, so there it's an Enter.
@@ -667,6 +720,10 @@ function boxFor(area: HTMLTextAreaElement): void {
   });
   box.addEventListener('beforeinput', (event) => {
     const { inputType } = event;
+    if (cardAt(event.target)) {
+      if (inputType.startsWith('format') || inputType.startsWith('insertParagraph') || inputType === 'insertLineBreak') event.preventDefault();
+      return;
+    }
     // Ctrl+U, or what a phone's menu offers. There's no underline in this text.
     if (inputType.startsWith('format') && inputType !== 'formatBold' && inputType !== 'formatItalic') event.preventDefault();
     if (inputType === 'formatBold' && at(HEADINGS)) event.preventDefault();
@@ -707,8 +764,32 @@ function boxFor(area: HTMLTextAreaElement): void {
     const { from, start, to, end } = before;
     if (box.contains(from) && box.contains(to)) getSelection()!.setBaseAndExtent(from, start, to, end);
   };
+  const schedule = () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(write, 200);
+  };
+  // Remove takes the card out, and the caret goes where it was.
+  box.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-remove]') : null;
+    const card = button && cardAt(button);
+    if (!card) return;
+    event.preventDefault();
+    const parent = card.parentNode!;
+    const index = [...parent.childNodes].indexOf(card);
+    card.remove();
+    if (box.childNodes.length === 0) box.innerHTML = '<p><br></p>';
+    const range = document.createRange();
+    range.setStart(parent, Math.min(index, parent.childNodes.length));
+    range.collapse(true);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    schedule();
+  });
   box.addEventListener('input', (event) => {
     const { inputType } = event as InputEvent;
+    cardsIn(box);
+    // A caption or what's in the picture is typed as it is: the text's own tidying is for the words around it.
+    if (cardAt(event.target)) return schedule();
     if (inputType === 'historyUndo' || inputType === 'historyRedo') {
       goOn(inputType === 'historyUndo' ? 'undo' : 'redo');
       if (between.has(box.innerHTML)) return;
@@ -716,8 +797,7 @@ function boxFor(area: HTMLTextAreaElement): void {
     // Everything was deleted: the paragraph too, or a heading is still there with nothing in it.
     const emptied = inputType?.startsWith('delete') && box.textContent === '' && box.children.length < 2;
     if (box.querySelector(PARTS) === null || (emptied && at(HEADINGS))) run('formatBlock', '<p>');
-    clearTimeout(waiting);
-    waiting = setTimeout(write, 200);
+    schedule();
   });
   const flush = () => waiting !== undefined && write();
   area.form?.addEventListener('submit', flush);
