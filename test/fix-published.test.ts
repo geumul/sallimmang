@@ -164,6 +164,8 @@ test('what was typed stays when it can not go out: a required box, a pick that i
     said(off.page),
     "Not published. This entry was unpublished while you had this open, so there's nothing out to fix. What you typed is still here: copy it to the entry's own page.",
   );
+  assert.doesNotMatch(words(off.page), /what apps get now|a change waiting in this box/);
+  assert.doesNotMatch(off.page, /at-once/);
   assert.equal(formIn(off.page).sent.f_price, '7');
   assert.equal(store.getEntry('article', story.id)!.data.price, 45);
   store.removeUnpublished(story.id);

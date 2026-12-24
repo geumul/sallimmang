@@ -821,7 +821,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, apps: publishing?.apps, gone, unpublished, index });
     // Whoever asked has left, or we're stopping.
     if (!pickers) return reply.hijack();
-    const under = form.fixing && form.entry ? new Map([...(publishingOf(reply.request, form.type, form.entry.id)?.boxes ?? [])].map(([key, { by }]) => [key, by])) : undefined;
+    const under = form.fixing && form.entry ? publishingOf(reply.request, form.type, form.entry.id)?.boxes : undefined;
     const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     const earlier = own
       ? store.listSaves(form.type.key, form.entry!.id).length > 0 ||
