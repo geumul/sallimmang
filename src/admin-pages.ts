@@ -208,6 +208,18 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .calendar td:focus-visible { position: relative; }
 .calendar td[aria-current=date] { border-color: var(--edge); font-weight: 700; text-decoration: underline; }
 .calendar td[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+/* The box a name is typed in, see names.ts. */
+.named { margin: 1em 0; }
+.named a { display: inline-block; margin-top: 0.35rem; }
+.names [hidden], [data-plain][hidden] { display: none !important; }
+.names ul { list-style: none; margin: 0.35rem 0 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; }
+.names li + li { border-top: 1px solid var(--line); }
+.names li button { width: 100%; text-align: left; border: 0; color: var(--ink); font-weight: 400; }
+.names li button:focus-visible { outline-offset: -3px; }
+.names .said { margin: 0.25rem 0 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 0.9rem; }
+.names .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.names .chosen > span { min-width: 0; }
+.names .keep { margin: 0.5rem 0 0; }
 /* A white sheet for what a person fills in or reads through. */
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }

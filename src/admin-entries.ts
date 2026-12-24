@@ -18,7 +18,7 @@ import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
-import { BOX_SCRIPT, CALENDAR_SCRIPT } from './script.ts';
+import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
@@ -51,12 +51,18 @@ export type Lost = { label: string; text: string; target?: string };
 // Over this many entries, a reference has no dropdown: it has a box to find one by its name (#171). A dropdown of 60,000 was
 // 8.7 MB, and nobody else got an answer while it was made.
 export const DROPDOWN_MOST = 200;
+// With more than this to pick from, names.ts puts a box to type a name in where the dropdown is, or Find (#238).
+export const TYPED_OVER = 20;
+// How many matches that box shows.
+const TYPED_SHOWN = 8;
 
 // What a reference field offers. A dropdown: every entry of the type it points at. With `find`, only the entries the page
 // shows: the one picked, what was found, and what someone else saved there.
 export type Picker = {
   target: TypeRecord;
   options: { id: string; name: string }[];
+  // The address names.ts asks for matches at. Not set where the form stays as it is without a script.
+  names?: string;
   // `words` is what was looked for, undefined before anybody pressed Find. `found` is in the order it's shown.
   find?: { words: string | undefined; found: string[]; more: boolean };
 };
@@ -217,10 +223,12 @@ export async function pickersOf(
     const target = store.getType(field.target!)!;
     const news = unpublished ? store.newEntries(target.key).map((one) => one.entry) : [];
     const notOut = new Set(news.map((entry) => entry.id));
+    const names = `/admin/types/${target.key}/names?${unpublished ? 'new=1&' : ''}`;
     if (store.countEntries(target.key) + news.length <= DROPDOWN_MOST) {
       let picker = made.get(target.key);
       if (!picker) {
-        picker = { target, options: pickerOptions(store, target, [...store.allEntries(target.key), ...news], notOut) };
+        const options = pickerOptions(store, target, [...store.allEntries(target.key), ...news], notOut);
+        picker = { target, options, names: options.length > TYPED_OVER ? names : undefined };
         made.set(target.key, picker);
       }
       pickers.set(field.key, picker);
@@ -232,9 +240,26 @@ export async function pickersOf(
     const found = result.entries.map((entry) => entry.id);
     const named = [values.get(field.key)?.trim() ?? '', textIn(current?.data, field.key), ...found];
     const shown = [...new Set(named)].flatMap((id) => store.getEntry(target.key, id) ?? (unpublished ? store.getNewEntry(target.key, id) : undefined) ?? []);
-    pickers.set(field.key, { target, options: pickerOptions(store, target, shown, notOut), find: { words, found, more: result.more } });
+    // A page that Find made shows what it found, so it's left as it is: that's also the way when asking doesn't work.
+    pickers.set(field.key, { target, options: pickerOptions(store, target, shown, notOut), names: words === undefined ? names : undefined, find: { words, found, more: result.more } });
   }
   return pickers;
+}
+
+// The matches for what's been typed in the box of names.ts, matched and ordered as Find does it. Undefined when `gone` says
+// nobody is waiting any more.
+export async function namesToPick(
+  store: Store,
+  type: TypeRecord,
+  typed: string,
+  { gone, unpublished, index }: { gone?: () => boolean; unpublished: boolean; index?: WordIndex },
+): Promise<{ found: { id: string; name: string }[]; more: boolean } | undefined> {
+  const result = await findByName(store, type, typed, gone, unpublished, index);
+  if (!result) return undefined;
+  const shown = result.entries.slice(0, TYPED_SHOWN);
+  const notOut = new Set(shown.filter((entry) => entry.version === 0).map((entry) => entry.id));
+  const names = new Map(pickerOptions(store, type, shown, notOut).map(({ id, name }) => [id, name]));
+  return { found: shown.map(({ id }) => ({ id, name: names.get(id)! })), more: result.more || result.entries.length > TYPED_SHOWN };
 }
 
 const byName = new Intl.Collator('en', { numeric: true });
@@ -829,10 +854,12 @@ export function formattedKeys(type: TypeRecord): string {
   return visibleFieldsOf(type).filter((field) => field.kind === 'rich_text').map((field) => field.key).sort().join(' ');
 }
 
-// The scripts an entry form of this type has on it: the box for formatted text (#209), the calendar under a date (#238).
-export function scriptsOf(type: TypeRecord): string[] {
+// The scripts an entry form of this type has on it: the box for formatted text (#209), the calendar under a date and the box
+// a name is typed in (#238).
+export function scriptsOf(type: TypeRecord, pickers: ReadonlyMap<string, Picker>): string[] {
   const has = (...kinds: string[]) => visibleFieldsOf(type).some((field) => kinds.includes(field.kind));
-  return [...(has('rich_text') ? [BOX_SCRIPT] : []), ...(has('date', 'date_time') ? [CALENDAR_SCRIPT] : [])];
+  const typed = [...pickers.values()].some((picker) => picker.names !== undefined);
+  return [...(has('rich_text') ? [BOX_SCRIPT] : []), ...(has('date', 'date_time') ? [CALENDAR_SCRIPT] : []), ...(typed ? [NAMES_SCRIPT] : [])];
 }
 
 export function entryFormPage(store: Store, form: EntryForm): Html {
@@ -971,7 +998,7 @@ ${
       : html`${entry && form.pointing ? pointingLines(entry, entryName(store, type, entry, 'every'), form.pointing) : ''}<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
           entry && form.earlier ? html` <a href="${savesList(type.key, entry.id)}">Earlier saves</a>` : ''
         }${entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''}</p>`
-}${scriptsOf(type).map((src) => html`
+}${scriptsOf(type, form.pickers).map((src) => html`
 <script type="module" src="${src}"></script>`)}`,
     true,
   );
@@ -1080,6 +1107,10 @@ function fieldBox(field: FieldDef, i: number, value: string, error: Html | undef
   const shownIn = example === undefined ? html`` : html` placeholder="Example: ${example}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
+  // What names.ts goes by, on what holds the plain way. The two hidden boxes keep what it picked: a browser fills them in again
+  // on Back, and it would not do that for boxes the script had made.
+  const typed = picker?.names === undefined ? undefined : html` data-names="${picker.names}" data-key="${field.key}" data-label="${field.label}" data-target="${picker.target.label}"`;
+  const kept = html`<input type="text" name="p_${field.key}" hidden><input type="text" name="pn_${field.key}" hidden>`;
   if (picker?.find) {
     const found = picker.find;
     const radio = (option: { id: string; name: string }, checked: boolean): Html =>
@@ -1099,6 +1130,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: Html | undef
     const described = [line ?? '', ...under.ids, said && line === 'notyet' ? foundId : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
     return html`<fieldset class="picks"><legend>${field.label}${requiredNote}</legend>
 ${under.lines.map((one) => html`<p>${one}</p>`)}
+${typed ? html`<div${typed}>${kept}<div data-plain>` : ''}
 <p><label for="${id}">Find by words in its name</label><br><span class="find"><input id="${id}" name="q_${field.key}" type="text" value="${found.words ?? ''}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"${
       described.length === 0 ? '' : html` aria-describedby="${described.join(' ')}"`
     }${invalid}${start}> <button name="find" value="${field.key}">Find</button></span>${
@@ -1110,6 +1142,7 @@ ${picked ? radio(picked, true) : noAnswer}
 ${matches.map((option) => radio(option, false))}
 ${picked ? noAnswer : ''}
 ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</p>` : ''}
+${typed ? html`</div></div>` : ''}
 <p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a>${noteHtml}</p>
 </fieldset>`;
   }
@@ -1132,11 +1165,15 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   if (picker) {
     const { target, options } = picker;
     // A picked entry that was deleted has no option, so the box is back at no answer and the error says why.
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}<select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
+    const select = html`<select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
       (option) => html`<option value="${option.id}"${option.id === value.trim() ? html` selected` : ''}>${option.name}</option>`,
-    )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${
+    )}</select>`;
+    const rest = html`${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${
       empty ? html`<br><span id="${emptyId}">Nothing in "${target.label}" yet.</span>` : ''
-    }<br><a href="/admin/types/${target.key}/entries/new" target="_blank" rel="noopener">Add to ${target.label} (opens in a new tab)</a>${noteHtml}</p>`;
+    }<br><a href="/admin/types/${target.key}/entries/new" target="_blank" rel="noopener">Add to ${target.label} (opens in a new tab)</a>${noteHtml}`;
+    const label = html`<label for="${id}">${field.label}${requiredNote}</label><br>${above}`;
+    // What names.ts makes has a list in it, and there's no room for one in a <p>.
+    return typed ? html`<div class="named">${label}<span${typed}>${kept}${select}</span>${rest}</div>` : html`<p>${label}${select}${rest}</p>`;
   }
   if (format !== undefined) {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.

@@ -199,7 +199,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   // A new page in the admin goes on the list above. The ones left out send a file, not a page.
   const source = readFileSync(new URL('../../src/admin.ts', import.meta.url), 'utf8');
   const routes = [...source.matchAll(/app\.get(?:<[^(]*>)?\(\s*'([^']+)'/g)].map((found) => found[1]!);
-  const files = ['/icon.svg', '/type-file', '/types/:key/export.csv', '/pictures/:id', '/script/:mark/:file'];
+  const files = ['/icon.svg', '/type-file', '/types/:key/export.csv', '/pictures/:id', '/script/:mark/:file', '/types/:key/names'];
   for (const route of routes.filter((r) => !files.includes(r))) {
     const shape = new RegExp(`^/admin${route.replace(/\/$/, '').replace(/:\w+/g, '[^/]+')}$`);
     assert.ok(['/admin/login', ...pages].some((url) => shape.test(url.split('?')[0]!)), `${route} isn't looked at`);
@@ -341,7 +341,9 @@ test('with a Find button on the form, Enter saves from any other box and finds f
   });
   const soup = must(createEntry(seeded, 'recipe', { title: 'Soup' })).entry;
   seeded.close();
-  const { page } = await open(t, path);
+  const { page, context } = await open(t, path);
+  // The Find button is what there is without the script.
+  await context.route('**/names.js', (route) => route.abort());
   await page.goto('/admin/login');
   await logIn(page);
   await page.goto(`/admin/types/recipe/entries/${soup.id}`);
@@ -654,4 +656,128 @@ test('a date is picked from the calendar, by keyboard, and nothing is written un
   await page.getByRole('button', { name: 'Find', exact: true }).click();
   await page.getByText('1 entry, soonest Doors open first.').waitFor();
   assert.equal(new URL(page.url()).search, '?data.doors_open.from=2027-01-08');
+});
+
+// A booking's Cook picks from `people` of them: over 20 is a box to type in where the dropdown was, over 200 where Find was.
+function cooks(people: number) {
+  const path = newPath();
+  const store = openStore(path);
+  must(createType(store, { label: 'Person', fields: [field('Name', 'text')] }));
+  must(createType(store, { label: 'Booking', fields: [field('Title', 'text'), field('Cook', 'reference', { target: 'person' })] }));
+  const ids = new Map<string, string>();
+  store.transaction(() => {
+    for (let i = 1; i <= people; i++) ids.set(`Cook ${i}`, must(createEntry(store, 'person', { name: `Cook ${i}` })).entry.id);
+  });
+  store.close();
+  const bookings = () => withStore(path, (store) => store.listEntries('booking', { limit: 10 }).entries.map((entry) => entry.data));
+  return { path, ids, bookings };
+}
+
+for (const [people, plain] of [[30, 'dropdown'], [250, 'Find']] as const) {
+  test(`a name is typed and picked where the ${plain} was, and only what's pressed is the answer`, async (t) => {
+    const { path, ids, bookings } = cooks(people);
+    const { page } = await open(t, path);
+    await logIn(page);
+    await page.goto('/admin/types/booking/entries/new');
+    const box = page.getByPlaceholder('Type part of a name');
+    const focused = () => page.evaluate('document.activeElement.getAttribute("aria-label") ?? (document.activeElement.textContent || document.activeElement.name)');
+    const matches = page.locator('.names li button');
+    const said = page.locator('.names [role=status]');
+
+    // Tabbing through shows nothing.
+    await page.locator('[name=f_title]').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate('document.activeElement.placeholder'), 'Type part of a name');
+    assert.equal(await matches.count(), 0);
+    assert.equal(await page.locator('select:visible, input[type=radio]:visible').count(), 0);
+    // No dropdown is left, so there's nothing to update.
+    assert.equal(await page.getByRole('button', { name: 'Update the lists' }).count(), 0);
+    await page.keyboard.press('ArrowDown');
+    await until(async () => (await matches.count()) === 8);
+    assert.equal(await said.textContent(), 'The 8 newest. Type to find another.');
+    assert.deepEqual(await accessibilityProblems(page), []);
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth'), PHONE.width);
+
+    await box.fill('nobody');
+    await until(async () => (await said.textContent()) === 'No Person has "nobody" in its name.');
+    // Words and nothing picked: not saved as no cook.
+    await page.getByRole('button', { name: 'Add entry' }).click();
+    await until(async () => (await said.textContent())!.startsWith('Not saved yet.'));
+    assert.deepEqual(bookings(), []);
+
+    // Enter goes to the first match and saves nothing. The one called exactly that is first.
+    await box.fill('cook 2');
+    await box.press('Enter');
+    await until(async () => (await focused()) === 'Cook 2');
+    await until(async () => (await said.textContent()) === 'More than 8. Add a word to narrow it.');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(), 'Change Cook');
+    assert.equal(await page.locator('.names .chosen span').textContent(), 'Cook 2');
+    assert.deepEqual(bookings(), []);
+
+    // Changing, the old one stands until another is pressed.
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('cook 3');
+    await page.getByRole('button', { name: 'Keep Cook 2' }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await focused(), 'Change Cook');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'No Cook' }).click();
+    assert.equal(await page.evaluate('document.activeElement.placeholder'), 'Type part of a name');
+    await page.keyboard.type('cook 7');
+    await page.getByRole('button', { name: 'Cook 7', exact: true }).click();
+    await press(page, 'Add entry');
+    assert.deepEqual(bookings(), [{ title: null, cook: ids.get('Cook 7') }]);
+
+    // Enter in another box still saves, with what was picked.
+    await Promise.all([page.waitForURL(/entries\/[0-9a-f-]{36}$/), page.getByRole('link', { name: 'Open it' }).click()]);
+    await page.fill('[name=f_title]', 'Sunday');
+    await Promise.all([page.waitForURL('**?saved=1'), page.press('[name=f_title]', 'Enter')]);
+    assert.deepEqual(bookings(), [{ title: 'Sunday', cook: ids.get('Cook 7') }]);
+
+    // The entry's own page shows the name, and saving it as it is changes nothing.
+    assert.equal(await page.locator('.names .chosen span').textContent(), 'Cook 7');
+    await press(page, 'Save entry');
+    assert.deepEqual(bookings(), [{ title: 'Sunday', cook: ids.get('Cook 7') }]);
+  });
+
+  test(`when asking doesn't work, the ${plain} is what's left`, async (t) => {
+    const { path, ids, bookings } = cooks(people);
+    const { page, context } = await open(t, path);
+    await logIn(page);
+    await context.route('**/names?**', (route) => route.abort());
+    await page.goto('/admin/types/booking/entries/new');
+    await page.fill('[name=f_title]', 'Friday');
+    await page.getByPlaceholder('Type part of a name').fill('cook 7');
+    if (plain === 'dropdown') {
+      await page.getByText("Couldn't look just now. Pick from the list instead.").waitFor();
+      await page.selectOption('select[name=f_cook]', ids.get('Cook 7')!);
+    } else {
+      await page.getByText("Couldn't look just now. Press Find to try the other way.").waitFor();
+      await press(page, 'Find');
+      assert.equal(await page.inputValue('[name=f_title]'), 'Friday');
+      await page.getByRole('radio', { name: 'Cook 7', exact: true }).check();
+    }
+    await press(page, 'Add entry');
+    assert.deepEqual(bookings(), [{ title: 'Friday', cook: ids.get('Cook 7') }]);
+  });
+}
+
+test('logged out with a name picked, Back still has it', async (t) => {
+  const { path, ids, bookings } = cooks(30);
+  const { page, context } = await open(t, path);
+  await logIn(page);
+  await page.goto('/admin/types/booking/entries/new');
+  await page.getByPlaceholder('Type part of a name').fill('cook 7');
+  await page.getByRole('button', { name: 'Cook 7', exact: true }).click();
+
+  await context.clearCookies();
+  await press(page, 'Add entry');
+  await logIn(await context.newPage());
+  await back(page);
+  await until(async () => (await page.locator('.names .chosen span').textContent()) === 'Cook 7');
+  await press(page, 'Add entry');
+  assert.deepEqual(bookings(), [{ title: null, cook: ids.get('Cook 7') }]);
 });
