@@ -20,7 +20,7 @@ import { personTime } from './person-time.ts';
 import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
 import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
-import { SEARCH_LONGEST, type SearchPage } from './search.ts';
+import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
@@ -700,7 +700,7 @@ ${
 ${
   total === 0 && !searching && !on
     ? html`<p>${notes.kept ? 'No entries.' : 'No entries yet.'}</p>`
-    : html`${on ? narrowedLine(type, list, looked, on, page, first, elsewhere) : searching ? foundLine(list, words, page, first, total, elsewhere) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
+    : html`${on ? narrowedLine(type, list, looked, on, page, first, elsewhere) : searching ? foundLine(type, list, words, page, first, total, elsewhere) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
 ${
   // An "Older entries" link followed after those entries were deleted.
   page.entries.length === 0
@@ -720,7 +720,7 @@ ${page.next === null ? '' : html`<p><a href="${list}?${older}">${by ? 'Later' : 
 
 // What a search came to. It takes the keyboard: a line that's on the page when it loads isn't announced (#36), and Tab
 // goes on to the way back and the first entry found.
-function foundLine(list: string, words: readonly string[], page: { entries: readonly Entry[]; next: number | null }, first: boolean, total: number, elsewhere: Html): Html {
+function foundLine(type: TypeRecord, list: string, words: readonly string[], page: { entries: readonly Entry[]; next: number | null }, first: boolean, total: number, elsewhere: Html): Html {
   const said = words.map((word) => `"${word}"`).join(' and ');
   const count = page.entries.length;
   const line =
@@ -730,7 +730,7 @@ function foundLine(list: string, words: readonly string[], page: { entries: read
         : `No more entries have ${said} in them.`
       : first && page.next === null
         ? `${count} of ${total} entries ${count === 1 ? 'has' : 'have'} ${said} in ${count === 1 ? 'it' : 'them'}.`
-        : `${first ? 'Entries' : 'More entries'} with ${said} in them, matching names first.${page.next === null ? '' : ' Add a word to see fewer.'}`;
+        : `${first ? 'Entries' : 'More entries'} with ${said} in them, ${titlesFirst(type) ? 'matching names' : 'newest saved'} first.${page.next === null ? '' : ' Add a word to see fewer.'}`;
   return html`<p id="found" tabindex="-1" autofocus>${line}</p>
 <p class="actions"><a href="${list}">Show all entries</a>${elsewhere}</p>`;
 }

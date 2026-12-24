@@ -6,7 +6,7 @@ import { cut, textIn } from './entry-name.ts';
 import { html, type Html } from './html.ts';
 import { addressOf, datedFields, narrowable, type Narrowing } from './narrow.ts';
 import { CALENDAR_SCRIPT } from './script.ts';
-import { hasWord, searchEntries, SEARCH_LONGEST } from './search.ts';
+import { hasWord, searchEntries, SEARCH_LONGEST, titlesFirst } from './search.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 
 const CHOSEN_LONGEST = 60;
@@ -146,7 +146,7 @@ export function narrowedLine(
 ): Html {
   const { on, total, undated = 0, finding } = narrowed;
   const all = whatsOn(type, words, narrowed);
-  const order = on.by ? `soonest ${on.by.label} first` : words === '' ? 'newest saved first' : 'matching names first';
+  const order = on.by ? `soonest ${on.by.label} first` : words !== '' && titlesFirst(type) ? 'matching names first' : 'newest saved first';
   // With words in it nobody counts them, unless they're all here.
   const count = total ?? (first && page.next === null ? page.entries.length : undefined);
   const nothing = page.entries.length === 0;

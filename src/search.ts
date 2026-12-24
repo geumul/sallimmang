@@ -73,6 +73,11 @@ function startingIn(words: readonly string[]): (title: string) => boolean {
   return (title) => wanted.every((one) => one.test(title));
 }
 
+// Whether entries of this type can have a title for words to be in. Without one a search is in the order they were saved.
+export function titlesFirst(type: TypeRecord): boolean {
+  return textFields(type).length > 0;
+}
+
 // Korean can be stored as whole syllables or as their letters. They look the same, so they're found the same.
 export function folded(text: string): string {
   return text.normalize('NFC').toLowerCase();
@@ -158,7 +163,7 @@ export async function searchEntries(
   const fields = type.fields.filter((field) => !field.hidden && field.kind !== 'yes_no');
   const wanted = words.map(folded).map(wantedFor);
   const texts = textFields(type);
-  const inTitle = by === undefined && words.length > 0 && texts.length > 0 ? startingIn(words.map(folded)) : undefined;
+  const inTitle = by === undefined && words.length > 0 && titlesFirst(type) ? startingIn(words.map(folded)) : undefined;
   const titleOf = (entry: Entry) => texts.map((field) => titleIn(field, entry.data)).find((title) => title !== '') ?? '';
   // Those that fit, each with its place.
   const thatFit = (some: readonly Placed[]): Found[] => {

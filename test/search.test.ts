@@ -43,7 +43,7 @@ async function admin(t: TestContext, store: ReturnType<typeof world>['store']) {
   const headers = { host: HOST, origin: `http://${HOST}`, 'content-type': 'application/x-www-form-urlencoded' };
   const login = await app.inject({ method: 'POST', url: '/admin/login', headers, payload: new URLSearchParams({ password: PASSWORD }).toString() });
   const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-  return async (query = '') => (await app.inject({ url: `/admin/types/recipe/entries${query}`, headers: { host: HOST, cookie } })).body;
+  return async (query = '', type = 'recipe') => (await app.inject({ url: `/admin/types/${type}/entries${query}`, headers: { host: HOST, cookie } })).body;
 }
 
 test('an entry is found by a word in any field a person reads', async (t) => {
@@ -115,6 +115,16 @@ test('quotes, commas and brackets around the words are not looked for', async (t
   assert.deepEqual(await find('12.5, 2026-12-24'), ['Eggs']);
   assert.deepEqual(await find("o'brien's"), ["O'Brien's soup"]);
   assert.deepEqual(wordsOf('"'), []);
+});
+
+test('where nothing has a title, no line says names go first', async (t) => {
+  const { store, add } = world(t);
+  store.createType({ key: 'booking', label: 'Booking', fields: [field('who', 'reference', { target: 'person' }), field('day', 'date')] });
+  const ana = add({ name: 'Ana Kim' }, 'person');
+  for (let i = 0; i < 22; i++) add({ who: ana, day: '2026-12-24' }, 'booking');
+  const list = await admin(t, store);
+  assert.match(await list('?q=ana', 'booking'), />Entries with &quot;ana&quot; in them, newest saved first\. Add a word to see fewer\.<\/p>/);
+  assert.match(await list(`?q=ana&data.who=${ana}`, 'booking'), />Newest saved first\.<\/p>/);
 });
 
 test('Korean is found whichever way it is written', async (t) => {
