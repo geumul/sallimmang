@@ -32,3 +32,9 @@ export function dayTimeFrom(typed: string): string {
 export function dayTimeShown(text: string): string {
   return isDayTime(text) ? text.replace('T', ' ') : text;
 }
+
+// When it's that day and time on this machine's clock. What the clock skips in spring is as much later: never early.
+export function momentOf(dayTime: string): Date {
+  const [year, month, day, hour, minute] = dayTime.split(/[-T:]/).map(Number) as [number, number, number, number, number];
+  return new Date(year, month - 1, day, hour, minute);
+}

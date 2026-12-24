@@ -5,7 +5,9 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 15. Nothing changes from 0.12.0: the file opens as it did.
+File layout: 16. It's changed to when the new version first opens your file: a table for the times that entries are set to go out
+is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.12.0
+won't open it after. Nothing in the admin sets such a time yet.
 
 - **Unpublish**, on a type that lets people save without publishing: apps stop getting an entry and its pictures at once, and it all
   stays in the admin to edit. Only **Publish** puts it back, and it asks first ([how](docs/using.md)). A site that keeps its own copy of

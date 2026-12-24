@@ -211,8 +211,9 @@ export function publish(
   id: string,
   seen: Seen,
   by: Writer | null = null,
-  // Says whether it would go, and writes nothing.
-  asking = false,
+  // Says whether it would go, and writes nothing. With `by`, whether it would at that moment (#225): a new entry it points at
+  // that's set to go out by then counts as published.
+  asking?: { by?: string },
 ): Kept {
   return store.transaction((): Kept => {
     const found = publishingType(store, typeKey);
@@ -243,11 +244,15 @@ export function publish(
     }
     if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
 
+    const goesFirst = (kind: string, one: string): boolean => {
+      const timed = asking?.by === undefined ? undefined : store.getTimed(one);
+      return timed?.type === kind && !timed.refused && timed.due <= asking!.by! && store.getWaiting(kind, one)?.isNew === true;
+    };
     const unpublished = type.fields.flatMap((field): FieldError[] => {
       const target = field.kind === 'reference' ? at(sent, field.key) : null;
       if (typeof target !== 'string' || target === id || store.getEntry(field.target!, target)) return [];
       const other = store.getWaiting(field.target!, target);
-      if (!other?.isNew) return [];
+      if (!other?.isNew || goesFirst(field.target!, target)) return [];
       const shape = { id: target, type: other.type, version: 0, data: other.data, createdAt: other.at, updatedAt: other.at };
       return [{ key: field.key, message: `Publish "${entryName(store, store.getType(other.type)!, shape, 'every')}" first.` }];
     });
@@ -260,9 +265,10 @@ export function publish(
       store,
       type,
       // It may point at itself, and a new one isn't there yet.
-      validateEntry(type.fields, sent, live, (target, to) =>
-        target === typeKey && to === id ? { ...lookup(target, to), found: true } : lookup(target, to),
-      ),
+      validateEntry(type.fields, sent, live, (target, to) => {
+        const there = lookup(target, to);
+        return (target === typeKey && to === id) || (!there.found && goesFirst(target, to)) ? { ...there, found: true } : there;
+      }),
       id,
     );
     if (!result.ok) return { ...result, reason: 'invalid' };
@@ -358,7 +364,7 @@ export function saveAndPublish(
       if (moved) throw new TakenBack({ ok: false, reason: 'stale' });
       const asks = { entry: seen.entry, waiting: saved.waiting?.version ?? 0, unpublished: mark?.n };
       // For one that's unpublished it's only asked, so that nobody gets the question about what can't go out.
-      const done = publish(store, typeKey, id, asks, by, mark !== undefined);
+      const done = publish(store, typeKey, id, asks, by, mark && {});
       if (!done.ok) throw new TakenBack(done.reason === 'clash' ? { ...done, reason: 'apps-clash' } : done);
       return mark ? { ok: true, asks } : { ok: true, already: false };
     });

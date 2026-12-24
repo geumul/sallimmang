@@ -1,0 +1,182 @@
+// Publishing at a time (#225): a story that has to be out at six, with nobody there. The time is on the entry and not on
+// what was typed, so whatever is saved by then goes along. When it's time this calls the `publish` that the button calls, in
+// the name of whoever set it.
+//
+// Never early. After the server was off it goes at the start, and says it was late. If `publish` says no, nothing goes out,
+// that's kept with the time, and it isn't tried again: somebody would find it out at 14:20 because of something else that
+// was saved. Only Publish or a new time gets it out then. A file that's in use or a full disk is no answer, so that's tried again.
+
+import { setImmediate as breathe } from 'node:timers/promises';
+import { momentOf } from './day-time.ts';
+import { publish, type Refused, type Seen } from './publishing.ts';
+import { whyNotWritten, type Store, type Timed, type Writer } from './store.ts';
+
+const EVERY = 10_000;
+// Up to this it was on time. A page shows minutes.
+const LATE = 60_000;
+
+// `n` is of the time the page showed, not there if it showed none.
+export type SeenTime = Seen & { n?: number };
+
+// `when` is a day with a time as it's stored (day-time.ts), on this machine's clock. Kept as the moment that is: when the clocks change or the
+// server moves, it goes when it was meant to. It's refused if Publish would be, so nobody finds that out at six. A new entry it
+// points at that's set to go out by then is fine: that one goes first.
+export function setTime(
+  store: Store,
+  typeKey: string,
+  id: string,
+  when: string,
+  seen: SeenTime,
+  by: Writer | null = null,
+  now = new Date(),
+): { ok: true; timed: Timed } | Refused | { ok: false; reason: 'passed' } {
+  return store.transaction(() => {
+    const due = momentOf(when);
+    if (due <= now) return { ok: false, reason: 'passed' };
+    const result = publish(store, typeKey, id, seen, by, { by: due.toISOString() });
+    if (!result.ok) return result;
+    if (store.getTimed(id)?.n !== seen.n) return { ok: false, reason: 'stale' };
+    store.putTimed({ id, type: typeKey, due: due.toISOString(), by });
+    return { ok: true, timed: store.getTimed(id)! };
+  });
+}
+
+// What waits goes on waiting. Also how a no is put away. False if the time isn't the one the page showed any more.
+export function takeTimeOff(store: Store, id: string, n: number): boolean {
+  return store.transaction(() => {
+    if (store.getTimed(id)?.n !== n) return false;
+    store.removeTimed(id);
+    return true;
+  });
+}
+
+// What came of one. Undefined when there was nothing to do any more.
+type Came = 'out' | 'late' | 'refused' | undefined;
+
+// One that's due, if it's still the same time. What waits is published as it is now, with nobody looking at it: that's what
+// was asked for when the time was set.
+function goOut(store: Store, { id, type, n }: Timed, now: Date): Came {
+  return store.transaction((): Came => {
+    const timed = store.getTimed(id);
+    if (timed?.n !== n) return undefined;
+    const seen = { waiting: store.getWaiting(type, id)?.version ?? 0, entry: store.getEntry(type, id)?.version, unpublished: store.getUnpublished(id)?.n };
+    const result = publish(store, type, id, seen, timed.by);
+    if (result.ok) {
+      if (now.getTime() - Date.parse(timed.due) < LATE) return 'out';
+      store.putTimed({ id, type, due: timed.due, by: timed.by, late: now.toISOString() });
+      return 'late';
+    }
+    const { reason } = result;
+    const keys = reason === 'clash' ? result.keys : reason === 'invalid' ? result.fields.map((field) => field.key) : [];
+    store.putTimed({ id, type, due: timed.due, by: timed.by, refused: { at: now.toISOString(), reason, keys } });
+    return 'refused';
+  });
+}
+
+// The ones that are due, were never out, and that this one points at.
+function pointsAt(store: Store, { id, type }: Timed, due: ReadonlyMap<string, Timed>): Timed[] {
+  const data = store.getWaiting(type, id)?.data ?? {};
+  return store.getType(type)!.fields.flatMap((field) => {
+    const target = field.kind === 'reference' && Object.hasOwn(data, field.key) ? due.get(String(data[field.key])) : undefined;
+    return target && target.id !== id && store.getWaiting(target.type, target.id)?.isNew ? [target] : [];
+  });
+}
+
+// What's pointed at comes before what points at it: a new writer, then their first story. Two that point at each other come
+// in any order, and Publish refuses the first.
+function inOrder(store: Store, all: readonly Timed[]): { timed: Timed; first: string[] }[] {
+  const due = new Map(all.map((timed) => [timed.id, timed]));
+  const seen = new Set<string>();
+  const order: { timed: Timed; first: string[] }[] = [];
+  for (const one of all) {
+    // A list and not a function that calls itself: a chain of them can be as long as somebody made it.
+    const path: { timed: Timed; first: string[]; left: Timed[] }[] = [];
+    const enter = (timed: Timed): void => {
+      if (seen.has(timed.id)) return;
+      seen.add(timed.id);
+      const left = pointsAt(store, timed, due);
+      path.push({ timed, first: left.map(({ id }) => id), left });
+    };
+    enter(one);
+    while (path.length > 0) {
+      const { timed, first, left } = path.at(-1)!;
+      const next = left.pop();
+      if (next) enter(next);
+      else {
+        path.pop();
+        order.push({ timed, first });
+      }
+    }
+  }
+  return order;
+}
+
+// Looks a few times a minute at what's due. There's no timer for each, so there's none to lose.
+export class TimedPublishing {
+  readonly #store: Store;
+  readonly #say: (line: string) => void;
+  // Said once each, not every ten seconds.
+  readonly #stuck = new Set<string>();
+  #timer: NodeJS.Timeout | undefined;
+  #looking = false;
+  #stopped = false;
+
+  constructor(store: Store, say: (line: string) => void) {
+    this.#store = store;
+    this.#say = say;
+  }
+
+  start(): void {
+    this.#timer = setInterval(() => void this.look(), EVERY).unref();
+    void this.look();
+  }
+
+  stop(): void {
+    this.#stopped = true;
+    clearInterval(this.#timer);
+  }
+
+  // Never throws. Each goes by itself, with whoever else wants something from the server in between.
+  async look(clock = () => new Date()): Promise<void> {
+    if (this.#looking || this.#stopped) return;
+    this.#looking = true;
+    try {
+      // The ones that weren't tried to the end. What points at one of them has to wait too, or it'd be refused for good
+      // because the disk was full.
+      const held = new Set<string>();
+      for (const { timed, first } of inOrder(this.#store, this.#store.dueBy(clock().toISOString()))) {
+        const went = first.some((id) => held.has(id)) ? 'again' : this.#try(timed, clock());
+        // It'd be the same for all of them, and each would keep everybody waiting two seconds for the file.
+        if (went === 'none can') return;
+        if (went === 'again') held.add(timed.id);
+        await breathe();
+        if (this.#stopped) return;
+      }
+      this.#stuck.delete('');
+    } catch (error) {
+      this.#sayOnce('', `couldn't look what's set to go out: ${whyNotWritten(error) ?? String(error)}. It's tried again.`);
+    } finally {
+      this.#looking = false;
+    }
+  }
+
+  #try(timed: Timed, now: Date): 'done' | 'again' | 'none can' {
+    const what = `the entry ${timed.id} of "${timed.type}", set for ${timed.due},`;
+    try {
+      const came = goOut(this.#store, timed, now);
+      if (came) this.#say(`${what} ${came === 'refused' ? "couldn't be published. Its page says why." : came === 'late' ? 'went out late.' : 'went out.'}`);
+      this.#stuck.delete(timed.id);
+      return 'done';
+    } catch (error) {
+      const why = whyNotWritten(error);
+      this.#sayOnce(timed.id, `${what} didn't go out yet: ${why ?? String(error)}. It's tried again.`);
+      return why === undefined ? 'again' : 'none can';
+    }
+  }
+
+  #sayOnce(id: string, line: string): void {
+    if (this.#stuck.has(id)) return;
+    this.#stuck.add(id);
+    this.#say(line);
+  }
+}
