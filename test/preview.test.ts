@@ -140,6 +140,39 @@ test('something waiting that points at what is gone is empty, not an id that lea
   assert.ok(!('unpublished' in got));
 });
 
+test('a new entry that points at another new one keeps it', async (t) => {
+  const { previewer, one, added } = await shop(t);
+  const bread = added({ name: 'Bread' });
+  const soup = added({ name: 'Soup', with: bread });
+  assert.equal((await one(previewer, soup)).json().data.with, bread);
+});
+
+test('a picture that was published over is not handed out again, though its bytes are still kept', async (t) => {
+  const { store, add, previewer, get, one, saved } = await shop(t);
+  const soup = add('dish', { name: 'Soup' });
+  const out = async (bytes: string) => {
+    saved(soup.id, { photo: store.holdPicture('dish', 'photo', picture(bytes)) });
+    const waiting = store.getWaiting('dish', soup.id)!.version;
+    assert.ok(publish(store, 'dish', soup.id, { waiting, entry: store.getEntry('dish', soup.id)!.version }).ok);
+    const { id } = store.getEntry('dish', soup.id)!.data.photo as { id: string };
+    return { id, url: (await one(previewer, soup.id)).json().data.photo.url as string };
+  };
+  const first = await out('first');
+  await out('second');
+  assert.ok(store.pictureBytes(first.id));
+  assert.equal((await get(previewer, first.url)).status, 404);
+});
+
+test('something waiting in a removed field is not called unpublished', async (t) => {
+  const { store, add, previewer, one, type, saved } = await shop(t);
+  const soup = add('dish', { name: 'Soup', price: 5 });
+  saved(soup.id, { price: '7' });
+  const fields = type().fields.filter((f) => f.key !== 'price').map((f) => ({ from: f.key, label: f.label, kind: f.kind, required: f.required, ...(f.target ? { target: f.target } : {}) }));
+  assert.ok(changeType(store, 'dish', { version: type().version, label: 'Dish', fields }).ok);
+  assert.ok(Object.hasOwn(store.getWaiting('dish', soup.id)!.data, 'price'));
+  assert.ok(!('unpublished' in (await one(previewer, soup.id)).json()));
+});
+
 test('it only reads, by id, its own types, and never from a web page', async (t) => {
   const { app, add, previewer, get, one, token } = await shop(t);
   const soup = add('dish', { name: 'Soup' });
