@@ -47,6 +47,13 @@ The first page of the admin has a box that looks in every type at once, by words
 than 20 entries has a box on its list too. What has the words in its title comes first, then the rest. There you can also narrow the list, if the type has something to narrow by:
 to everything by one writer, say, to one choice, or from one day to another.
 
+## Correct something while changes to it wait
+
+This is for a type that lets people save without publishing. Somebody is halfway through a rewrite, and there's a wrong number in
+what's on the site. On the entry's page choose **fix what's published**. The form shows what apps get, without the rewrite,
+and **Publish the fix** sends out only what you change there. The rewrite stays waiting. If it changes the same box, whoever
+publishes it is asked which one to keep.
+
 ## Take something off the site
 
 This is for a type that lets people save without publishing. On the entry's page choose **Unpublish**. Apps stop getting it and

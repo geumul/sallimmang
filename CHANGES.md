@@ -7,6 +7,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 15. Nothing changes from 0.13.0: the file opens as it did.
 
+- A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
+  the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
 - Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says
   who changed it and when. Before, you found out on pressing **Publish**.
 
