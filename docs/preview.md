@@ -33,7 +33,7 @@ ${unpublished ? '<p><strong>Preview: not published</strong></p>' : ''}
 <h1>${escape(data.title ?? 'No title yet')}</h1>
 ${data.cook_time == null ? '' : `<p>${escape(data.cook_time)} minutes</p>`}
 ${data.photo ? `<img src="/preview${escape(data.photo.url)}" alt="${escape(data.photo.description)}" style="max-width: 100%">` : ''}
-${html?.method ?? `<p style="white-space: pre-wrap">${escape(data.method)}</p>`}`;
+${html?.method?.replace(/src="[^"]*(\/pictures\/[\w-]+)"/g, 'src="/preview$1"') ?? `<p style="white-space: pre-wrap">${escape(data.method)}</p>`}`;
 
 createServer(async (request, response) => {
   const send = (status, body, type = 'text/html; charset=utf-8', more = {}) => {

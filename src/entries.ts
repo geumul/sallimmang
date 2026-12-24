@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { entryName, listNames } from './entry-name.ts';
 import { markOf } from './marks.ts';
+import { picturesIn, withPictureIds } from './rich-text.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { isPicture, validateEntry, type FieldError, type Lookup, type Validation } from './validate.ts';
 
@@ -50,13 +51,23 @@ export function lookupIn(store: Store): Lookup {
   return (type, id) => ({ label: store.getType(type)?.label ?? type, found: store.getEntry(type, id) !== undefined });
 }
 
-// A picture somebody sends has to be one that's kept for this field. A held one is dropped after a day.
-export function withPictures(store: Store, type: TypeRecord, checked: Validation): Validation {
+// A picture somebody sends has to be one that's kept for this field. A held one is dropped after a day. One in formatted
+// text (#180) can also be another entry's, to be copied, if whoever sends it can open the type it's in: `opens`. To
+// somebody who can't, it's the same as one that isn't there. `entry` is the id the data is for, if it has one.
+export function withPictures(store: Store, type: TypeRecord, checked: Validation, entry?: string, opens: Opens = 'every'): Validation {
   if (!checked.ok) return checked;
   const gone = type.fields.flatMap((field): FieldError[] => {
-    if (field.kind !== 'picture' || field.hidden || !Object.hasOwn(checked.data, field.key)) return [];
+    if (field.hidden || !Object.hasOwn(checked.data, field.key)) return [];
     const value = checked.data[field.key];
-    if (!isPicture(value)) return [];
+    if (field.kind === 'rich_text' && typeof value === 'string') {
+      const lost = picturesIn(value).find((id) => {
+        const info = store.pictureInfo(id);
+        if (info && canOpen(opens, info.type)) return false;
+        return entry === undefined || store.pictureCopy(entry, field.key, id) === undefined;
+      });
+      return lost === undefined ? [] : [{ key: field.key, message: textPictureGone(field.label, lost) }];
+    }
+    if (field.kind !== 'picture' || !isPicture(value)) return [];
     const kept = store.pictureInfo(value.id);
     if (kept && kept.type === type.key && kept.field === field.key) return [];
     return [{ key: field.key, message: pictureGone(field.label) }];
@@ -64,6 +75,37 @@ export function withPictures(store: Store, type: TypeRecord, checked: Validation
   if (gone.length === 0) return checked;
   const count = gone.length === 1 ? '1 field needs' : `${gone.length} fields need`;
   return { ok: false, message: `Not saved: ${count} fixing.`, fields: gone };
+}
+
+export function textPictureGone(label: string, id: string): string {
+  return `"${label}" has a picture that isn't here. Take out the line with "picture:${id}" in it, or copy it again from where you got it.`;
+}
+
+// A text that was copied from another entry is sent again as it was, say by a second press. It means the copies that the
+// first one made, and is compared as that.
+export function copiedData(store: Store, type: TypeRecord, entry: string, sent: unknown): unknown {
+  if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) return sent;
+  const rich = new Set(type.fields.filter((field) => field.kind === 'rich_text').map((field) => field.key));
+  return Object.fromEntries(
+    Object.entries(sent).map(([key, value]): [string, unknown] => [key, rich.has(key) ? copiedText(store, entry, key, value) : value]),
+  );
+}
+
+export function copiedBoxes<B extends SentBox>(store: Store, type: TypeRecord, entry: string, boxes: readonly B[]): B[] {
+  const rich = new Set(type.fields.filter((field) => field.kind === 'rich_text').map((field) => field.key));
+  return boxes.map((box) =>
+    rich.has(box.key) ? { ...box, text: copiedText(store, entry, box.key, box.text) as string, value: copiedText(store, entry, box.key, box.value) } : box,
+  );
+}
+
+function copiedText(store: Store, entry: string, field: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const copies = new Map<string, string>();
+  for (const id of picturesIn(value)) {
+    const copy = store.pictureCopy(entry, field, id);
+    if (copy !== undefined) copies.set(id, copy);
+  }
+  return withPictureIds(value, copies);
 }
 
 export function pictureGone(label: string): string {
@@ -109,11 +151,12 @@ export type Merged = Saved | Clashed;
 
 // `id` is the one an add form carries. The same data under it again is Add pressed twice: nothing is written, and
 // the entry that's there is the answer. Other data under it is somebody's typing, so it's saved as a new entry.
-export function createEntry(store: Store, typeKey: string, sent: unknown, id?: string, by?: Writer): Saved {
+export function createEntry(store: Store, typeKey: string, sent: unknown, id?: string, by?: Writer, opens: Opens = 'every'): Saved {
   return store.transaction((): Saved => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
-    const checked = withPictures(store, type, validateEntry(type.fields, sent, {}, lookupIn(store)));
+    const meant = id === undefined ? sent : copiedData(store, type, id, sent);
+    const checked = withPictures(store, type, validateEntry(type.fields, meant, {}, lookupIn(store)), id, opens);
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const there = id === undefined ? undefined : store.getEntry(typeKey, id);
     // Compared as it would be stored: JSON writes -0 as 0.
@@ -127,7 +170,15 @@ export function createEntry(store: Store, typeKey: string, sent: unknown, id?: s
 }
 
 // `sent` holds only the fields being changed.
-export function updateEntry(store: Store, typeKey: string, id: string, version: number, sent: unknown, by?: Writer): Saved {
+export function updateEntry(
+  store: Store,
+  typeKey: string,
+  id: string,
+  version: number,
+  sent: unknown,
+  by?: Writer,
+  opens: Opens = 'every',
+): Saved {
   return store.transaction((): Saved => {
     const type = store.getType(typeKey);
     if (!type) return { ok: false, reason: 'no-type' };
@@ -135,7 +186,7 @@ export function updateEntry(store: Store, typeKey: string, id: string, version: 
     if (!current) return { ok: false, reason: 'no-entry' };
     // Before the validator: what a stale caller sent was written against values that are gone.
     if (current.version !== version) return { ok: false, reason: 'stale', currentVersion: current.version };
-    const checked = withPictures(store, type, validateEntry(type.fields, sent, current.data, lookupIn(store)));
+    const checked = withPictures(store, type, validateEntry(type.fields, sent, current.data, lookupIn(store)), id, opens);
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const twice = doubledRefusal(store, type, checked.data, id);
     if (twice) return twice;
@@ -189,7 +240,7 @@ export function mergeEntry(
     const theirsOnly: string[] = [];
     // Something of ours is in already (a second press): it's saved, so it's said so. Only a save with nothing of ours is quiet.
     let ours = false;
-    for (const box of boxes) {
+    for (const box of copiedBoxes(store, type, id, boxes)) {
       if (box.opened === undefined) return { ok: false, reason: 'stale', currentVersion: current.version };
       const there = markOf(shown.get(box.key) ?? '');
       const mine = markOf(box.text);
@@ -232,7 +283,7 @@ export function mergeEntry(
     // Only what's theirs was left: nothing of ours to save, so nothing is written (no new version, no name on it).
     const moved: Moved | undefined = keys.length === 0 ? undefined : { keys, theirs: current.version === version + 1 ? current.version : undefined };
     if (pairs.length === 0) return { ok: true, type, entry: current, unchanged: !ours, moved };
-    const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)));
+    const checked = withPictures(store, type, validateEntry(type.fields, Object.fromEntries(pairs), current.data, lookupIn(store)), id);
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const twice = doubledRefusal(store, type, checked.data, id);
     if (twice) return twice;
@@ -299,6 +350,7 @@ export function restoreEntry(store: Store, typeKey: string, id: string, version:
       validateEntry(type.fields, sent, stillThere(store, type, deleted.entry), (target, at) =>
         target === typeKey && at === id ? { ...lookup(target, at), found: true } : lookup(target, at),
       ),
+      id,
     );
     if (!checked.ok) return { ...checked, reason: 'invalid' };
     const twice = doubledRefusal(store, type, checked.data, id, deleted.entry.data);

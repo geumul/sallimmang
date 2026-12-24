@@ -11,7 +11,7 @@ import { createEntry, lookupIn } from './entries.ts';
 import { cut, textIn } from './entry-name.ts';
 import { unguard } from './export-csv.ts';
 import type { Data, FieldDef, Store, TypeRecord, Writer } from './store.ts';
-import { richToKeep } from './rich-text.ts';
+import { picturesIn, richToKeep } from './rich-text.ts';
 import { problemWith, type Lookup } from './validate.ts';
 
 // `row` is the row's number in what was pasted, the row of names being 1, as a spreadsheet numbers them.
@@ -356,6 +356,9 @@ export function readPaste(store: Store, type: TypeRecord, text: string): Pasted 
               : { value: unguard(field.kind, cell) };
       let why: string | undefined;
       if ('why' in got) why = got.why;
+      else if (field.kind === 'rich_text' && typeof got.value === 'string' && picturesIn(got.value).some((id) => !store.pictureInfo(id))) {
+        why = "There's a picture line for a picture that isn't here. Take that line out of the cell.";
+      }
       else if (problemWith(field, got.value, lookup) !== undefined) why = whyRefused(field, got.value);
       if (why !== undefined) {
         const key = JSON.stringify([field.key, why]);

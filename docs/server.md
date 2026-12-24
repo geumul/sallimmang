@@ -178,7 +178,7 @@ new layout, that copy is your way back.
 ## Another proxy
 
 nginx or anything else does too. It has to do https, send everything on to `http://127.0.0.1:3000` with the `Host` it
-got, and let 62 MB through for pictures (nginx stops at 1 MB unless you set `client_max_body_size`).
+got and `X-Forwarded-Proto` (Caddy does by itself; in nginx, `proxy_set_header X-Forwarded-Proto $scheme;`), and let 62 MB through for pictures (nginx stops at 1 MB unless you set `client_max_body_size`).
 
 ## Settings
 

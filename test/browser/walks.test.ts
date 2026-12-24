@@ -1372,3 +1372,21 @@ test('a save that never arrived on a new entry says to look in Writing first (#3
   assert.match(text, /may not have been saved\. Look in Writing \(opens in a new tab\) first/);
   assert.deepEqual(await accessibilityProblems(page), []);
 });
+
+// A picture line (#180) has no place in the box with buttons yet, and what the box can't hold it would drop.
+test('formatted text with a picture stays in the plain box, and a save keeps the line', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    const held = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('not really') });
+    return must(createEntry(store, 'article', { title: 'Pier', body: `![a boat](picture:${held}) The harbour.` })).entry;
+  });
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('input[name=f_title]').fill('The pier');
+  assert.equal(await page.locator('.box').count(), 0);
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.deepEqual([saved.data.title, saved.data.body], ['The pier', made.data.body]);
+});
