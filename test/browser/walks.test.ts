@@ -17,7 +17,7 @@ import { openStore, type Entry, type Store } from '../../src/store.ts';
 import { issueToken } from '../../src/tokens.ts';
 import { changeType, createType, type FieldChange } from '../../src/types.ts';
 import { withStore } from '../server.ts';
-import { accessibilityProblems, back, logIn, open, press, until } from './chrome.ts';
+import { accessibilityProblems, back, logIn, open, PHONE, press, until } from './chrome.ts';
 
 const newPath = () => join(mkdtempSync(join(tmpdir(), 'sallimmang-browser-')), 'data.sqlite');
 const jpeg = () => sharp({ create: { width: 1200, height: 800, channels: 3, background: { r: 200, g: 40, b: 40 } } }).jpeg().toBuffer();
@@ -574,4 +574,65 @@ test('with publishing on, Enter saves without publishing, with a Find button on 
       assert.equal(published().title, 'Stew');
     });
   }
+});
+
+// The calendar is all script (#238): what's written in the box, where the keyboard goes, and that its buttons don't save.
+test('a date is picked from the calendar, by keyboard, and nothing is written until it is', async (t) => {
+  const path = newPath();
+  const seeded = openStore(path);
+  must(createType(seeded, { label: 'Event', fields: [field('Day', 'date'), field('Doors open', 'date_time')] }));
+  const { id } = must(createEntry(seeded, 'event', { day: '2026-12-24', doors_open: '2026-12-24T19:00' })).entry;
+  seeded.close();
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/event/entries/${id}`);
+  const [day, doors] = [page.locator('input[name=f_day]'), page.locator('input[name=f_doors_open]')];
+  const focused = () => page.evaluate('document.activeElement.getAttribute("aria-label") ?? document.activeElement.name');
+  const opener = (label: string) => page.getByRole('button', { name: `Pick a day for ${label}` });
+
+  await day.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  assert.equal(await focused(), 'Thursday 24 December 2026');
+  assert.deepEqual(await accessibilityProblems(page), []);
+  assert.equal(await page.evaluate('document.documentElement.scrollWidth'), PHONE.width);
+  for (const key of ['ArrowDown', 'PageDown', 'ArrowRight']) await page.keyboard.press(key);
+  assert.equal(await focused(), 'Monday 1 February 2027');
+  await page.keyboard.press('Escape');
+  assert.equal(await focused(), 'Pick a day for Day');
+  assert.equal(await day.inputValue(), '2026-12-24');
+
+  // A month button moves and keeps the keyboard. It doesn't send the form.
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Next month' }).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await focused(), 'Next month');
+  await page.getByRole('gridcell', { name: 'Sunday 24 January 2027' }).click();
+  assert.equal(await day.inputValue(), '2027-01-24');
+  assert.equal(await focused(), 'Pick a day for Day');
+  assert.ok(await page.getByText('Sunday 24 January 2027', { exact: true }).isVisible());
+
+  // Opening another closes the first. A time that's there stays, and with none the keyboard waits for one.
+  await opener('Day').click();
+  await opener('Doors open').click();
+  assert.equal(await page.getByRole('grid').count(), 1);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
+  assert.equal(await doors.inputValue(), '2026-12-25 19:00');
+  await doors.fill('');
+  await opener('Doors open').click();
+  await page.keyboard.press('Enter');
+  assert.equal(await focused(), 'f_doors_open');
+  await page.keyboard.type('20:30');
+  assert.match(await doors.inputValue(), /^\d{4}-\d\d-\d\d 20:30$/);
+  await doors.fill('2027-01-24 20:30');
+  // Words it can't read stay until a day is pressed.
+  await day.fill('next friday');
+  await opener('Day').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await day.inputValue(), 'next friday');
+  await day.fill('2027-01-24');
+  await day.press('Enter');
+  await page.getByRole('status').getByText('Saved').waitFor();
+  assert.deepEqual(withStore(path, (store) => store.getEntry('event', id)!.data), { day: '2027-01-24', doors_open: '2027-01-24T20:30' });
 });
