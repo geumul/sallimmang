@@ -638,6 +638,23 @@ for (const backForwardCache of [true, false]) {
   });
 }
 
+test('a Backspace too many in an emptied box, and Ctrl+Z still brings the words back (#348)', async (t) => {
+  const { page, box } = await article(t, '');
+  await box.click();
+  for (const tool of [undefined, 'List', 'Quote']) {
+    if (tool) await page.getByRole('button', { name: tool, exact: true }).click();
+    await page.keyboard.type('Just this.');
+    for (let i = 0; i < 15; i++) await page.keyboard.press('Backspace');
+    assert.equal(await box.textContent(), '');
+    // Once, or twice where the list or the quote went as a step of its own.
+    await page.keyboard.press('Control+z');
+    if (tool) await page.keyboard.press('Control+z');
+    assert.equal(await box.textContent(), 'Just this.', tool);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Backspace');
+  }
+});
+
 test('without the script it is a plain box with marks', async (t) => {
   const { page, context, entry } = await article(t, 'a **b**');
   await context.route('**/box.js', (route) => route.abort());
