@@ -1171,12 +1171,7 @@ ${typed ? html`</div></div>` : ''}
   }
   if (picker) {
     const { target, options } = picker;
-<<<<<<< HEAD
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}<select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
-=======
-    // A picked entry that was deleted has no option, so the box is back at no answer and the error says why.
     const select = html`<select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
->>>>>>> origin/main
       (option) => html`<option value="${option.id}"${option.id === value.trim() ? html` selected` : ''}>${option.name}</option>`,
     )}</select>`;
     const rest = html`${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${
