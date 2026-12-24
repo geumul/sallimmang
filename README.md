@@ -6,6 +6,9 @@ A home for structured data that you run yourself. Describe a kind of thing in th
 write it from any app with a token. One process, one file on disk. To leave, take a
 copy of the file.
 
+For when you set it up and somebody else fills it in. They get their own login and can't change the setup, and what
+they delete or save over can be got back.
+
 ![The admin: a list of articles in a harbour magazine, and beside it one article open for changing, with its headline, its story under formatting buttons, and a photo of a fishing boat.](docs/admin.png)
 
 ## Quickstart
