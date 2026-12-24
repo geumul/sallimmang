@@ -18,7 +18,7 @@ import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
-import { BOX_SCRIPT } from './script.ts';
+import { BOX_SCRIPT, CALENDAR_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
@@ -814,9 +814,10 @@ export function formattedKeys(type: TypeRecord): string {
   return visibleFieldsOf(type).filter((field) => field.kind === 'rich_text').map((field) => field.key).sort().join(' ');
 }
 
-// Whether an entry form of this type has the box for formatted text on it, and so a script (#209).
-export function hasScript(type: TypeRecord): boolean {
-  return visibleFieldsOf(type).some((field) => field.kind === 'rich_text');
+// The scripts an entry form of this type has on it: the box for formatted text (#209), the calendar under a date (#238).
+export function scriptsOf(type: TypeRecord): string[] {
+  const has = (...kinds: string[]) => visibleFieldsOf(type).some((field) => kinds.includes(field.kind));
+  return [...(has('rich_text') ? [BOX_SCRIPT] : []), ...(has('date', 'date_time') ? [CALENDAR_SCRIPT] : [])];
 }
 
 export function entryFormPage(store: Store, form: EntryForm): Html {
@@ -955,8 +956,8 @@ ${
       : html`${entry && form.pointing ? pointingLines(entry, entryName(store, type, entry, 'every'), form.pointing) : ''}<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
           entry && form.earlier ? html` <a href="${savesList(type.key, entry.id)}">Earlier saves</a>` : ''
         }${entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''}</p>`
-}${hasScript(type) ? html`
-<script type="module" src="${BOX_SCRIPT}"></script>` : ''}`,
+}${scriptsOf(type).map((src) => html`
+<script type="module" src="${src}"></script>`)}`,
     true,
   );
 }
@@ -1121,9 +1122,10 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   }
   if (format !== undefined) {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}<span id="${formatId}">${format}</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
+    // calendar.ts puts a button and a month under it, which there's no room for in a <p>.
+    return html`<div class="dated" data-calendar="${field.kind}" data-label="${field.label}"><label for="${id}">${field.label}${requiredNote}</label><br>${above}<span id="${formatId}">${format}</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
       error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
-    }${noteHtml}</p>`;
+    }${noteHtml}</div>`;
   }
   // A textarea keeps line breaks; a text box would drop them. A leading line break is dropped by the browser,
   // so one is added after the tag to keep a value that starts with one.
