@@ -261,8 +261,9 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   });
 }
 
-function refusal(message: string, fields: FieldError[] = [], code?: Code): { error: { code?: Code; message: string; fields: FieldError[] } } {
-  return { error: { ...(code === undefined ? {} : { code }), message, fields } };
+// The API sends a field's key and message. `entry` is for our page's link, so it stays out (#219).
+function refusal(message: string, fields: FieldError[] = [], code?: Code): { error: { code?: Code; message: string; fields: Pick<FieldError, 'key' | 'message'>[] } } {
+  return { error: { ...(code === undefined ? {} : { code }), message, fields: fields.map(({ key, message }) => ({ key, message })) } };
 }
 
 function unknownName(name: string, method: string): ApiError {

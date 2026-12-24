@@ -831,8 +831,15 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
     }),
   );
   for (const [key, sentence] of form.why ?? []) gone.set(key, sentence);
-  const refused = failure && { ...failure, fields: failure.fields.map((error) => ({ ...error, message: gone.get(error.key) ?? error.message })) };
-  const errorOf = new Map([...(refused?.fields ?? []).map((error): [string, string] => [error.key, error.message]), ...gone]);
+  // A message that a pick being gone replaces is replaced for the summary and the box alike.
+  const shown = failure && {
+    ...failure,
+    fields: failure.fields.map((error) => (gone.has(error.key) ? { key: error.key, message: gone.get(error.key)! } : error)),
+  };
+  const errorOf = new Map<string, Html>([
+    ...(shown?.fields ?? []).map((error): [string, Html] => [error.key, errorHtml(type, error)]),
+    ...[...gone].map(([key, sentence]): [string, Html] => [key, html`${sentence}`]),
+  ]);
   // Where the keyboard starts, and the line at the top that's tied to that box, because a line that's on the page
   // when it loads is not announced (#36). After an add it's the first box. After updating the lists it's a dropdown
   // whose pick is gone, else the first one still at no answer, else the first one.
@@ -866,7 +873,7 @@ ${neverOut ? html`<p>Not published: apps don't have this entry yet. Last changed
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
-${refused ? failureBox(store, type, entry, refused, form.pickers) : ''}
+${shown ? failureBox(store, type, entry, shown, form.pickers) : ''}
 ${form.clash?.by !== undefined ? clashAlert(type, form.clash) : ''}
 ${unseen.length > 0 ? notYetLine(unseen) : ''}
 <form method="post" action="${action}" class="sheet" novalidate${
@@ -989,6 +996,7 @@ ${
   failure.fields.length === 0
     ? ''
     : html`<ul>${failure.fields.map((error) => {
+        // The line is the whole sentence in plain words, and goes to the box. The link to the other entry is on the box (#219).
         const i = fields.findIndex((field) => field.key === error.key);
         return html`<li>${i >= 0 ? html`<a href="#field-${i}">${error.message}</a>` : error.message}</li>`;
       })}</ul>`
@@ -1015,7 +1023,14 @@ const FORMATS: Record<string, string | undefined> = {
 // inside its label and carries the attribute, so a screen reader announces it on the box.
 // `compared`: theirs is under it, so a link says where it goes.
 // `note` is a line under the box that says something about it (the other person's change, kept). It's tied to the box.
-function fieldBox(field: FieldDef, i: number, value: string, error: string | undefined, line: string | undefined, picker?: Picker, note?: Html, compared = false): Html {
+// A refusal's words. A name of another entry is a link that opens in a new tab, as the other links to entries do (#219).
+function errorHtml(type: TypeRecord, error: FieldError): Html {
+  if (error.entry === undefined) return html`${error.message}`;
+  const { before, id, name, after } = error.entry;
+  return html`${before}<a href="/admin/types/${type.key}/entries/${id}" target="_blank" rel="noopener">${name} (opens in a new tab)</a>${after}`;
+}
+
+function fieldBox(field: FieldDef, i: number, value: string, error: Html | undefined, line: string | undefined, picker?: Picker, note?: Html, compared = false): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const noteId = `${id}-kept`;

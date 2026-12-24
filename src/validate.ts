@@ -10,7 +10,13 @@ export const FIELD_KINDS = ['text', 'long_text', 'rich_text', 'number', 'yes_no'
 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
-export type FieldError = { key: string; message: string };
+// `entry` is set when the message names another entry (#219): the page links that name. `before`, `name` and `after`
+// make up `message`, which stays the whole sentence for the API and for anything that copies it.
+export type FieldError = {
+  key: string;
+  message: string;
+  entry?: { id: string; before: string; name: string; after: string };
+};
 
 // The most letters a "No two the same" value can have (#219).
 export const UNIQUE_LETTERS = 200;
