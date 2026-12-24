@@ -247,6 +247,35 @@ for (const backForwardCache of [true, false]) {
   });
 }
 
+// Typed words that would be lost are asked about before the page is left, a link as much as a reload (#308). Saving doesn't ask,
+// and a form nobody typed in doesn't either.
+test('a form with typing in it asks before it is left, and Save and an untouched form do not', async (t) => {
+  const path = recipes();
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  assert.deepEqual(asked, ['beforeunload']);
+  assert.equal(await page.inputValue('[name=f_title]'), 'Dal', 'staying keeps what was typed');
+
+  await press(page, 'Add entry');
+  assert.deepEqual(titles(path), ['Dal']);
+  assert.deepEqual(asked, ['beforeunload'], 'saving is not asked about');
+
+  await page.goto(NEW);
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await page.waitForURL(/\/admin\/types\/recipe\/entries$/);
+  assert.deepEqual(asked, ['beforeunload'], 'an untouched form leaves without a question');
+});
+
 // The photo is the one thing a person can't type again. Chrome drops the page from the back/forward cache when the
 // cookies change, so there's only one way Back goes here.
 test('logged out with a photo picked, Back still has it', async (t) => {
@@ -450,7 +479,7 @@ test('formatted text that is opened and saved is no change, and Ctrl+Z takes bac
 
 test('a paste of blocks arrives as those blocks, whatever was selected, and one Ctrl+Z takes it back', async (t) => {
   const { page, box } = await article(t);
-  const src = await page.getAttribute('script[type=module]', 'src');
+  const src = await page.getAttribute('script[src$="/box.js"]', 'src');
   const marks = () =>
     page.evaluate(`(async () => {
       const [{ blocksIn }, { writeRich }] = await Promise.all(['box', 'rich-text'].map((name) => import(${JSON.stringify(src)}.replace('box', name))));

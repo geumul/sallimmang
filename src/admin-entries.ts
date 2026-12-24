@@ -18,7 +18,7 @@ import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
-import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT } from './script.ts';
+import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT, UNSAVED_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
@@ -861,12 +861,17 @@ export function formattedKeys(type: TypeRecord): string {
   return visibleFieldsOf(type).filter((field) => field.kind === 'rich_text').map((field) => field.key).sort().join(' ');
 }
 
-// The scripts an entry form of this type has on it: the box for formatted text (#209), the calendar under a date and the box
-// a name is typed in (#238).
+// The scripts an entry form of this type has on it: the box for formatted text (#209), the calendar under a date, the box
+// a name is typed in (#238), and the question before leaving with changes unsaved (#308), which every entry form has.
 export function scriptsOf(type: TypeRecord, pickers: ReadonlyMap<string, Picker>): string[] {
   const has = (...kinds: string[]) => visibleFieldsOf(type).some((field) => kinds.includes(field.kind));
   const typed = [...pickers.values()].some((picker) => picker.names !== undefined);
-  return [...(has('rich_text') ? [BOX_SCRIPT] : []), ...(has('date', 'date_time') ? [CALENDAR_SCRIPT] : []), ...(typed ? [NAMES_SCRIPT] : [])];
+  return [
+    UNSAVED_SCRIPT,
+    ...(has('rich_text') ? [BOX_SCRIPT] : []),
+    ...(has('date', 'date_time') ? [CALENDAR_SCRIPT] : []),
+    ...(typed ? [NAMES_SCRIPT] : []),
+  ];
 }
 
 export function entryFormPage(store: Store, form: EntryForm): Html {

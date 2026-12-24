@@ -10,6 +10,8 @@ File layout: 10, the same as 0.9.0.
 - On an entry that other entries point at, **Move them to another** moves all of them to another of its type. You pick the other
   one, look at the count, then press. Each one keeps its earlier saves. A move stopped halfway can be pressed again to finish it.
   Only published entries can be picked.
+- An entry form asks before it's left with something typed or picked on it: a reload, a closed tab or a link like **Writing**. Saving
+  doesn't ask, and a form nobody typed in doesn't either. It works with the script, as the box and the calendar do.
 
 ## 0.9.0
 

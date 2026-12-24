@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
-const SERVED = ['box', 'rich-text', 'html', 'calendar', 'names'] as const;
+const SERVED = ['box', 'rich-text', 'html', 'calendar', 'names', 'unsaved'] as const;
 
 const file = (name: string) => new URL(`./served/${name}.js`, import.meta.url);
 
@@ -18,6 +18,7 @@ export const SCRIPT_MARK = createHash('sha256').update([...files.values()].join(
 export const BOX_SCRIPT = `/admin/script/${SCRIPT_MARK}/box.js`;
 export const CALENDAR_SCRIPT = `/admin/script/${SCRIPT_MARK}/calendar.js`;
 export const NAMES_SCRIPT = `/admin/script/${SCRIPT_MARK}/names.js`;
+export const UNSAVED_SCRIPT = `/admin/script/${SCRIPT_MARK}/unsaved.js`;
 
 export function made(name: string): string {
   const source = readFileSync(new URL(`./${name.replace(/\.js$/, '.ts')}`, import.meta.url), 'utf8');
