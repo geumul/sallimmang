@@ -482,7 +482,7 @@ ${waiting.length === 0 ? '' : html`<h2>Not published yet</h2>
       )}</ul>`}
 ${saved.length === 0 ? '' : html`<h2>${savedHeading}</h2>
 <ul class="rows" role="list">${saved.map(
-        (one) => html`<li><a href="/admin/types/${one.type.key}/entries/${one.id}"><b>${one.name}</b><span class="hush">, </span><span class="when">${one.type.label}${one.off ? ', unpublished' : ''}, saved <time datetime="${one.at}">${personTime(one.at)}</time>${one.by === null ? '' : ` ${savedBy(one.by)}`}</span></a></li>`,
+        (one) => html`<li><a href="/admin/types/${one.type.key}/entries/${one.id}"><b>${one.name}</b><span class="hush">, </span><span class="when">${one.type.label}${one.off ? ', unpublished' : ''}, saved <time datetime="${one.at}">${personTime(one.at)}</time>${one.by === null ? '' : ` ${savedBy(one.by)}`}</span></a>${goesLine(one.timed)}</li>`,
       )}</ul>`}
 <h2>Everything</h2>
 <ul class="rows types" role="list">${types.map(

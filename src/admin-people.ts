@@ -5,6 +5,7 @@ import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import { personDay, personTime } from './person-time.ts';
 import { DAYS_KEPT, LINK_DAYS, SAVES_KEPT, type Invite, type Person, type PersonKind, type Token } from './store.ts';
+import { LATE } from './timed.ts';
 import { clockShort } from './timed-words.ts';
 
 const KIND = { owner: 'Owner', editor: 'Editor' } as const;
@@ -159,7 +160,7 @@ function timedList({ person, timed }: PersonShown): Html | '' {
   return html`<h2>Set to go out</h2>
 <p id="timed">${person.name} set ${one ? 'this one' : `these ${timed.length}`} to go out, and ${one ? 'it still will' : 'they still will'}, unless somebody takes the time off.</p>
 <ul class="rows" role="list">${timed.map(
-    (row) => html`<li><a href="${row.href}"><b>${row.name}</b><span class="hush">, </span><span class="when">${row.type}, goes out <time datetime="${row.at}">${clockShort(row.at)}</time></span></a></li>`,
+    (row) => html`<li><a href="${row.href}"><b>${row.name}</b><span class="hush">, </span><span class="when">${row.type}, ${Date.now() - Date.parse(row.at) < LATE ? 'goes out' : 'late, due'} <time datetime="${row.at}">${clockShort(row.at)}</time></span></a></li>`,
   )}</ul>`;
 }
 

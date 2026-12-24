@@ -92,6 +92,7 @@ test('Writing says what did not go out, and only then', async (t) => {
   row(changed('Tide'), { due: new Date(Date.now() - 20 * 60_000).toISOString() });
   row(changed('Just now'), { due: new Date(Date.now() - 5_000).toISOString() });
   const late = words(await open('/admin'));
+  assert.match(late, /Saved last .*Storm, Story, saved .*? Didn't go out\./);
   assert.match(late, /1 entry is late going out\./);
   assert.match(late, /Tide, Story, changed .*? Late, due \d+ \w+, \d\d:\d\d\./);
 });
@@ -157,11 +158,15 @@ test("the page before somebody is taken out lists what they set to go out, and i
   row(draft('Storm'), {}, ana);
   row(changed('Later'), { due: new Date(2031, 0, 17, 6, 0).toISOString() }, ana);
   row(draft('Fog'), {}, bo);
+  row(draft('Stuck'), { due: '2026-01-01T06:00:00.000Z' }, bo);
   refused(draft('Never'));
+  const cy = person('Cy');
+  row(draft('Tide'), {}, cy);
+  assert.match(words(await open(`/admin/people/${cy.person}/out`)), /Cy set this one to go out, and it still will, unless/);
   const page = await open(`/admin/people/${ana.person}/out`);
   assert.match(words(page), /Set to go out Ana set these 2 to go out, and they still will, unless somebody takes the time off\. Storm, Story, goes out 16 Jan 2031, 06:00 Later, Story, goes out 17 Jan 2031, 06:00/);
   assert.match(page, /<button aria-describedby="[^"]*\btimed\b[^"]*">Take out Ana/);
-  assert.match(words(await open(`/admin/people/${bo.person}/out`)), /Bo set this one to go out, and it still will, unless/);
+  assert.match(words(await open(`/admin/people/${bo.person}/out`)), /Bo set these 2 to go out, and they still will, .*Stuck, Story, late, due \d+ \w+(?: 2026)?, \d\d:\d\d Fog, Story, goes out/);
 });
 
 test('under a box on Fix what is published: a change there keeps the rest from going out', async (t) => {
