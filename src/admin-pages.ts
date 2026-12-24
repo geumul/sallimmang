@@ -442,7 +442,9 @@ ${
         const visible = type.fields.filter((field) => !field.hidden);
         const more = visible.length > 3 ? ` and ${visible.length - 3} more` : '';
         return html`<li><a href="/admin/types/${type.key}">${type.label}</a>${
-          visible.length === 0 ? '' : html`<p class="fields">Fields: ${visible.slice(0, 3).map((field) => field.label).join(', ')}${more}</p>`
+          visible.length === 0
+            ? html`<p class="fields">No fields yet</p>`
+            : html`<p class="fields">Fields: ${visible.slice(0, 3).map((field) => field.label).join(', ')}${more}</p>`
         }</li>`;
       })}</ul>
 <p><a href="/admin/type-file">Save all types to a file</a>, to load them into another sallimmang. Entries aren't in it.</p>`
