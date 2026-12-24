@@ -22,12 +22,12 @@ function fresh() {
   return { dir, path, store };
 }
 
-test('a new file is in rollback-journal mode, with foreign keys on and schema 11', () => {
+test('a new file is in rollback-journal mode, with foreign keys on and schema 12', () => {
   const { path, store } = fresh();
   store.close();
   const raw = new DatabaseSync(path);
   assert.equal((raw.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'delete');
-  assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 11);
+  assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 12);
   raw.close();
 });
 
