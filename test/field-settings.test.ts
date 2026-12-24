@@ -129,13 +129,13 @@ test('an example is the placeholder of a text box, and said to a screen reader t
   const { page } = await send('GET', `${TYPE}/entries/new`).then((res) => (res.to === '' ? res : send('GET', res.to)));
   const tag = /<input id="(field-\d+)" name="f_title"[^>]*>/.exec(page)?.[0];
   assert.ok(tag !== undefined, page);
-  assert.match(tag, / placeholder="Dal, lentils or beans"/);
+  assert.match(tag, / placeholder="Example: Dal, lentils or beans"/);
   assert.match(tag, /aria-describedby="[^"]*field-\d+-example\b/);
   assert.match(page, /<span id="field-\d+-example" class="hush">Example: Dal, lentils or beans<\/span>/);
 
   const long = await save({ example_title: 'a'.repeat(201) });
   assert.equal(long.status, 422);
-  assert.match(long.page, /Example of &quot;Title&quot; can be 200 letters at most\. This one is 201\. Make it shorter\./);
+  assert.match(long.page, /The example for &quot;Title&quot; can be 200 letters at most\. This one is 201\. Make it shorter\./);
 
   // A number has no box for it, so the one that's still sent is dropped, as "No two the same" is (see changesOf).
   assert.equal((await save({ kind_title: 'number', example_title: 'Dal' })).status, 303);

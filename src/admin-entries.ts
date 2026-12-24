@@ -1049,7 +1049,7 @@ function fieldBox(field: FieldDef, i: number, value: string, error: Html | undef
   const example = placeholderBy(field);
   const exampleId = `${id}-example`;
   const said = example === undefined ? html`` : html`<span id="${exampleId}" class="hush">Example: ${example}</span>`;
-  const shownIn = example === undefined ? html`` : html` placeholder="${example}"`;
+  const shownIn = example === undefined ? html`` : html` placeholder="Example: ${example}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
   if (picker?.find) {

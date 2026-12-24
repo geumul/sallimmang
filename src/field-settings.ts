@@ -99,7 +99,7 @@ export const SETTINGS: readonly Setting[] = [
     },
     fileVersion: 9,
     words: { has: 'has an example', called: 'examples', undo: 'take it out' },
-    box: { part: 'Example', label: 'Example', about: 'Shown in the box while it is empty. Nothing is saved for it.' },
+    box: { part: 'Example', label: 'Example', about: 'Shown after “Example:” while the box is empty. It\'s never saved as the answer, and a long one gets cut off.' },
     turned: (label, words) => (words === undefined ? `"${label}" has no example any more.` : `The example for "${label}" is "${words}" now.`),
     placeholder: true,
   },

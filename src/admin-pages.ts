@@ -131,6 +131,7 @@ input, select, textarea, button { font: inherit; }
 textarea[name^=f_] { field-sizing: content; min-height: 8lh; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: 0.4rem 0.6rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
+::placeholder { color: var(--muted); }
 [aria-invalid=true] { outline: 2px solid var(--danger); }
 button, .button { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 2.75rem; padding: 0.25rem 1rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer; }
 button.main, .button.main { background: var(--accent); color: var(--on-accent); }
