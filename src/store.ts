@@ -11,12 +11,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import type { FieldSettings } from './field-settings.ts';
 import { valueMark } from './marks.ts';
 import { APPLICATION_ID, copyBeforeStart, copyDatabase, messageOf } from './store-copy.ts';
 
 export class StoreError extends Error {}
 
-export type FieldDef = {
+export type FieldDef = FieldSettings & {
   key: string;
   label: string;
   kind: string;
@@ -31,9 +32,6 @@ export type FieldDef = {
   target?: string;
   // Only a choice field has these. Absent on every other kind, and on stored types from before choices.
   choices?: ChoiceDef[];
-  // Only a text field can be "No two the same": no two entries hold the same value here. Absent is off, as on every
-  // type stored before it.
-  unique?: boolean;
 };
 
 // One of the choices a choice field offers. An entry stores the key, never the label. A removed choice is hidden and

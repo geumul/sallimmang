@@ -96,6 +96,7 @@ import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
 import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
 import { linkMadePage, peoplePage, personPage, takeOutPage, tokenMark, type Left, type PersonNotes, type PersonShown } from './admin-people.ts';
+import { SETTINGS, settingsFor, settingsOf, type FieldSettings } from './field-settings.ts';
 import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
 import {
@@ -1975,6 +1976,7 @@ export function draftOf(current: TypeRecord): TypeDraft {
       label: field.label,
       kind: field.kind,
       required: field.required,
+      settings: settingsOf(field),
       hidden: field.hidden,
       purged: field.purged,
       checked: !field.hidden,
@@ -2004,6 +2006,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
       label: sent.get(`label_${k}`) ?? field.label,
       kind: sent.get(`kind_${k}`) ?? field.kind,
       required: sent.has(`required_${k}`),
+      settings: settingsFromForm(sent, (part) => `${part}_${k}`),
       hidden: field.hidden,
       purged: field.purged,
       checked: sent.has(field.hidden ? `back_${k}` : `keep_${k}`),
@@ -2013,7 +2016,7 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
   }
   const numbers = new Set<number>();
   for (const name of sent.keys()) {
-    const match = /^new_(?:label|key|kind|required)_(\d+)$/.exec(name);
+    const match = NEW_BOX.exec(name);
     if (match) numbers.add(Number(match[1]));
   }
   for (const n of [...numbers].sort((a, b) => a - b)) {
@@ -2021,13 +2024,15 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
     const key = sent.get(`new_key_${n}`) ?? '';
     const kind = sent.get(`new_kind_${n}`) ?? 'text';
     const required = sent.has(`new_required_${n}`);
+    const settings = settingsFromForm(sent, (part) => `new_${part}_${n}`);
     // Only a box left as it came is skipped. Without a Label but with anything else set, it's refused, not dropped.
-    if (label.trim() === '' && key.trim() === '' && kind === 'text' && !required) continue;
+    if (label.trim() === '' && key.trim() === '' && kind === 'text' && !required && Object.keys(settings).length === 0) continue;
     rows.push({
       key,
       label,
       kind,
       required,
+      settings,
       hidden: false,
       checked: true,
       target: sent.get(`new_target_${n}`) ?? undefined,
@@ -2044,6 +2049,14 @@ export function draftFromForm(current: TypeRecord | undefined, sent: URLSearchPa
     rows,
     publishing: sent.has('publishing'),
   };
+}
+
+const NEW_BOX = new RegExp(`^new_(?:${['label', 'key', 'kind', 'required', ...SETTINGS.map((setting) => setting.name)].join('|')})_(\\d+)$`);
+
+// The settings that were ticked or typed. The boxes a kind can't have are only hidden, so they're sent too: see changesOf.
+function settingsFromForm(sent: URLSearchParams, box: (part: string) => string): FieldSettings {
+  const typed = SETTINGS.map(({ name, takes }) => [name, takes === 'tick' ? sent.has(box(name)) : (sent.get(box(name)) ?? '').trim()]);
+  return settingsOf(Object.fromEntries(typed) as FieldSettings);
 }
 
 // A field's choices as the form had them: each saved one by the key it had, kept or brought back by its box. The key
@@ -2095,6 +2108,9 @@ export function changesOf(rows: readonly FieldRow[]): FieldChange[] {
     .map((row) => {
       const change: FieldChange = { label: row.label, key: row.key, kind: row.kind, required: row.required };
       if (row.from !== undefined) change.from = row.from;
+      // Every box this kind has, an empty one too: that turns it off. The other kinds' boxes were hidden.
+      const settings = settingsFor(row.kind).map(({ name, takes }) => [name, row.settings?.[name] ?? (takes === 'tick' ? false : '')]);
+      Object.assign(change, Object.fromEntries(settings));
       // A choice field's list is sent whole, even an empty one (the rules refuse that). Other kinds send none: the choice
       // lines and boxes are hidden for them, so whatever is in them is not for this field.
       const choices = (row.choices ?? []).filter(isSentChoice).map((choice) => ({

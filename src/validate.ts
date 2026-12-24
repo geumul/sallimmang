@@ -2,6 +2,7 @@
 // "would every entry still pass" check through it too. No database: it takes values and returns values.
 
 import { dayTimeFrom, isDayTime, isRealDay } from './day-time.ts';
+import { keptBy, problemBy } from './field-settings.ts';
 import { richToKeep } from './rich-text.ts';
 import type { Data, FieldDef } from './store.ts';
 
@@ -10,9 +11,6 @@ export const FIELD_KINDS = ['text', 'long_text', 'rich_text', 'number', 'yes_no'
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export type FieldError = { key: string; message: string };
-
-// The most letters a "No two the same" value can have (#219).
-export const UNIQUE_LETTERS = 200;
 
 // What an entry holds in a picture field (rule 14). The bytes are kept apart, under `id`.
 export type PictureRef = { id: string; description: string };
@@ -65,11 +63,8 @@ export function validateEntry(fields: readonly FieldDef[], sent: unknown, stored
       const read = richToKeep(value);
       data.set(key, read.ok ? read.text : value);
       if (!read.ok) unreadable.set(key, `${field.label}, line ${read.line}: ${read.problem}`);
-    } else if (field.unique && typeof value === 'string' && !isBlank(value)) {
-      // "No two the same" compares what's stored, so the ends go before it is (#219): `budget ` is `budget`.
-      data.set(key, value.trim());
     } else {
-      data.set(key, isBlank(value) ? null : value);
+      data.set(key, isBlank(value) || value === null ? null : keptBy(field, value));
     }
   }
 
@@ -97,17 +92,8 @@ export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | un
   if (value === null || isBlank(value)) {
     return field.required ? `${field.label} is required. Fill it in.` : undefined;
   }
-  // A "No two the same" value is looked up whole, and only text up to this long has a row to look up (store.ts, field_item).
-  // A half of a surrogate pair can't be looked up as what was stored, so it's refused rather than let in twice (#219).
-  if (field.unique && typeof value === 'string' && !value.isWellFormed()) {
-    return `${field.label} is "No two the same", and has a character that can't be read. Take it out, and type it again.`;
-  }
-  if (field.unique && typeof value === 'string' && [...value].length > UNIQUE_LETTERS) {
-    return (
-      `${field.label} is "No two the same", so it can be ${UNIQUE_LETTERS} letters at most. ` +
-      `This one is ${[...value].length}. Make it shorter.`
-    );
-  }
+  const problem = problemBy(field, value);
+  if (problem !== undefined) return problem;
   switch (field.kind) {
     case 'text':
     case 'long_text':

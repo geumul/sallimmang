@@ -398,6 +398,13 @@ async function collect(t: TestContext): Promise<string> {
     say('Ticking it where two entries have the same value, once the ends are taken off', tick.ok ? '' : tick.message);
   }
 
+  section('Admin: the settings of a field');
+  {
+    const { store } = await world(t);
+    const set = createType(store, { label: 'Article', fields: [{ label: 'Title', kind: 'text', required: true, note: 'a'.repeat(301) }] });
+    say('A note that goes on too long', set.ok ? '' : set.message);
+  }
+
   section('Admin: turning long text into formatted text');
   {
     const { admin, store } = await world(t);
