@@ -12,7 +12,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import type { FieldSettings } from './field-settings.ts';
-import { valueMark } from './marks.ts';
+import { followPublished } from './marks.ts';
 import { APPLICATION_ID, copyBeforeStart, copyDatabase, messageOf } from './store-copy.ts';
 
 export class StoreError extends Error {}
@@ -849,22 +849,14 @@ export class Store {
       const put = this.#db.prepare('UPDATE waiting SET data = ?, was = ? WHERE n = ?');
       const rows = this.#db.prepare('SELECT * FROM waiting WHERE type = ?').all(type) as (WaitingRow & { n: number })[];
       for (const row of rows) {
-        const was = JSON.parse(row.was) as Record<string, { mark: string }>;
+        const was = JSON.parse(row.was) as Record<string, Box>;
         if (!Object.hasOwn(was, field)) continue;
         // A new one was never published, so its marks are of nothing, also when it's deleted and has a row in `past`.
         const there = row.new === 1 ? undefined : (live.get(row.entry) as { data: string } | undefined);
         const before = there ? of(there.data) : null;
         const after = before === null ? null : rewrite(before);
-        const box = was[field]!;
-        if (box.mark === valueMark(before)) box.mark = valueMark(after);
-        // Published as something else meanwhile, so publishing asks. It has to go on asking.
-        else if (box.mark === valueMark(after)) box.mark = '';
         const data = JSON.parse(changed(row.data) ?? row.data) as Data;
-        // All it changed was what the rewriting took off as well, so nothing's waiting in this box any more.
-        if (there && isDeepStrictEqual(data[field] ?? null, after)) {
-          delete data[field];
-          delete was[field];
-        }
+        followPublished(data, was, field, before, after, there !== undefined);
         put.run(JSON.stringify(data), JSON.stringify(was), row.n);
       }
       this.#db.prepare("DELETE FROM waiting WHERE type = ? AND new = 0 AND data = '{}'").run(type);

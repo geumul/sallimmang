@@ -82,7 +82,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 18. Nothing unpublished goes into `entry` (#160). A type with `publishing` on can have changes waiting in `waiting`: only
     the boxes that were changed. Each says who changed it and when (a person by id) and has a mark of what was published when
     somebody last changed it, or was asked and picked, with that on the screen. A save that leaves a box alone leaves its
-    mark alone. Publishing puts them on the entry as it is by then, and a box that's published as something else meanwhile is refused,
+    mark alone. Moving a pick to another entry (#278, `move.ts`) takes the marks along, as `rewriteValues` does: nobody changed
+    anything a person has to be asked about. Publishing puts them on the entry as it is by then, and a box that's published as something else meanwhile is refused,
     never overwritten. The mark is of the stored value, not of a form's text, so it outlives a change to the forms. What's
     waiting has no `ref` rows and isn't looked at by type changes: the validator has its say at publishing. A delete does look: what's
     waiting holds what it points at (#276), or publishing it takes something off a live entry that nobody took off. Still, something waiting can

@@ -3,6 +3,8 @@
 // is the first 16 letters of the SHA-256 of the text, with line endings read as LF, the way the form reads them.
 
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { Box, Data } from './store.ts';
 
 export function markOf(text: string): string {
   return createHash('sha256')
@@ -17,4 +19,19 @@ export function valueMark(value: unknown): string {
   const sorted = (_: string, part: unknown): unknown =>
     typeof part === 'object' && part !== null && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort()) : part;
   return markOf(JSON.stringify(value ?? null, sorted));
+}
+
+// What waits follows a published value that's written another way (`rewriteValues`), or a pick that's moved to another
+// entry (move.ts), so that publishing doesn't ask about a change nobody made. `before` and `after` are what's published,
+// and `data` holds the box as it is after. `there`: the entry is out, so a box that says what's out by now waits for
+// nothing and goes.
+export function followPublished(data: Data, was: Record<string, Box>, key: string, before: unknown, after: unknown, there: boolean): void {
+  const box = was[key]!;
+  if (box.mark === valueMark(before)) box.mark = valueMark(after);
+  // Published as something else meanwhile, so publishing asks. It has to go on asking.
+  else if (box.mark === valueMark(after)) box.mark = '';
+  if (there && isDeepStrictEqual(data[key] ?? null, after)) {
+    delete data[key];
+    delete was[key];
+  }
 }
