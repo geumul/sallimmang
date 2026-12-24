@@ -66,27 +66,27 @@ const movedOn = html`<div role="alert" tabindex="-1" autofocus>
 <p>This entry was brought back and deleted again after you opened this page, so nothing was done. Here it is as it was last deleted.</p>
 </div>`;
 
-// `unsaid`: Bring back was pressed on a page from before publishing was turned off, for one that was never published.
+// Where publishing is on, what's brought back isn't on the site until somebody publishes it (#295), and the page says so (`off` in
+// its form). `unsaid`: Bring back was pressed on a page that said that, or said nothing, and with publishing off now it goes out.
 export function deletedEntryPage(type: TypeRecord, { deleted, name, contents }: DeletedShown, stale = false, unsaid = false): Html {
   const list = deletedList(type.key);
   const at = `${list}/${deleted.entry.id}`;
-  // Bringing back one that was published publishes it, and so does one never published once publishing is off (#295).
-  const goesOut = deleted.neverOut ? !type.publishing : type.publishing;
+  const goesOut = deleted.neverOut && !type.publishing;
   return layout(
     `Deleted: ${name}`,
     ({ owner }) => html`<h1>Deleted entry</h1>
 ${stale ? movedOn : ''}
 ${
   unsaid
-    ? html`<div role="alert" tabindex="-1" autofocus><p>Not brought back. This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps. Press Bring back again if that's what you want.</p></div>`
+    ? html`<div role="alert" tabindex="-1" autofocus><p>Not brought back. ${deleted.neverOut ? 'This was never published, and publishing is' : 'Publishing was turned'} off for ${type.label}${deleted.neverOut ? ' now' : ' while you had this open'}, so bringing it back sends it to apps. Press Bring back again if that's what you want.</p></div>`
     : ''
 }
 <p>"${name}" was deleted ${when(deleted)}. It will be gone for good after ${lastDay(deleted)}.</p>
 <dl class="sheet">${contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 ${
   !deleted.neverOut
-    ? goesOut
-      ? html`<p id="at-once">Apps get it as soon as you bring it back.</p>`
+    ? type.publishing
+      ? html`<p>Brought back, it isn't published.</p>`
       : ''
     : type.publishing
       ? html`<p>It was never published. Brought back, it still isn't.</p>`
@@ -94,7 +94,7 @@ ${
 }
 <form method="post" action="${at}">
 <input type="hidden" name="version" value="${deleted.entry.version}">
-${deleted.neverOut && !type.publishing ? html`<input type="hidden" name="live" value="1">` : ''}
+${goesOut ? html`<input type="hidden" name="live" value="1">` : ''}${type.publishing ? html`<input type="hidden" name="off" value="1">` : ''}
 <p><button class="main"${goesOut ? html` aria-describedby="at-once"` : ''}>Bring back</button></p>
 </form>
 <p class="actions"><a href="${list}">Back to deleted entries</a>${owner ? html` <a href="${at}/remove">Delete for good</a>` : ''}</p>`,

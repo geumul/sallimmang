@@ -284,10 +284,47 @@ export function publish(
   });
 }
 
+// Puts an earlier save's values on an unpublished entry (#295). An ordinary save would put them in `entry`, so here they wait
+// for Publish, like anything typed. A box where something else is waiting is refused, never overwritten.
+export function putBackWaiting(store: Store, typeKey: string, id: string, sent: Data, by: Writer | null = null): Kept {
+  return store.transaction((): Kept => {
+    const found = publishingType(store, typeKey);
+    if (!found.ok) return found;
+    const entry = store.getEntry(typeKey, id);
+    if (!entry) return { ok: false, reason: 'no-entry' };
+    const valid = checked(store, found.type, sent, id);
+    if (!valid.ok) return valid;
+    const waiting = store.getWaiting(typeKey, id);
+    const data: Data = { ...waiting?.data };
+    const was: Record<string, Box> = { ...waiting?.was };
+    const now = new Date().toISOString();
+    const clashes: string[] = [];
+    let changed = false;
+    for (const key of Object.keys(sent)) {
+      const value = at(valid.data, key);
+      if (Object.hasOwn(data, key)) {
+        if (!same(data[key], value)) clashes.push(key);
+      } else if (!same(value, at(entry.data, key))) {
+        data[key] = value;
+        was[key] = { mark: valueMark(at(entry.data, key)), by, at: now };
+        changed = true;
+      }
+    }
+    if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
+    if (!changed) return { ok: true, id, waiting };
+    return { ok: true, id, waiting: store.putWaiting({ type: typeKey, id, isNew: false, data, was }, true) };
+  });
+}
+
 // What the form's Publish came to. `already`: nothing differs from what apps get, so there was nothing to send out.
+// `asks`: it's unpublished (#295), so what was typed is saved and nothing went out. It would have: `publish` with this is what
+// the page that asks sends. `again`: the page said it was unpublished and it's been published since, so what was typed is saved,
+// and `waiting` says whether that left anything to publish.
 // `stale`: somebody saved since the page was opened. `apps-clash`: what apps get has been changed under a waiting box.
 export type Sent =
   | { ok: true; already: boolean }
+  | { ok: true; asks: Seen }
+  | { ok: true; again: true; waiting: boolean }
   | Refused
   | { ok: false; reason: 'apps-clash'; keys: string[] };
 
@@ -299,8 +336,16 @@ class TakenBack {
   }
 }
 
+// Thrown to take back a Publish that would have worked, on an entry where it has to be asked about.
+class Asks {
+  readonly seen: Seen;
+  constructor(seen: Seen) {
+    this.seen = seen;
+  }
+}
+
 // Publish on the form is what was typed saved, and then published, or neither. `seen` is what the page came with. It's compared before the save moves it: publishing the version a save hands back would send out what
-// somebody else saved while the page was open.
+// somebody else saved while the page was open. An unpublished entry is never put back by this, whatever the page showed.
 export function saveAndPublish(
   store: Store,
   typeKey: string,
@@ -313,19 +358,25 @@ export function saveAndPublish(
 ): Sent {
   try {
     return store.transaction((): Sent => {
+      const mark = store.getUnpublished(id);
       const moved = (store.getWaiting(typeKey, id)?.version ?? 0) !== seen.waiting || store.getEntry(typeKey, id)?.version !== seen.entry;
       const saved = saveWaiting(store, typeKey, id, boxes, shownOf, by);
       if (!saved.ok) return saved;
+      if (!mark && seen.unpublished !== undefined) return { ok: true, again: true, waiting: saved.waiting !== undefined };
       // Published already, say by a second press: nothing to look over.
-      if (!saved.waiting && !store.getUnpublished(id)) return { ok: true, already: true };
+      if (!saved.waiting && !mark) return { ok: true, already: true };
       if (moved) throw new TakenBack({ ok: false, reason: 'stale' });
-      const done = publish(store, typeKey, id, { ...seen, waiting: saved.waiting?.version ?? 0 }, by);
+      const done = publish(store, typeKey, id, { entry: seen.entry, waiting: saved.waiting?.version ?? 0, unpublished: mark?.n }, by);
       if (!done.ok) throw new TakenBack(done.reason === 'clash' ? { ...done, reason: 'apps-clash' } : done);
+      // Tried, so that nobody is asked about what can't go out, and taken back.
+      if (mark) throw new Asks({ entry: seen.entry, waiting: 0, unpublished: mark.n });
       return { ok: true, already: false };
     });
   } catch (error) {
     if (error instanceof TakenBack) return error.refused;
-    throw error;
+    if (!(error instanceof Asks)) throw error;
+    const saved = saveWaiting(store, typeKey, id, boxes, shownOf, by);
+    return saved.ok ? { ok: true, asks: { ...error.seen, waiting: saved.waiting?.version ?? 0 } } : saved;
   }
 }
 
