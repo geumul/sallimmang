@@ -199,6 +199,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const { limit, cursor } = pageOf(request);
     const type = typeNamed(store, request.params.type);
     const query = request.query as Record<string, unknown>;
+    const fields = fieldsOf(type, query.fields);
     const asked = filtersOf(type, query);
     if (!asked.ok) throw new ApiError(400, asked.message);
     const { filters } = asked;
@@ -220,19 +221,20 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
     const last = page.entries.at(-1);
     return {
-      entries: await presentAll(store, type, page.entries),
+      entries: await presentAll(store, type, page.entries, fields),
       next: page.next === null || !last ? null : nextOf(page.next, mark, sort && last.data, sort?.key),
     };
   });
 
-  app.get<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
+  app.get<{ Params: EntryParams }>('/types/:type/entries/:id', { config: { query: ['fields'] } }, async (request) => {
     const type = typeNamed(store, request.params.type);
+    const fields = fieldsOf(type, (request.query as Record<string, unknown>).fields);
     const { id } = request.params;
     const preview = previews.has(request) ? previewOf(store, type, id) : undefined;
     const entry = previews.has(request) ? preview?.entry : store.getEntry(type.key, id);
     if (!entry) throw refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
     // Only a preview token is ever told, and only when it's so.
-    return { ...present(store, type, entry), ...(preview?.unpublished ? { unpublished: true } : {}) };
+    return { ...present(store, type, entry, fields), ...(preview?.unpublished ? { unpublished: true } : {}) };
   });
 
   app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {
@@ -334,13 +336,30 @@ function visibleFields(type: TypeRecord): TypeRecord['fields'] {
 // Named one by one: what goes out here can't be taken back, so a new property of Entry isn't sent until it's added.
 type Presented = Entry & { html?: Record<string, string | null> };
 
-function present(store: Store, type: TypeRecord, entry: Entry): Presented {
-  return { ...withoutHtml(store, type, entry), ...htmlOf(type, entry) };
+// `?fields=title,day` (#230): which fields a read brings. Not asked is all of them. One that was removed is left out and
+// not refused, or removing it in the admin would stop every site that names it.
+function fieldsOf(type: TypeRecord, asked: unknown): TypeRecord['fields'] {
+  const all = visibleFields(type);
+  if (asked === undefined) return all;
+  const names = typeof asked === 'string' ? asked.split(',').map((name) => name.trim()) : [''];
+  if (names.includes('')) {
+    throw new ApiError(400, '?fields= goes in the address once, with field names and commas between them, like ?fields=title,day.');
+  }
+  const unknown = names.find((name) => !type.fields.some((field) => field.key === name));
+  if (unknown !== undefined) {
+    const known = all.length > 0 ? `The fields are: ${all.map((field) => field.key).join(', ')}.` : 'This type has no fields.';
+    throw new ApiError(400, `There is no field "${unknown}" for ?fields=. Check the spelling. ${known}`);
+  }
+  return all.filter((field) => names.includes(field.key));
 }
 
-function withoutHtml(store: Store, type: TypeRecord, entry: Entry): Entry {
+function present(store: Store, type: TypeRecord, entry: Entry, fields = visibleFields(type)): Presented {
+  return { ...withoutHtml(store, entry, fields), ...htmlOf(type, entry, fields) };
+}
+
+function withoutHtml(store: Store, entry: Entry, fields: TypeRecord['fields']): Entry {
   const data = Object.fromEntries(
-    visibleFields(type).map(({ key, kind }) => {
+    fields.map(({ key, kind }) => {
       const value = Object.hasOwn(entry.data, key) ? entry.data[key] : null;
       return [key, kind === 'picture' && isPicture(value) ? picture(store, value.id, value.description) : value];
     }),
@@ -349,9 +368,10 @@ function withoutHtml(store: Store, type: TypeRecord, entry: Entry): Entry {
 }
 
 // `html` is there only on a type with formatted text (#170): the same keys as in `data`, and only those fields, made into HTML.
-function htmlOf(type: TypeRecord, entry: Entry): { html?: Record<string, string | null> } {
-  const rich = visibleFields(type).filter((field) => field.kind === 'rich_text');
-  if (rich.length === 0) return {};
+// It stays, empty, when `?fields=` names none of them.
+function htmlOf(type: TypeRecord, entry: Entry, fields: TypeRecord['fields']): { html?: Record<string, string | null> } {
+  if (!visibleFields(type).some((field) => field.kind === 'rich_text')) return {};
+  const rich = fields.filter((field) => field.kind === 'rich_text');
   return { html: Object.fromEntries(rich.map(({ key }) => [key, textIn(entry.data, key) === '' ? null : htmlOfRich(textIn(entry.data, key))])) };
 }
 
@@ -359,11 +379,11 @@ function htmlOf(type: TypeRecord, entry: Entry): { html?: Record<string, string 
 const HTML_AT_ONCE = 256 * 1024;
 
 // A page of them. Everything that has to be looked up is, before anybody else gets in.
-async function presentAll(store: Store, type: TypeRecord, entries: readonly Entry[]): Promise<Presented[]> {
-  const all: Presented[] = entries.map((entry) => withoutHtml(store, type, entry));
+async function presentAll(store: Store, type: TypeRecord, entries: readonly Entry[], fields: TypeRecord['fields']): Promise<Presented[]> {
+  const all: Presented[] = entries.map((entry) => withoutHtml(store, entry, fields));
   let size = 0;
   for (const [i, entry] of entries.entries()) {
-    const { html } = htmlOf(type, entry);
+    const { html } = htmlOf(type, entry, fields);
     if (html === undefined) break;
     all[i]!.html = html;
     for (const made of Object.values(html)) size += made?.length ?? 0;
@@ -455,9 +475,9 @@ function badCursor(): ApiError {
 // A misspelled ?cursor= that was ignored would hand a script page 1 for ever, so unknown names are refused.
 function pageOf(request: FastifyRequest): { limit: number; cursor: Cursor | undefined } {
   const query = request.query as Record<string, unknown>;
-  const unknown = Object.keys(query).find((key) => key !== 'limit' && key !== 'cursor' && key !== 'sort' && !isFilter(key));
+  const unknown = Object.keys(query).find((key) => key !== 'limit' && key !== 'cursor' && key !== 'sort' && key !== 'fields' && !isFilter(key));
   if (unknown !== undefined) {
-    throw new ApiError(400, `There is no "?${unknown}=". A list takes ?limit=, ?cursor=, ?sort= and a field after "data.", like ?data.title=Soup.`);
+    throw new ApiError(400, `There is no "?${unknown}=". A list takes ?limit=, ?cursor=, ?sort=, ?fields= and a field after "data.", like ?data.title=Soup.`);
   }
 
   const limit = query.limit === undefined ? PAGE_SIZE : wholeNumber(query.limit);
