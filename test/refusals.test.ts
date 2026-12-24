@@ -19,7 +19,8 @@ import sharp from 'sharp';
 import { buildApp } from '../src/app.ts';
 import { createEntry, deleteEntry, doubledRefusal, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
-import { markOf } from '../src/marks.ts';
+import { momentOf } from '../src/day-time.ts';
+import { markOf, valueMark } from '../src/marks.ts';
 import { BUSY } from '../src/store-copy.ts';
 import { openStore, type Store } from '../src/store.ts';
 import { addPerson, logIn, makeLink, secretFor, setPassword } from '../src/people.ts';
@@ -663,6 +664,39 @@ async function collect(t: TestContext): Promise<string> {
     store.removeUnpublished(soup.id);
     store.updateType('recipe', { label: type.label, fields: type.fields, publishing: false });
     say('Saving from a page opened before publishing was turned off', await admin('POST', url, { form: sent() }));
+  }
+
+  section('Admin: an entry that goes out at a time');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, minutes], publishing: true }).ok);
+    const soup = addRecipe(store, { title: 'Soup', minutes: 10 });
+    const url = `/admin/types/recipe/entries/${soup.id}`;
+    const wait = (data: Record<string, unknown>, mark = markOf('Soup')) =>
+      store.putWaiting({ type: 'recipe', id: soup.id, isNew: false, data, was: Object.fromEntries(Object.keys(data).map((key) => [key, { mark, by: 'admin' as const, at: '' }])) }, true).version;
+    const w = wait({ title: 'Broth' }, valueMark('Soup'));
+    const seen = (more: Form = {}): Form => ({ version: '1', w: String(w), ...more });
+    const set = (due: string) => {
+      store.putTimed({ id: soup.id, type: 'recipe', due: momentOf(due).toISOString(), by: 'admin' });
+      return String(store.getTimed(soup.id)!.n);
+    };
+    const when = (typed: string, more: Form = {}) => admin('POST', `${url}/time`, { form: seen({ f_when: typed, ...more }) });
+    say('No time picked for an entry to go out', await when(''));
+    say('Something else than a day and a time', await when('tomorrow'));
+    // The clock is in the sentence, and it's another one each time.
+    say('A time that has passed', (await when('2020-01-01 06:00')).replace(/It's \d\d:\d\d on \d+ \w+ \d{4}/, "It's 14:20 on 23 Dec 2026"));
+    say('A time after somebody has saved', await when('9000-01-01 06:00', { version: '2' }));
+    const first = set('9000-01-01T06:00');
+    set('9000-01-02T07:00');
+    say('Changing a time that somebody has changed', await when('9000-01-01 08:00', { n: first }));
+    say('Taking off a time that somebody has changed', await admin('POST', `${url}/time/off`, { form: seen({ n: first }) }));
+    say('Publishing now instead of a time that somebody has changed', await admin('POST', `${url}/publish`, { form: seen({ n: first }) }));
+    store.removeTimed(soup.id);
+    say('Changing a time that somebody has taken off', await when('9000-01-01 08:00', { n: first }));
+    const empty = wait({ title: null }, valueMark('Soup'));
+    say('A time for a change that is not fit to publish', await when('9000-01-01 06:00', { w: String(empty) }));
+    const moved = wait({ title: 'Broth' }, valueMark('Stew'));
+    say('A time for a box that was changed for apps since', await when('9000-01-01 06:00', { w: String(moved) }));
   }
 
   section('Admin: an entry taken off the site');

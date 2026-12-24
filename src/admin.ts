@@ -80,6 +80,7 @@ import {
   type Lost,
   type Picker,
   alsoLine,
+  timeBox,
   movedLines,
   pickerOptions,
   writtenBy,
@@ -98,8 +99,10 @@ import { PICTURE_MAX_BYTES } from './shrink.ts';
 import { notPut, removeSavesPage, saveGonePage, savePage, savesListPage, type Apps, type Change, type NotPut } from './admin-saves.ts';
 import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type Merged, type SentBox } from './entries.ts';
 import { markOf, valueMark } from './marks.ts';
-import { addPublished, addWaiting, bringBack, fixPublished, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish, type Seen as SeenEntry } from './publishing.ts';
+import { addPublished, addWaiting, bringBack, fixPublished, isTimed, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish } from './publishing.ts';
+import { setTime, takeTimeOff, timeNow, type SeenTime } from './timed.ts';
 import { emptiedBy, publishAgainPage, unpublishedListPage, unpublishPage, type Off } from './admin-unpublish.ts';
+import { clockLine, publishNowPage, seenQuery, timePage, type TimeShown } from './admin-timed.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { calledAfter, cut, entryName, listNames, textIn } from './entry-name.ts';
@@ -131,7 +134,8 @@ import {
   whoIs,
   type Named,
 } from './people.ts';
-import { personTime } from './person-time.ts';
+import { dayTimeAt, dayTimeFrom, dayTimeShown, isDayTime } from './day-time.ts';
+import { clockDayTime, personTime } from './person-time.ts';
 import { whyNotWritten, type Data, type Deleted, type Entry, type FieldDef, type Person, type PersonSave, type Save, type Store, type Token, type TypeRecord, type Writer, type Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
 import { TAB_ICON } from './admin-icons.ts';
@@ -149,7 +153,7 @@ import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadRes
 import { beforeFormatting } from './before-formatting.ts';
 import { changeType, createType, keyFromLabel, moveField, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
-// What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, an entry's or the one over a list,
+// What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, an entry's, the one over a list or the one that asks when,
 // and on an entry's with many to pick a name from (#238), and then only ours.
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
 // connect-src is for names.ts, which asks us for matches.
@@ -798,7 +802,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   };
 
   // Every entry form is made here, so each one gets the reference lists as they are now.
-  async function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why' | 'shots' | 'finding'>) {
+  async function sendForm(reply: FastifyReply, status: number, form: Omit<EntryForm, 'pickers' | 'why' | 'shots' | 'finding' | 'time'>) {
     const newId = form.entry ? undefined : (form.newId ?? randomUUID());
     const sent = reply.request.body === undefined ? undefined : formOf(reply.request);
     const finding = sent && findingIn(sent);
@@ -824,6 +828,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // Whoever asked has left, or we're stopping.
     if (!pickers) return reply.hijack();
     const under = form.fixing && form.entry ? publishingOf(reply.request, form.type, form.entry.id)?.boxes : undefined;
+    const time = publishing || under ? timeOf(reply.request, form.type, form.entry?.id) : undefined;
     const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     const earlier = own
       ? store.listSaves(form.type.key, form.entry!.id).length > 0 ||
@@ -844,7 +849,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const unsaved = sent !== undefined;
     const keep = keepOf(reply.request);
     const restored = sent?.has('restore') === true;
-    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps, under, unsaved, keep, restored }));
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, time, apps, under, unsaved, keep, restored }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
@@ -1065,16 +1070,19 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (handedBack(sent)) return sendForm(reply, 200, { ...form, updated: sent.has('lists') });
     if (type.publishing) {
       // Enter, and a page from before publishing was on, save without publishing.
-      const add = sent.has('publish') ? addPublished : addWaiting;
-      const kept = add(store, type.key, data, newId, writerOf(request));
+      const [out, later] = [sent.has('publish'), sent.has('later')];
+      const kept = out || later ? addPublished(store, type.key, data, newId, writerOf(request), later) : addWaiting(store, type.key, data, newId, writerOf(request));
       if (kept.ok) {
+        const own = `/admin/types/${type.key}/entries/${kept.id}`;
+        // The page that asks when, or whether now, if this form was sent before and has a time by now.
+        if ((out || later) && kept.waiting) return reply.redirect(`${own}/${later ? 'time' : 'publish'}?${seenQuery(seenNow(type, kept.id))}`, 303);
         // Not published is not finished, so they stay on it (#288). Nothing waiting: this form published it before.
         if (sent.has('publish')) return reply.redirect(blankForm(type.key, kept.id), 303);
         const said = kept.waiting ? 'unpublished' : 'published';
-        return reply.redirect(`/admin/types/${type.key}/entries/${kept.id}?back=${said}`, 303);
+        return reply.redirect(`${own}?back=${said}`, 303);
       }
       if (kept.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
-      const message = sent.has('publish') ? notPublished(kept.fields) : kept.message;
+      const message = out || later ? notPublished(kept.fields) : kept.message;
       return sendForm(reply, 422, { ...form, failure: { message, fields: kept.fields } });
     }
     // A page from when publishing was on has a button that says it won't publish. Saving now would.
@@ -1090,8 +1098,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendForm(reply, 422, { ...form, failure });
   });
 
-  const notPublished = (fields: readonly unknown[]): string =>
-    `Not published: ${fields.length === 1 ? '1 field needs' : `${fields.length} fields need`} fixing.`;
+  const needFixing = (fields: readonly unknown[]): string => `${fields.length === 1 ? '1 field needs' : `${fields.length} fields need`} fixing.`;
+  const notPublished = (fields: readonly unknown[]): string => `Not published: ${needFixing(fields)}`;
+
+  // Boxes that apps get something else in than when what's waiting there was started.
+  function pickOne(type: TypeRecord, keys: readonly string[]): string {
+    const names = visibleFieldsOf(type).filter((field) => keys.includes(field.key)).map((field) => field.label);
+    return `${names.join(' and ')} ${names.length === 1 ? 'was' : 'were'} changed since ${names.length === 1 ? 'this change was' : 'these changes were'} made. ${names.length === 1 ? 'Pick which one to keep' : 'Pick one for each'}.`;
+  }
 
   // An entry, or a new one that isn't published: that one has no version.
   const entryOrNew = (type: TypeRecord, id: string): Entry | undefined =>
@@ -1176,7 +1190,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return movedLines(store, type, entry, keys.split(','), writtenBy(by, you));
   }
 
-  app.get<{ Params: { key: string; id: string }; Querystring: MovedQuery & { saved?: string; back?: string; w?: string; moved?: string; to?: string } }>(
+  app.get<{ Params: { key: string; id: string }; Querystring: MovedQuery & { saved?: string; back?: string; w?: string; moved?: string; to?: string; went?: string } }>(
     '/types/:key/entries/:id',
     EDITOR,
     async (request, reply) => {
@@ -1191,7 +1205,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const thrown = said === 'thrown' && /^\d{1,15}$/.test(request.query.w ?? '') ? store.getThrown(type.key, Number(request.query.w)) : undefined;
       const bringable = thrown?.id === entry.id ? thrown.version : undefined;
       if (said === 'thrown' && bringable === undefined) said = undefined;
-      const notes = { saved: request.query.saved === '1', back: said, bringable };
+      // Not once it's been saved again: then that's not when it went out.
+      const went = one(request.query.went) === String(entry.version) ? new Date(entry.updatedAt) : undefined;
+      const notes = { saved: request.query.saved === '1', back: said, bringable, went };
       const moved = movedOn(request, type, entry);
       // Back from a move: how many it moved, to whom. Asked for a target that's there, or nothing's said.
       const target = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? store.getEntry(type.key, request.query.to!) : undefined;
@@ -1352,15 +1368,19 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return { then, fields: visibleFieldsOf(type).filter(({ key }) => Object.hasOwn(waiting.data, key)) };
   }
 
-  function shownThrowAway(request: FastifyRequest, type: TypeRecord, entry: Entry, waiting: Waiting, stale = false): Html {
+  // Each box that's waiting, what apps get there, and who changed it.
+  function waitingBoxes(request: FastifyRequest, type: TypeRecord, entry: Entry, waiting: Waiting): ThrownBox[] {
     const { then, fields } = waitingOver(type, entry, waiting);
     const you = youOf(request);
-    const boxes = fields.map((field): ThrownBox => {
+    return fields.map((field) => {
       const change = changeOf(field, then, entry.data);
       const by = writtenBy(waiting.was[field.key]!.by, you);
       return { label: change.label, waiting: change.then, apps: change.now, by: by === 'you' ? 'you' : by.name };
     });
-    return throwAwayPage(type, entry.id, entryName(store, type, entry, 'every'), waiting.version, boxes, { stale, off: store.getUnpublished(entry.id) !== undefined });
+  }
+
+  function shownThrowAway(request: FastifyRequest, type: TypeRecord, entry: Entry, waiting: Waiting, stale = false): Html {
+    return throwAwayPage(type, entry.id, entryName(store, type, entry, 'every'), waiting.version, waitingBoxes(request, type, entry, waiting), { stale, off: store.getUnpublished(entry.id) !== undefined });
   }
 
   // Thrown away changes are only asked about where publishing is on: the address of one that's off leads to the entry.
@@ -1495,48 +1515,204 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendForm(reply, 422, { ...form, failure });
   });
 
-  // What the page asks about is in its address, as it was when Publish was pressed on the form: loaded again later, it mustn't
-  // turn into a question about what somebody else saved meanwhile.
-  const askAt = (own: string, seen: SeenEntry): string =>
-    `${own}/publish?${new URLSearchParams({ version: String(seen.entry), w: String(seen.waiting), u: String(seen.unpublished) })}`;
-  const askedAbout = (sent: URLSearchParams): Required<SeenEntry> => {
-    const number = (name: string) => (/^\d{1,15}$/.test(sent.get(name) ?? '') ? Number(sent.get(name)) : Number.NaN);
-    return { entry: number('version'), waiting: number('w'), unpublished: number('u') };
+  // What the page asks about is in its address, as it was when the button was pressed on the form: loaded again later, it mustn't
+  // turn into a question about what somebody else saved meanwhile. What isn't a number is NaN, which nothing is the same as.
+  function askedAbout(sent: URLSearchParams): SeenTime {
+    const number = (name: string) => (!sent.has(name) ? undefined : /^\d{1,15}$/.test(sent.get(name)!) ? Number(sent.get(name)) : Number.NaN);
+    return { entry: number('version'), waiting: number('w') ?? Number.NaN, unpublished: number('u'), n: number('n') };
+  }
+  const addressed = (request: FastifyRequest): SeenTime | undefined => {
+    const seen = askedAbout(new URLSearchParams(request.url.split('?').slice(1).join('?')));
+    return Object.values(seen).some((one) => Number.isNaN(one)) ? undefined : seen;
   };
 
-  const shownAgain = (request: FastifyRequest, type: TypeRecord, entry: Entry, off: Off, seen: Required<SeenEntry>, again = false): Html => {
+  // The same as things are now.
+  const seenNow = (type: TypeRecord, id: string): SeenTime => ({
+    entry: store.getEntry(type.key, id)?.version,
+    waiting: store.getWaiting(type.key, id)?.version ?? 0,
+    unpublished: store.getUnpublished(id)?.n,
+    n: store.getTimed(id)?.n,
+  });
+
+  const shownAgain = (request: FastifyRequest, type: TypeRecord, entry: Entry, off: Off, seen: SeenTime, again = false): Html => {
     const also = alsoLine(visibleFieldsOf(type), publishingOf(request, type, entry.id));
-    return publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), { ...off, n: seen.unpublished }, seen, also, again);
+    return publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), { ...off, n: seen.unpublished! }, seen, also, again);
   };
+
+  // A time to go out (#225), as a page says it.
+  function timeOf(request: FastifyRequest, type: TypeRecord, id: string | undefined): TimeShown | undefined {
+    const now = id === undefined ? undefined : timeNow(store, id);
+    if (!now) return undefined;
+    const by = writtenBy(now.timed.by, youOf(request));
+    const why = now.how === 'stuck' || now.how === 'refused' ? now.why : undefined;
+    const keys = why?.reason === 'clash' ? why.keys : now.how === 'refused' ? now.keys : [];
+    return {
+      how: now.how,
+      n: now.timed.n,
+      due: new Date(now.timed.due),
+      by: now.timed.by === null ? undefined : by === 'you' ? 'you' : by.name,
+      late: now.how === 'late' ? new Date(now.late) : undefined,
+      why: why?.reason === 'invalid' ? why.fields : [],
+      boxes: visibleFieldsOf(type).filter(({ key }) => keys.includes(key)).map(({ label }) => label),
+      clash: why?.reason === 'clash',
+    };
+  }
+
+  // Where a page from before leads once what it was about is out: its entry, which says when it went.
+  function wentOut(type: TypeRecord, id: string, seen: SeenTime): string | undefined {
+    const entry = store.getEntry(type.key, id);
+    if (!entry || entry.version === seen.entry || store.getWaiting(type.key, id) || store.getUnpublished(id)) return undefined;
+    // Thrown away, that or a later one. A script that saved after it isn't it going out.
+    if (seen.waiting === 0 || store.listThrown(type.key, id).some(({ version }) => version >= seen.waiting)) return undefined;
+    return `/admin/types/${type.key}/entries/${id}?went=${entry.version}`;
+  }
+
+  // An entry with something to publish, new ones too. The address of one that has nothing leads to the entry.
+  function publishableAt(request: FastifyRequest<{ Params: { key: string; id: string } }>, reply: FastifyReply) {
+    const type = store.getType(request.params.key);
+    if (!type) return void sendHtml(reply, 404, notFoundPage());
+    const entry = entryOrNew(type, request.params.id);
+    if (!entry) return void sendHtml(reply, 404, gone(type.key, request.params.id));
+    const own = `/admin/types/${type.key}/entries/${entry.id}`;
+    if (!type.publishing) return void reply.redirect(own, 303);
+    return { type, entry, own };
+  }
+
+  function shownNow(request: FastifyRequest, type: TypeRecord, entry: Entry, seen: SeenTime, moved?: string): Html {
+    const waiting = store.getWaiting(type.key, entry.id);
+    return publishNowPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), timeOf(request, type, entry.id)!, seen, {
+      boxes: entry.version === 0 ? undefined : waiting ? waitingBoxes(request, type, entry, waiting) : [],
+      off: offOf(request, entry.id)?.since,
+      moved,
+    });
+  }
 
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/publish', EDITOR, async (request, reply) => {
-    const found = waitingAt(request, reply);
+    const found = publishableAt(request, reply);
     if (!found) return reply;
     const { type, entry, own } = found;
-    const seen = askedAbout(new URLSearchParams(request.url.split('?').slice(1).join('?')));
+    const seen = addressed(request);
+    if (!seen) return reply.redirect(own, 303);
+    if (isTimed(store, entry.id)) return sendHtml(reply, 200, shownNow(request, type, entry, seen));
     const off = offOf(request, entry.id);
-    if (!off || Object.values(seen).some(Number.isNaN)) return reply.redirect(own, 303);
+    if (!off || seen.unpublished === undefined) return reply.redirect(wentOut(type, entry.id, seen) ?? own, 303);
     return sendHtml(reply, 200, shownAgain(request, type, entry, off, seen));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/publish', EDITOR, async (request, reply) => {
-    const found = waitingAt(request, reply);
+    const found = publishableAt(request, reply);
     if (!found) return reply;
     const { type, entry, own } = found;
     const seen = askedAbout(formOf(request));
+    const timed = store.getTimed(entry.id);
+    // Somebody set a time, or another one, since the page was made: it asked about something else.
+    if (timed && isTimed(store, entry.id) && timed.n !== seen.n) {
+      const moved = `Not published. After you opened this page it was set to go out ${clockDayTime(new Date(timed.due))}.`;
+      return sendHtml(reply, 422, shownNow(request, type, entry, { ...seen, n: timed.n }, moved));
+    }
     const off = offOf(request, entry.id);
-    // Published already, by a second press or by somebody else. What's been saved since stays waiting.
-    if (!off) return reply.redirect(`${own}?back=${store.getWaiting(type.key, entry.id) ? 'againSaved' : 'published'}`, 303);
-    const result = publish(store, type.key, entry.id, seen, writerOf(request));
+    // Published already, by a second press, by somebody else or at its time. What's been saved since stays waiting.
+    if (!off && seen.unpublished !== undefined) return reply.redirect(`${own}?back=${store.getWaiting(type.key, entry.id) ? 'againSaved' : 'published'}`, 303);
+    const by = writerOf(request);
+    const result = publish(store, type.key, entry.id, seen, by);
     if (result.ok) return reply.redirect(`${own}?back=published`, 303);
-    if (result.reason === 'stale' && seen.entry === entry.version && seen.waiting === (store.getWaiting(type.key, entry.id)?.version ?? 0)) {
+    if (result.reason === 'nothing-waiting') {
+      return reply.redirect(sameWriter(store.savedBy(type.key, entry.id), by) ? `${own}?back=published` : (wentOut(type, entry.id, seen) ?? own), 303);
+    }
+    if (off && result.reason === 'stale' && seen.entry === entry.version && seen.waiting === (store.getWaiting(type.key, entry.id)?.version ?? 0)) {
       return sendHtml(reply, 422, shownAgain(request, type, entry, off, { ...seen, unpublished: off.n }, true));
     }
+    return notNow(reply, type, entry, result, 'Not published', 'press Publish again');
+  });
+
+  // Publish's no to one of the pages that ask, on the entry's form as it is now.
+  function notNow(reply: FastifyReply, type: TypeRecord, entry: Entry, result: Extract<ReturnType<typeof publish>, { ok: false }>, not: string, again: string) {
+    const form = { ...ownForm(type, entry), fresh: true };
     if (result.reason === 'invalid') {
-      return sendForm(reply, 422, { ...ownForm(type, entry), fresh: true, failure: { message: notPublished(result.fields), fields: result.fields } });
+      return sendForm(reply, 422, { ...form, failure: { message: `${not}: ${needFixing(result.fields)}`, fields: result.fields } });
+    }
+    if (result.reason === 'clash') {
+      const published = valuesOf(type, entry);
+      const fields = new Map(result.keys.map((key) => [key, { shown: markOf(published.get(key) ?? ''), apps: true }]));
+      return sendForm(reply, 422, { ...form, clash: { fields }, refusal: `${not}. ${pickOne(type, result.keys)}` });
     }
     // Not who: a version can move with nobody saving, when what it points at is published again.
-    const refusal = 'Not published. It was updated while you had this open. Look it over and press Publish again.';
+    return sendForm(reply, 422, { ...form, refusal: `${not}. It was updated while you had this open. Look it over and ${again}.` });
+  }
+
+  // When it goes out (#225): the page Publish later leads to, and Change the time.
+  function shownTime(request: FastifyRequest, type: TypeRecord, entry: Entry, seen: SeenTime, { typed, wrong, moved }: { typed?: string; wrong?: string; moved?: string } = {}): Html {
+    const time = timeOf(request, type, entry.id);
+    const now = new Date();
+    const set = time && (time.how === 'going' || time.how === 'stuck') ? dayTimeShown(dayTimeAt(time.due)) : '';
+    const clock = clockLine(now);
+    const box = timeBox(typed ?? set, { line: wrong !== undefined ? 'refusal' : moved === undefined ? '' : undefined, clock: wrong?.includes(clock) ? undefined : clock });
+    return timePage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), box, seen, {
+      time,
+      off: offOf(request, entry.id)?.since,
+      also: alsoLine(visibleFieldsOf(type), publishingOf(request, type, entry.id)),
+      wrong,
+      moved,
+    });
+  }
+
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/time', EDITOR, async (request, reply) => {
+    const found = publishableAt(request, reply);
+    if (!found) return reply;
+    const { type, entry, own } = found;
+    const seen = addressed(request);
+    if (!seen) return reply.redirect(own, 303);
+    if (!store.getWaiting(type.key, entry.id) && !store.getUnpublished(entry.id)) return reply.redirect(wentOut(type, entry.id, seen) ?? own, 303);
+    reply.header('content-security-policy', SCRIPT_POLICY);
+    return sendHtml(reply, 200, shownTime(request, type, entry, seen));
+  });
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/time', EDITOR, async (request, reply) => {
+    const found = publishableAt(request, reply);
+    if (!found) return reply;
+    const { type, entry, own } = found;
+    const sent = formOf(request);
+    const seen = askedAbout(sent);
+    const typed = sent.get('f_when') ?? '';
+    const when = dayTimeFrom(typed);
+    const ask = (more: { wrong?: string; moved?: string }, about = seen) => {
+      reply.header('content-security-policy', SCRIPT_POLICY);
+      return sendHtml(reply, 422, shownTime(request, type, entry, about, { typed, ...more }));
+    };
+    if (typed.trim() === '') return ask({ wrong: 'Pick a day and a time.' });
+    if (!isDayTime(when)) return ask({ wrong: `"${cut(typed.trim(), 80)}" isn't a day and a time. Write it like 2026-12-24 06:00.` });
+    const now = new Date();
+    const result = setTime(store, type.key, entry.id, when, seen, writerOf(request), now);
+    if (result.ok) return reply.redirect(`${own}?back=timeSet`, 303);
+    if (result.reason === 'passed' || result.reason === 'too-far') {
+      return ask({ wrong: result.reason === 'passed' ? `That time has passed. ${clockLine(now)}` : "That's too far off. Pick an earlier day." });
+    }
+    if (result.reason === 'nothing-waiting') return reply.redirect(wentOut(type, entry.id, seen) ?? own, 303);
+    const there = seenNow(type, entry.id);
+    if (result.reason === 'stale' && there.entry === seen.entry && there.waiting === seen.waiting && there.unpublished === seen.unpublished) {
+      // Only the time is another one. A second press of the same is no news.
+      const timed = store.getTimed(entry.id);
+      if (timed && isTimed(store, entry.id)) {
+        if (dayTimeAt(new Date(timed.due)) === when && sameWriter(timed.by, writerOf(request))) return reply.redirect(`${own}?back=timeSet`, 303);
+        return ask({ moved: `Nothing was changed. After you opened this page it was set to go out ${clockDayTime(new Date(timed.due))}.` }, there);
+      }
+      return ask({ moved: `Nothing was changed. After you opened this page ${timed ? "its time came, and it couldn't go out" : 'its time was taken off'}.` }, there);
+    }
+    return notNow(reply, type, entry, result, "The time wasn't set", 'set it again');
+  });
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/time/off', EDITOR, async (request, reply) => {
+    const found = publishableAt(request, reply);
+    if (!found) return reply;
+    const { type, entry, own } = found;
+    const seen = askedAbout(formOf(request));
+    if (seen.n !== undefined && takeTimeOff(store, entry.id, seen.n)) return reply.redirect(`${own}?back=timeOff`, 303);
+    const timed = store.getTimed(entry.id);
+    // It's off already, by a second press or somebody else, or it went out.
+    if (!timed) return reply.redirect(wentOut(type, entry.id, seen) ?? `${own}?back=timeOff`, 303);
+    // It couldn't go or went late meanwhile, and the entry says so.
+    if (!isTimed(store, entry.id)) return reply.redirect(own, 303);
+    const refusal = `The time wasn't taken off. After you opened this page it was set to go out ${clockDayTime(new Date(timed.due))}.`;
     return sendForm(reply, 422, { ...ownForm(type, entry), fresh: true, refusal });
   });
 
@@ -1611,7 +1787,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return { waiting: waiting?.version ?? 0, apps: apps.data, boxes: new Map(boxes), off, saw: off && String(off.n) };
   }
 
-  // The form's two buttons on a type with publishing on: "Save, don't publish" and "Publish" (#160).
+  // The form's buttons on a type with publishing on: "Save, don't publish", "Publish" (#160) and "Publish later" (#225).
   async function saveUnpublished(
     request: FastifyRequest<{ Params: { key: string; id: string } }>,
     reply: FastifyReply,
@@ -1624,13 +1800,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const boxes = sentBoxes(type, sent);
     const shownOf = (entry: Entry) => valuesOf(type, entry);
     const seenWaiting = sent.get('w') === null ? Number.NaN : Number(sent.get('w'));
-    const result = sent.has('publish')
+    const later = sent.has('later');
+    const out = later || sent.has('publish');
+    const result = out
       ? // A new one's form came with no version.
-        saveAndPublish(store, type.key, id, boxes, shownOf, { waiting: seenWaiting, entry: version === 0 ? undefined : version, unpublished: sent.has('u') ? Number(sent.get('u')) : undefined }, writerOf(request))
+        saveAndPublish(store, type.key, id, boxes, shownOf, { waiting: seenWaiting, entry: version === 0 ? undefined : version, unpublished: sent.has('u') ? Number(sent.get('u')) : undefined }, writerOf(request), later)
       : saveWaiting(store, type.key, id, boxes, shownOf, writerOf(request));
 
     if (result.ok) {
-      if ('asks' in result) return reply.redirect(askAt(own, result.asks), 303);
+      if ('asks' in result) return reply.redirect(`${own}/${later ? 'time' : 'publish'}?${seenQuery({ ...result.asks, n: store.getTimed(id)?.n })}`, 303);
       if ('again' in result) return reply.redirect(`${own}?back=${result.waiting ? 'againSaved' : 'again'}`, 303);
       const said =
         'already' in result
@@ -1661,9 +1839,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const published = valuesOf(type, now);
       for (const key of result.keys) fields.set(key, { shown: markOf((apps ? published : saved).get(key) ?? ''), apps });
       if (apps) {
-        const names = visibleFieldsOf(type).filter((field) => result.keys.includes(field.key)).map((field) => field.label);
-        const refusal = `Not published. ${names.join(' and ')} ${names.length === 1 ? 'was' : 'were'} changed since ${names.length === 1 ? 'this change was' : 'these changes were'} made. ${names.length === 1 ? 'Pick which one to keep' : 'Pick one for each'}.`;
-        return sendForm(reply, 422, { ...fresh, clash: { fields }, refusal });
+        return sendForm(reply, 422, { ...fresh, clash: { fields }, refusal: `Not published. ${pickOne(type, result.keys)}` });
       }
       catchUp(values, marks, saved, boxes);
       const by = writtenBy(lastWriter(type.key, now, version), youOf(request));
@@ -1671,24 +1847,25 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
 
     // Save is only stale on a form without marks: the same answer as with publishing off.
-    if (result.reason === 'stale' && !sent.has('publish')) {
+    if (result.reason === 'stale' && !out) {
       return sendForm(reply, 422, { ...form, failure: { message: '', fields: [], stale: true, current: now } });
     }
     if (result.reason === 'stale') {
       // A version can move with nobody saving: what it points at was published again (#295).
       const same = visibleFieldsOf(type).every(({ key }) => markOf(saved.get(key) ?? '') === marks.get(key));
+      const button = later ? 'Publish later' : 'Publish';
       // Nothing was written, and what was typed here stays.
       catchUp(values, marks, saved, boxes);
       const who = writtenBy(lastWriter(type.key, now, version), youOf(request));
       const name = who === 'you' ? 'You' : who.name.charAt(0).toUpperCase() + who.name.slice(1);
       const refusal = same
-        ? 'Not published yet. It was updated while you had it open, but nothing in its boxes changed. Press Publish again.'
-        : `Not published. ${name} saved this while you had it open. Look it over and press Publish again.`;
+        ? `Not published yet. It was updated while you had it open, but nothing in its boxes changed. Press ${button} again.`
+        : `Not published. ${name} saved this while you had it open. Look it over and press ${button} again.`;
       return sendForm(reply, 422, { ...fresh, refusal });
     }
     // Publishing was turned off between the two lines above and here, or there's nothing left to publish.
     if (result.reason !== 'invalid') return reply.redirect(own, 303);
-    const message = sent.has('publish') ? notPublished(result.fields) : result.message;
+    const message = out ? notPublished(result.fields) : result.message;
     return sendForm(reply, 422, { ...form, failure: { message, fields: result.fields } });
   }
 

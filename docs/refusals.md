@@ -834,6 +834,50 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved. Publishing was turned off for Recipe while you had this open, so saving now goes straight to apps. Press Save entry if that's what you want.
 
+## Admin: an entry that goes out at a time
+
+**No time picked for an entry to go out**
+
+> Pick a day and a time.
+
+**Something else than a day and a time**
+
+> "tomorrow" isn't a day and a time. Write it like 2026-12-24 06:00.
+
+**A time that has passed**
+
+> That time has passed. It's 14:20 on 23 Dec 2026 on sallimmang's clock.
+
+**A time after somebody has saved**
+
+> The time wasn't set. It was updated while you had this open. Look it over and set it again.
+
+**Changing a time that somebody has changed**
+
+> Nothing was changed. After you opened this page it was set to go out 2 Jan 9000, 07:00.
+
+**Taking off a time that somebody has changed**
+
+> The time wasn't taken off. After you opened this page it was set to go out 2 Jan 9000, 07:00.
+
+**Publishing now instead of a time that somebody has changed**
+
+> Not published. After you opened this page it was set to go out 2 Jan 9000, 07:00.
+
+**Changing a time that somebody has taken off**
+
+> Nothing was changed. After you opened this page its time was taken off.
+
+**A time for a change that is not fit to publish**
+
+> The time wasn't set: 1 field needs fixing.
+>
+> - Title is required. Fill it in.
+
+**A time for a box that was changed for apps since**
+
+> The time wasn't set. Title was changed since this change was made. Pick which one to keep.
+
 ## Admin: an entry taken off the site
 
 **Fixing what's published after it was unpublished**

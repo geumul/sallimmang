@@ -7,8 +7,12 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 16. It's changed to when the new version first opens your file: a table for the times that entries are set to go out
 is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.13.0
-won't open it after. Nothing in the admin sets such a time yet.
+won't open it after.
 
+- **Publish later**, next to **Publish**, asks for a day and a time, and the entry goes out then with nobody there. What's saved
+  meanwhile goes with it, and **Publish** asks first. The time is on the clock of the machine sallimmang runs on, so look at that
+  one first: a server is often on UTC ([how](docs/server.md#the-clock)). If it was off, the entry goes out when it starts. If it can't
+  be published by then, it doesn't go, and its page says why.
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
 - Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says
