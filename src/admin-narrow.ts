@@ -65,12 +65,14 @@ function nameBox(field: FieldDef, { picked }: Narrowing, picker: Picker, sought:
     html`<p><label><input type="radio" name="f_${field.key}" value="${value}"${checked ? html` checked` : ''}> ${name}</label></p>`;
   const on = picker.options.find((option) => option.id === picked.get(field.key));
   const matches = found.flatMap((match) => (match === on?.id ? [] : (picker.options.find((option) => option.id === match) ?? [])));
+  // One match and nothing picked: it's ticked, or the next Find would leave Any on without a word.
+  const only = !on && matches.length === 1 ? matches[0]!.id : undefined;
   const said =
     words === undefined
       ? undefined
       : found.length === 0
         ? `No ${picker.target.label} has "${words.trim()}" in its name.`
-        : `${words.trim() === '' ? `The ${found.length} newest` : `${more ? 'More than ' : ''}${found.length} found`}. Pick one, then press the last Find.${more ? ' Or add a word to see fewer.' : ''}`;
+        : `${words.trim() === '' ? `The ${found.length} newest` : `${more ? 'More than ' : ''}${found.length} found`}. ${only ? '' : 'Pick one, then '}${only ? 'Press' : 'press'} Find below.${more ? ' Or add a word to see fewer.' : ''}`;
   return html`<fieldset class="picks"><legend>${field.label}</legend>
 <p><label for="${id}">Find by words in its name</label><br><span class="find"><input id="${id}" name="q_${field.key}" type="text" value="${words ?? ''}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"${
     said === undefined ? '' : html` aria-describedby="${id}-found"`
@@ -78,8 +80,9 @@ function nameBox(field: FieldDef, { picked }: Narrowing, picker: Picker, sought:
     said === undefined ? '' : html`<span id="${id}-found">${said}</span>`
   }</p>
 ${words === undefined ? '' : html`<input type="hidden" name="was_${field.key}" value="${words}"><input type="hidden" name="had_${field.key}" value="${on?.id ?? ''}">`}
-${on ? radio(on.id, on.name, true) : radio('', 'Any', true)}
-${matches.map((option) => radio(option.id, option.name, false))}
+${only ? html`<input type="hidden" name="one_${field.key}" value="${only}">` : ''}
+${on ? radio(on.id, on.name, true) : radio('', 'Any', only === undefined)}
+${matches.map((option) => radio(option.id, option.name, option.id === only))}
 ${on ? radio('', 'Any', false) : ''}
 </fieldset>`;
 }
