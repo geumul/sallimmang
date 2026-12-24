@@ -8,8 +8,9 @@
 // Not in here: the name of what an entry points at, and the label of a choice, because a new name would change the words of
 // entries nobody saved. An entry has the id and the key, and a search looks up whose name or label it is first.
 
+import { createHash } from 'node:crypto';
 import { dayTimeShown } from './day-time.ts';
-import { textIn } from './entry-name.ts';
+import { namingField, textIn } from './entry-name.ts';
 import { wordsOfRich } from './rich-text.ts';
 import { folded, otherForms } from './search.ts';
 import type { Entry, Filter, Store, TypeRecord } from './store.ts';
@@ -32,6 +33,11 @@ const typeMark = (type: string) => `\ue000t${keyed(type)}`;
 const choiceMark = (field: string, choice: string) => `\ue000c${keyed(field)}\ue000${keyed(choice)}`;
 // On an entry with something longer than a word gets, like a picture pasted as text. That isn't kept, so such an entry could have anything.
 const LONG_MARK = '\ue000l';
+// What an entry may be called by (#238): the words of its short fields once more, a whole one of them, and which text fields are filled.
+const nameMark = (word: string) => `\ue000n${word}`;
+const LONG_NAME_MARK = '\ue000m';
+const wholeMark = (name: string) => `\ue000e${createHash('sha256').update(folded(name.trim())).digest('hex').slice(0, 16)}`;
+const filledMark = (field: string) => `\ue000f${keyed(field)}`;
 const pointsMark = (id: string) => `\ue000r${id.replaceAll('-', '')}`;
 
 const LONGEST_WORD = 60;
@@ -48,6 +54,9 @@ const RETRY_MS = 60_000;
 const MOST_WORDS = 1000;
 const MOST_NAMES = 1000;
 
+// Numbers going down from `before`. Undefined when it can't say any more.
+export type Asking = (before: number, limit: number) => number[] | undefined;
+
 export class WordIndex {
   readonly #store: Store;
   #words: StoreWords | undefined;
@@ -56,6 +65,9 @@ export class WordIndex {
   // Every word there has been, between line breaks: half a word is looked for in this.
   #all = '\n';
   #known = new Set<string>();
+  // The same of names alone. Half a word is in too many of the words there are in articles, and in few names.
+  #allNamed = '\n';
+  #knownNamed = new Set<string>();
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
 
@@ -91,10 +103,9 @@ export class WordIndex {
   work(): boolean {
     if (this.#stopped) return false;
     try {
-      if (this.#known.size > this.#most) {
+      if (this.#known.size + this.#knownNamed.size > this.#most) {
         this.stop();
-        this.#known.clear();
-        this.#all = '\n';
+        this.#forget();
         return false;
       }
       if (!this.#words) this.#again();
@@ -114,11 +125,9 @@ export class WordIndex {
   // The numbers of the entries of a type that could have all these words, folded already, the last saved first. Undefined when
   // it can't say.
   // A choice or a reference in `where` has to be in it too. The days in it aren't in here.
-  could(type: TypeRecord, words: readonly string[], where: readonly Filter[] = []): ((before: number, limit: number) => number[] | undefined) | undefined {
+  could(type: TypeRecord, words: readonly string[], where: readonly Filter[] = []): Asking | undefined {
     try {
-      // What was saved a moment ago is put in first. If that's a lot, it's for the background.
-      for (let tries = 0; this.#words && this.#keepUp(); tries++) if (tries === 3) return undefined;
-      if (!this.#words || this.#low > 0) return undefined;
+      if (!this.#ready()) return undefined;
       const every = words.map((word) => this.#waysTo(type, word, 0)).filter((ways) => ways !== 'any');
       if (every.length === 0) return undefined;
       const marks = where.filter(({ is }) => is === 'exactly').map(({ key, value }) => {
@@ -126,19 +135,53 @@ export class WordIndex {
         return [[[choice ? choiceMark(key, String(value)) : pointsMark(String(value))]]];
       });
       const asked = [[[[typeMark(type.key)]]], ...marks, ...every];
-      return (before, limit) => {
-        try {
-          // Closed or emptied while the search was letting others go first.
-          return this.#words && this.#low === 0 ? this.#words.find(asked, before, limit) : undefined;
-        } catch {
-          this.#drop();
-          return undefined;
-        }
+      return this.#asking(asked);
+    } catch {
+      this.#drop();
+      return undefined;
+    }
+  }
+
+  // The same for finding one by its name (find.ts), and `name` is all that was typed. `whole` could be called exactly that and `some`
+  // could have the words in their name. `nameless` don't have the field that would name them, so those could be called anything.
+  // Undefined also for a type that's called by something long.
+  named(type: TypeRecord, words: readonly string[], name: string): { whole: Asking; some: Asking; nameless: Asking } | undefined {
+    try {
+      const by = namingField(type);
+      if (!by || !this.#ready()) return undefined;
+      const filled = [[[typeMark(type.key)]], [[filledMark(by.key)]]].map((way) => [way]);
+      const every = words.flatMap((word): Way[][] => {
+        const parts = piecesOf(word).map((piece) => this.#with(piece, false, this.#allNamed)).filter((some) => some.length <= MOST_WORDS);
+        if (parts.length === 0) return [];
+        return [[...(parts.every((some) => some.length > 0) ? [parts.map((some) => some.map(nameMark))] : []), [[LONG_NAME_MARK]]]];
+      });
+      return {
+        whole: this.#asking([...filled, [[[wholeMark(name)]]]]),
+        some: this.#asking([...filled, ...every]),
+        nameless: this.#asking([[[[typeMark(type.key)]]]], filledMark(by.key)),
       };
     } catch {
       this.#drop();
       return undefined;
     }
+  }
+
+  // What was saved a moment ago is put in first. If that's a lot, it's for the background.
+  #ready(): boolean {
+    for (let tries = 0; this.#words && this.#keepUp(); tries++) if (tries === 3) return false;
+    return this.#words !== undefined && this.#low === 0;
+  }
+
+  #asking(every: readonly (readonly Way[])[], lacking?: string): Asking {
+    return (before, limit) => {
+      try {
+        // Closed or emptied while the search was letting others go first.
+        return this.#words && this.#low === 0 ? this.#words.find(every, before, limit, lacking) : undefined;
+      } catch {
+        this.#drop();
+        return undefined;
+      }
+    };
   }
 
   #drop(): void {
@@ -153,8 +196,13 @@ export class WordIndex {
     this.#store.savesSeen();
     this.#words = new StoreWords();
     this.#low = Number.MAX_SAFE_INTEGER;
-    this.#all = '\n';
+    this.#forget();
+  }
+
+  #forget(): void {
+    this.#all = this.#allNamed = '\n';
     this.#known = new Set();
+    this.#knownNamed = new Set();
   }
 
   // Puts in what was saved, and takes out what's gone. Says whether there's more to do.
@@ -179,6 +227,7 @@ export class WordIndex {
     const texts: string[] = [];
     const formatted: string[] = [];
     const marks = [typeMark(type.key)];
+    const names: string[] = [];
     for (const { key, kind } of type.fields) {
       const stored = textIn(entry.data, key);
       if (stored === '') continue;
@@ -187,6 +236,9 @@ export class WordIndex {
       else if (kind === 'rich_text') formatted.push(stored);
       else if (kind === 'picture') texts.push((entry.data[key] as PictureRef).description ?? '');
       else if (kind !== 'yes_no') texts.push(kind === 'date_time' ? dayTimeShown(stored) : stored);
+      if (kind !== 'text' && kind !== 'number' && kind !== 'date' && kind !== 'date_time') continue;
+      if (kind === 'text') marks.push(filledMark(key));
+      names.push(texts.at(-1)!);
     }
     const words = new Set(piecesOf(folded(`${texts.join('\n')}\n${wordsOfRich(formatted.join('\n'))}`)));
     let fresh = '';
@@ -202,6 +254,14 @@ export class WordIndex {
       fresh += `${word}\n`;
     }
     this.#all += fresh;
+    for (const word of new Set(piecesOf(folded(names.join('\n'))))) {
+      marks.push(word.length > LONGEST_WORD ? LONG_NAME_MARK : nameMark(word));
+      if (word.length > LONGEST_WORD || this.#knownNamed.has(word)) continue;
+      const own = Buffer.from(word).toString();
+      this.#knownNamed.add(own);
+      this.#allNamed += `${own}\n`;
+    }
+    for (const name of names) marks.push(wholeMark(name));
     for (const mark of marks) words.add(mark);
     return { seq, words };
   }
@@ -241,8 +301,7 @@ export class WordIndex {
   }
 
   // The words there are with this in them, or that have it where a word ends: before a number counts too, see wantedFor.
-  #with(piece: string, ending = false): string[] {
-    const all = this.#all;
+  #with(piece: string, ending = false, all = this.#all): string[] {
     const found = new Set<string>();
     for (let at = all.indexOf(piece); at >= 0 && found.size <= MOST_WORDS; ) {
       const end = all.indexOf('\n', at);

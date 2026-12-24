@@ -705,7 +705,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // A form that saves to apps at once can't point at what isn't out.
     const unpublished = form.type.publishing === true && !form.bringing && form.putting === undefined;
     const current = form.failure?.current ?? (clash ? form.entry : undefined);
-    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, gone, unpublished });
+    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, gone, unpublished, index });
     // Whoever asked has left, or we're stopping.
     if (!pickers) return reply.hijack();
     const putting = form.putting !== undefined;
@@ -809,7 +809,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const total = countAll(type);
       // With one page of entries there's nothing to look for that isn't on it.
       const formed = narrowable(type).length > 0 && (total > LIST_SHOWN || words.length > 0 || isNarrowed(on));
-      const pickers = page && formed ? await pickersOf(store, type, { values: on.picked, finding, gone, unpublished: type.publishing }) : new Map();
+      const pickers = page && formed ? await pickersOf(store, type, { values: on.picked, finding, gone, unpublished: type.publishing, index }) : new Map();
       // Whoever asked has left, or we're stopping.
       if (!page || !pickers) return reply.hijack();
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;

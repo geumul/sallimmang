@@ -92,6 +92,14 @@ export function namesOf(store: Store, type: TypeRecord, entries: readonly Entry[
   });
 }
 
+// The text field that names an entry of this type, when it's filled: then a field before it does, a number or a date, or it does itself.
+// Undefined when a longer one comes first, and that may be all of an article.
+export function namingField(type: TypeRecord): FieldDef | undefined {
+  const first = type.fields.find((field) => !field.hidden && TEXTS.has(field.kind));
+  return first?.kind === 'text' ? first : undefined;
+}
+const TEXTS = new Set(['text', 'long_text', 'rich_text']);
+
 // The text of every filled field of its own that could name an entry, in field order, choices last.
 function ownNames(type: TypeRecord, entry: Entry, most: number): { kind: string; text: string }[] {
   // A yes or no is an answer, not a name: an entry called "false" would tell nobody anything. A reference is an id, and
