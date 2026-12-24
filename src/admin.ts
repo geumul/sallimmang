@@ -90,7 +90,7 @@ import {
 } from './admin-deleted.ts';
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
-import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
+import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { addPublished, addWaiting, bringBack, saveAndPublish, saveWaiting, throwAway } from './publishing.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
@@ -733,13 +733,20 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // A form that saves to apps at once can't point at what isn't out.
     const unpublished = form.type.publishing === true && !form.bringing && form.putting === undefined;
     const current = form.failure?.current ?? (clash ? form.entry : undefined);
-    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, gone, unpublished, index });
-    // Whoever asked has left, or we're stopping.
-    if (!pickers) return reply.hijack();
     const putting = form.putting !== undefined;
-    const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     // Only the entry's own page leads to them.
     const own = form.entry && !form.bringing && !putting;
+    // Without marks there's nothing to merge by, so no buttons that would.
+    let publishing =
+      own && form.marks
+        ? publishingOf(reply.request, form.type, form.entry!.id)
+        : !form.entry && form.type.publishing
+          ? { waiting: 0, apps: {}, boxes: new Map() }
+          : undefined;
+    const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, apps: publishing?.apps, gone, unpublished, index });
+    // Whoever asked has left, or we're stopping.
+    if (!pickers) return reply.hijack();
+    const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     const earlier = own
       ? store.listSaves(form.type.key, form.entry!.id).length > 0 ||
         (form.type.publishing === true && store.listThrown(form.type.key, form.entry!.id).length > 0)
@@ -748,13 +755,6 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
     if (scriptsOf(form.type, pickers).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
-    // Without marks there's nothing to merge by, so no buttons that would.
-    let publishing =
-      own && form.marks
-        ? publishingOf(reply.request, form.type, form.entry!.id)
-        : !form.entry && form.type.publishing
-          ? { waiting: 0, apps: {}, boxes: new Map() }
-          : undefined;
     // What's waiting, as the page was opened on it, goes along with a form that's handed back, as the version does.
     // Publish would otherwise send out what was saved meanwhile and isn't on the screen.
     // A form from before publishing was on came with nothing waiting.
@@ -1405,13 +1405,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (unpublished) {
       // A new one's page sends `w`. With a version, it's a page from when this was published, and that's another entry's.
       const w = sent.get('w');
-      if (store.deleteNewEntry(type.key, unpublished.id, w === null ? Number.NaN : Number(w), writerOf(request)).ok) {
-        return reply.redirect(deleted, 303);
-      }
-      const about = { stale: true as const };
+      const result = deleteNewEntry(store, type.key, unpublished.id, w === null ? Number.NaN : Number(w), writerOf(request));
+      if (result.ok) return reply.redirect(deleted, 303);
+      const about = result.reason === 'pointed-at' ? { pointed: result.groups } : { stale: true as const };
       return sendHtml(reply, 422, entryDeletePage(type, unpublished, 0, about));
     }
-    const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request));
+    const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request), true);
     if (result.ok) return reply.redirect(deleted, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);

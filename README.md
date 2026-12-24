@@ -246,7 +246,7 @@ Anything after the `?` that a request doesn't take is refused, so a `?dry_run=tr
 The same goes for a body on a delete: send none.
 
 A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
-that something points at can't be deleted: that's a 409, and the message names what points at it. In the admin, pick
+that something points at, published or not, can't be deleted: that's a 409, and the message names what points at it. In the admin, pick
 **Reference** as the field's kind, then the other type under **Points at**; in a [type file](#the-same-type-on-another-sallimmang)
 it's `"kind": "reference"` and `"target": "person"`, the other type's key. On the entry form the field is a dropdown of
 those entries by name. When there are more than 200 of them, it's a box instead: type words from the name and press

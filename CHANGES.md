@@ -7,6 +7,10 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 9, the same as 0.7.0.
 
+- An entry can't be deleted while something that isn't published yet points at it, the same as for what's published. It could, and then the
+  next **Publish** took the writer, say, off a story that was out. If that happened before you updated, the story says so when you open it,
+  and doesn't publish until somebody picks another or No answer yet.
+- With more than 200 to pick from, `Apps still get` under a changed box says the name, not a long id.
 - Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
 - A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
   quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
@@ -14,6 +18,8 @@ File layout: 9, the same as 0.7.0.
   nowhere.
 - Where there are more than 20 writers, or anything else, to pick from, you type part of a name and press the one you mean. Without
   JavaScript it's the list or Find, as before.
+- When **No two the same** can't be ticked yet, the page lists each doubled value with links to the entries that have it. Bringing back a
+  deleted entry says which other entry has its value now.
 - The fields of a type can be moved up and down, from its page. The form and the list have them in that order, and it decides what
   entries are called, which the page says.
 
@@ -35,7 +41,6 @@ File layout: 9, the same as 0.6.0.
 - A text field can have an example, on its type's page. It's shown in the box while the box is empty, and is never saved as the answer.
 - A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is
   refused, and told which entry. Ticking it takes spaces off the ends of the values that are there, and is refused if two are the same.
-  A refused tick lists each doubled value with the entries that hold it, as links. Bringing back a removed entry says which other entry holds its value.
 - A type file with a note, an example or a **No two the same** field in it doesn't load in 0.6.0.
 
 ## 0.6.0

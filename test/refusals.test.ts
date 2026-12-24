@@ -643,6 +643,15 @@ async function collect(t: TestContext): Promise<string> {
     assert.ok(waits.ok);
     const id = '11111111-1111-4111-8111-111111111111';
     say('Publishing one that points at it', await admin('POST', '/admin/types/menu/entries', { form: { id, w: '0', f_title: 'Lunch', f_dish: waits.id, publish: '1' } }));
+    const lunch = addWaiting(store, 'menu', { title: 'Lunch', dish: waits.id });
+    assert.ok(lunch.ok);
+    say('Deleting it while another one that is not published points at it', await admin('POST', `/admin/types/dish/entries/${waits.id}/delete`, { form: { w: String(waits.waiting!.version) } }));
+    const gone = addWaiting(store, 'dish', { title: 'Rice' });
+    assert.ok(gone.ok);
+    const dinner = addWaiting(store, 'menu', { title: 'Dinner', dish: gone.id });
+    assert.ok(dinner.ok);
+    assert.ok(store.deleteNewEntry('dish', gone.id, gone.waiting!.version).ok);
+    say('Publishing one that points at something deleted in the meantime', await admin('POST', `/admin/types/menu/entries/${dinner.id}`, { form: { version: '0', w: String(dinner.waiting!.version), m_title: markOf('Dinner'), f_title: 'Dinner', m_dish: markOf(gone.id), f_dish: gone.id, publish: '1' } }));
     say('Pasting a row that points at it', await admin('POST', '/admin/types/menu/entries/paste', { form: { id, text: 'Title\tDish\nLunch\tDal' } }));
     const type = store.getType('dish')!;
     say('Unticking publishing while it waits', await admin('POST', '/admin/types/dish', { form: { version: String(type.version), label: 'Dish', from_0: 'title', label_0: 'Title', kind_0: 'text' } }));

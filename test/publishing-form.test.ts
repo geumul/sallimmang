@@ -254,3 +254,17 @@ test('a number written another way is not a change, so the page that comes back 
   assert.equal(back.status, 422);
   assert.deepEqual([boxesOf(back.page).f_price, boxesOf(back.page).f_name], ['15', 'Daal']);
 });
+
+// Over 200 to pick from there's no dropdown with every name in it (#277).
+test('what apps get of a reference is said by name, also where there are too many for a dropdown', async (t) => {
+  const { store, send, add } = await shop(t);
+  assert.ok(createType(store, { label: 'Cook', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
+  const menu: FieldChange[] = [{ label: 'Name', kind: 'text', required: true }, { label: 'Chef', kind: 'reference', required: false, target: 'cook' }];
+  assert.ok(createType(store, { label: 'Menu', fields: menu, publishing: true }).ok);
+  const [ana, ben] = store.transaction(() => Array.from({ length: 250 }, (_, i) => add('cook', { name: i === 0 ? 'Ana' : i === 1 ? 'Ben' : `Cook ${i}` })));
+  const url = `/admin/types/menu/entries/${add('menu', { name: 'Lunch', chef: ana!.id }).id}`;
+  const open = async () => (await send('GET', url)).page;
+
+  assert.equal((await send('POST', url, { ...boxesOf(await open()), f_chef: ben!.id })).status, 303);
+  assert.match(await open(), /Apps still get Ana\. Changed by the admin\./);
+});
