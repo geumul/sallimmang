@@ -15,7 +15,7 @@ File layout: 12. Opening it adds one column to the table of types and an index o
 - An entry form asks before it's left with something typed or picked on it: a reload, a closed tab or a link like **Writing**. Saving
   doesn't ask, and a form nobody typed in doesn't either. A form that's back after a refused save, or **Update the lists**, always asks. It needs JavaScript on, as the box and the calendar do.
 - **Writing** lists **Not published yet**: the five newest changes that aren't published, of every kind, with who changed them and when. It's not there when nothing is waiting. Each kind shows how many entries it has.
-- **Writing** lists **You saved last**: your five newest saves, of every kind, with what's not published yet counted as a save. On the server password it's **Saved last**, everyone's. It's not there when nothing was saved.
+- **Writing** lists **You saved last**: your five newest saves, of every kind, with what's not published yet counted as a save. What's already under **Not published yet** isn't listed again. On the server password it's **Saved last**, everyone's. It's not there when nothing was saved.
 
 ## 0.9.0
 
