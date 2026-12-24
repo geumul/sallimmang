@@ -405,6 +405,13 @@ async function collect(t: TestContext): Promise<string> {
     say('A note that goes on too long', set.ok ? '' : set.message);
   }
 
+  section('Admin: the order of fields');
+  {
+    const { admin, store } = await world(t);
+    withRecipe(store);
+    say('The type changed since the page was opened, or a button was pressed twice', await admin('POST', '/admin/types/recipe/order', { form: { version: '9', down: 'title' } }));
+  }
+
   section('Admin: turning long text into formatted text');
   {
     const { admin, store } = await world(t);

@@ -94,7 +94,8 @@ import { markOf } from './marks.ts';
 import { addPublished, addWaiting, bringBack, saveAndPublish, saveWaiting, throwAway } from './publishing.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
 import { entriesAsCsv } from './export-csv.ts';
-import { cut, entryName, listNames, textIn } from './entry-name.ts';
+import { calledAfter, cut, entryName, listNames, textIn } from './entry-name.ts';
+import { orderPage } from './admin-order.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
 import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
@@ -135,7 +136,7 @@ import type { WordIndex } from './word-index.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { beforeFormatting } from './before-formatting.ts';
-import { changeType, createType, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
+import { changeType, createType, moveField, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
 // What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, an entry's or the one over a list,
 // and on an entry's with many to pick a name from (#238), and then only ours.
@@ -555,6 +556,24 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const filled = type.fields.filter((field) => field.hidden && store.countValues(type.key, field.key) > 0);
     return { ...draft, filled: new Set(filled.map((field) => field.key)) };
   }
+
+  app.get<{ Params: { key: string }; Querystring: { moved?: string; before?: string } }>('/types/:key/order', OWNER, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    return sendHtml(reply, 200, orderPage(type, { moved: request.query.moved, before: request.query.before }));
+  });
+
+  app.post<{ Params: { key: string } }>('/types/:key/order', OWNER, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const sent = formOf(request);
+    const way = sent.has('up') ? 'up' : 'down';
+    const key = sent.get(way) ?? '';
+    const result = moveField(store, type.key, key, way, versionSent(sent));
+    if (!result.ok) return sendHtml(reply, 422, orderPage(type, { refusal: result.message }));
+    const before = calledAfter(type)?.key;
+    return reply.redirect(`/admin/types/${type.key}/order?${new URLSearchParams({ moved: key, ...(before !== calledAfter(result.type)?.key && before !== undefined && { before }) })}`, 303);
+  });
 
   // Removing the values of a removed field. It asks first, like deleting an entry.
 
