@@ -7,7 +7,7 @@ import type { Opens, Store, Token, TokenAccess, Writer } from './store.ts';
 // `types` has to be said: there's no default to forget.
 export function issueToken(
   store: Store,
-  options: { name: string; access: TokenAccess; types: Opens; by?: Writer },
+  options: { name: string; access: TokenAccess; preview?: boolean; types: Opens; by?: Writer },
 ): { secret: string; token: Token } {
   const secret = `slm_${randomBytes(32).toString('base64url')}`;
   const token = store.createToken({ ...options, hash: hashOf(secret) });
