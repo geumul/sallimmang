@@ -127,7 +127,7 @@ test('a refused new type comes back with what was typed, and the message says wh
     form: { type_label: '<i>Soup</i>', new_label_0: '살림', new_kind_0: 'text' },
   });
   assert.equal(res.statusCode, 422);
-  assert.match(res.body, /one can&#39;t be made from &quot;살림&quot;/);
+  assert.match(res.body, /none can be made from &quot;살림&quot;/);
   assert.match(res.body, /value="&lt;i&gt;Soup&lt;\/i&gt;"/);
   assert.match(res.body, /value="살림"/);
   assert.equal(res.body.includes('<i>Soup</i>'), false);

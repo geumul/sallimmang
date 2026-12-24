@@ -47,7 +47,7 @@ test('five courses go in with one save, and the two that need a key come back as
   const { store, send } = await setUp(t);
   const refused = await send('POST', '/admin/types', { type_label: 'Meal', new_label_0: 'Course', new_kind_0: 'choice', 'choice-lines-new-0': COURSES.join('\n') });
   assert.equal(refused.statusCode, 422);
-  assert.match(refused.body, /Not saved yet\. .*can&#39;t be made from &quot;밥&quot;, &quot;국&quot;\./);
+  assert.match(refused.body, /Not saved yet\. .*none can be made from &quot;밥&quot;, &quot;국&quot;\./);
   // Each has one filled in, so pressing again is enough.
   assert.match(refused.body, /id="choice-addkey-new-0-3"[^>]*value="choice_1"/);
   assert.match(refused.body, /id="choice-addkey-new-0-4"[^>]*value="choice_2"/);

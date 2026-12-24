@@ -565,8 +565,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const shown = names.slice(0, 6).map((name) => `"${name}"`).join(', ') + (names.length > 6 ? ` and ${names.length - 6} more` : '');
     const one = names.length === 1;
     const message =
-      `Not saved yet. Programs ask for things by a key, and one can't be made from ${shown}. ` +
-      `We've put one in ${one ? 'its' : 'each'} Key box: press ${draft.current ? 'Save changes' : 'Make type'} again to use ${one ? 'it' : 'them'}, or type your own first. ` +
+      `Not saved yet. Programs use keys, which start with a letter from a to z, and none can be made from ${shown}. ` +
+      `${one ? 'Its' : 'Each'} Key box has one filled in: press ${draft.current ? 'Save changes' : 'Make type'} again to keep ${one ? 'it' : 'them'}, or type your own first. ` +
       (draft.current?.hasEntries
         ? `${one ? "It can't" : "They can't"} change after that.`
         : `${one ? 'It' : 'They'} can't change once the type has its first entry.`);
