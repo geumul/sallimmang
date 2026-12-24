@@ -3,12 +3,12 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## 0.11.0
+## Not released yet
 
 File layout: 14, the same as 0.11.0.
 
-- **`SALLIMMANG_URL`** says where your website's visitors reach sallimmang, for the addresses of pictures in formatted text. Set it if your
-  site reads the API at another one, such as `http://127.0.0.1:3000`.
+- **`SALLIMMANG_URL`** says where your website's visitors reach sallimmang, for the addresses of pictures in formatted text.
+  Set it if your site reads the API at another one, such as `http://127.0.0.1:3000`.
 
 ## 0.11.0
 
