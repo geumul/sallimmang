@@ -171,6 +171,21 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .rich .pasted:not(:empty) { margin-top: 0.25rem; }
 .sheet .rich span[id$=-error] { display: block; }
 .rich span[id$=-marks] { color: var(--muted); font-size: 0.9rem; }
+/* A date box, and the month that calendar.ts puts under it. */
+.dated { margin: 1em 0; }
+.dated .opener { margin-top: 0.35rem; }
+.dated .picked { display: block; color: var(--muted); font-size: 0.9rem; }
+.calendar { max-width: 19.25rem; margin-top: 0.5rem; }
+.calendar .month { display: flex; align-items: center; justify-content: space-between; }
+.calendar .month button { justify-content: center; min-width: 2.75rem; padding: 0; }
+.calendar table { width: 100%; margin-top: 0.25rem; table-layout: fixed; border-spacing: 0; }
+.calendar th { padding: 0.25rem 0; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
+.calendar td { padding: 0; }
+.calendar td[data-day] { box-sizing: border-box; height: 2.75rem; border: 2px solid transparent; border-radius: 6px; text-align: center; cursor: pointer; }
+/* Above its neighbours, or the next day paints over the ring. */
+.calendar td:focus-visible { position: relative; }
+.calendar td[aria-current=date] { border-color: var(--edge); font-weight: 700; text-decoration: underline; }
+.calendar td[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 /* A white sheet for what a person fills in or reads through. */
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }

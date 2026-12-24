@@ -48,7 +48,6 @@ import {
   entryListPage,
   filledAs,
   formattedIn,
-  hasScript,
   formattedKeys,
   inMarks,
   lineEndings,
@@ -58,6 +57,7 @@ import {
   findingIn,
   handedBack,
   pickersOf,
+  scriptsOf,
   marksOf,
   clashedIn,
   type Publishing,
@@ -129,7 +129,7 @@ import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadRes
 import { beforeFormatting } from './before-formatting.ts';
 import { changeType, createType, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
-// What a page may load. No script, but on a form with formatted text in it (#209), and then only one of ours.
+// What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, and then only ours.
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
 const SCRIPT_POLICY = `${POLICY}; script-src 'self'`;
 
@@ -711,7 +711,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       : false;
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
-    if (hasScript(form.type)) reply.header('content-security-policy', SCRIPT_POLICY);
+    if (scriptsOf(form.type).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
     // Without marks there's nothing to merge by, so no buttons that would.
     let publishing =
       own && form.marks
@@ -1615,7 +1615,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?back=cleared`, 303);
   });
 
-  // The script of the box for formatted text. Its address changes with what's in it.
+  // The scripts of an entry form. Their address changes with what's in them.
   app.get<{ Params: { mark: string; file: string } }>('/script/:mark/:file', EDITOR, async (request, reply) => {
     const { mark, file } = request.params;
     const script = mark === SCRIPT_MARK ? files.get(file) : undefined;

@@ -10,6 +10,7 @@ File layout: 9, the same as 0.6.0.
 - A search takes a few milliseconds, also for a word that's nowhere: with 60,000 long articles that was 2 seconds. After a start it's
   as slow as before for a while, a minute or two with that many, while sallimmang makes a list of the words. That list is in a temporary
   file, about a fifteenth of the size of yours, and it's gone when sallimmang stops.
+- A date box has a **Pick a day** button under it, which opens a calendar. Typing works as before.
 - A field can have a note, on its type's page. It's shown under the label to whoever fills it in.
 - A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is
   refused, and told which entry. Ticking it takes spaces off the ends of the values that are there, and is refused if two are the same.

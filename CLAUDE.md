@@ -115,10 +115,11 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   list is missing something: add that to the list. Only what asks the database lives elsewhere. `test/field-settings.test.ts` asks
   each one the same things.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
-- The admin works without a script. The one there is, `src/box.ts` (#209), makes a box with buttons out of the plain one for
-  formatted text, with `rich-text.ts` itself in the browser. `src/served` is those files with their types taken off: after a
-  change to one, run `node src/script.ts`, a test says so. Only a page with that box on it may run a script. What the browser's
-  editing makes in there is never trusted, `blocksIn` reads whatever it is.
+- The admin works without a script. An entry form may run ours, and no other page has any: `src/box.ts` (#209) makes a box
+  with buttons out of the plain one for formatted text, with `rich-text.ts` itself in the browser, and `src/calendar.ts` (#238)
+  puts a calendar under a date box. `src/served` is those files with their types taken off: after a change to one, run
+  `node src/script.ts`, a test says so. What the browser's editing makes in the box is never trusted, `blocksIn` reads whatever
+  it is.
 - `test/browser` walks the admin in the installed Google Chrome (`npm run test:browser`), only for what a browser
   alone can break (#138). One that goes red for nothing twice comes out until somebody knows why. No retries. A new
   admin page goes on the list in the first walk.
