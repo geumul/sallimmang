@@ -856,7 +856,9 @@ function notice(form: EntryForm): Html | '' {
     form.back === 'thrown' && form.entry && form.bringable !== undefined
       ? bringBackForm(form.type.key, form.entry.id, form.bringable, 'Bring them back')
       : '';
-  return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>${form.moved ?? ''}${back}</div>`;
+  // Seeing it on the site is what comes next after a save that isn't published, and the other link is below the whole form.
+  const preview = form.back === 'unpublished' && form.entry ? previewLine(form.type, form.entry) : '';
+  return html`<div role="status" tabindex="-1" autofocus><p>${said}</p>${form.moved ?? ''}${back}${preview}</div>`;
 }
 
 // Which columns were read as marks when the pasted rows were shown. Turned into formatted text since (#212), a column that was
@@ -1033,7 +1035,7 @@ ${
 // and a new entry isn't saved yet, so it has no link.
 function previewLine(type: TypeRecord, entry: Entry | undefined): Html {
   if (!type.publishing || !type.previewAddress) return html``;
-  if (!entry) return html`<p class="quiet">Not there yet: save it, then you can preview it.</p>`;
+  if (!entry) return html`<p class="quiet">You can preview it once it's saved.</p>`;
   return html`<p><a href="${previewLinkOf(type.previewAddress, entry.id)}" target="_blank" rel="noopener">Preview what's saved (opens in a new tab)</a></p>`;
 }
 
