@@ -149,6 +149,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 - To release: put the number in `package.json` and over that section, run `node test/fixtures/make-release.ts`, merge, tag
   that commit `v<number>`, and make the GitHub release from the tag. The README downloads `sallimmang.tar.gz` from the
   latest one, so attach it: `git archive --prefix=sallimmang/ -o sallimmang.tar.gz v<number>`.
+  Before tagging, look at the `ci` run on main: the Mac quickstart only runs there (#311). "Not acquired by Runner" is
+  GitHub out of Macs, so rerun it.
 - `test/release.test.ts` opens the file of every release there's been, and asks its API what it was asked then. The files
   in `test/fixtures` are never made again.
 - The README is the quickstart, one API example and links (#305). A new feature gets a line there at most, and the rest goes in

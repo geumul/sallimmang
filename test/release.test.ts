@@ -17,6 +17,7 @@ import { publish, bringBack } from '../src/publishing.ts';
 import { linkFor, logIn, mayBeInAs } from '../src/people.ts';
 import { openStore, SCHEMA_VERSION, type Writer } from '../src/store.ts';
 import { VERSION } from '../src/version.ts';
+import { linesByVersion } from './fixtures/changes.ts';
 
 const FIXTURES = fileURLToPath(new URL('fixtures/', import.meta.url));
 const releases = readdirSync(FIXTURES).flatMap((name) => name.match(/^(\d+\.\d+\.\d+(-[a-z]+)?)\.db$/)?.[1] ?? []);
@@ -173,4 +174,16 @@ test('the list of changes starts with what is in this version, and says which la
   const heading = newest.split('\n')[0]!;
   assert.ok(heading === VERSION || heading === 'Not released yet', `"${heading}" is neither ${VERSION} nor "Not released yet"`);
   assert.match(newest, new RegExp(`^File layout: ${SCHEMA_VERSION}[.,]`, 'm'), `say "File layout: ${SCHEMA_VERSION}." under "${heading}"`);
+});
+
+// A branch that was open over a release brings its line in under that release, and git says nothing (#308's did).
+test('nothing new is listed under a version that is out', () => {
+  const changes = readFileSync(new URL('../CHANGES.md', import.meta.url), 'utf8');
+  const were = JSON.parse(readFileSync(join(FIXTURES, 'changes.json'), 'utf8')) as Record<string, number>;
+  const are = Object.fromEntries(linesByVersion(changes));
+  delete are['Not released yet'];
+  for (const [version, lines] of Object.entries(are)) {
+    assert.equal(lines, were[version], `${version} came out with ${were[version]} changes in CHANGES.md and now it lists ${lines}. A new one goes under "## Not released yet"`);
+  }
+  assert.deepEqual(Object.keys(are), Object.keys(were), 'every version that came out is listed, the newest first');
 });
