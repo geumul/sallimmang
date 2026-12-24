@@ -5,14 +5,18 @@ one deep water colour for what you can press, and the same water across the top 
 it. Light and dark follow the computer.
 
 The styles are one constant, `CSS` in `src/admin-pages.ts`. Use what's there before adding to it. No framework, nothing
-fetched from elsewhere, and the computer's own fonts: its serif for headings and the names of things. No JavaScript, but for the box formatted text is written in (`src/box.ts`),
-and that's a plain box without it.
+fetched from elsewhere, and the computer's own fonts: its serif for headings and the names of things. Every page works without JavaScript. Three things have a script on top (`src/box.ts`,
+`src/calendar.ts`, `src/names.ts`): the box formatted text is written in, the calendar under a date, and typing a name where there
+are many to pick from.
 
 - **Colours** are the named ones on `:root`, set twice: light and dark. A rule that writes its own colour is wrong in
   one of them.
 - **The mark** is a keepnet with one fish in it (`src/admin-icons.ts`): in the header beside the name, and without its
   mesh in the browser's tab.
 - **Icons** are few, drawn in `src/admin-icons.ts`, and always beside their words, never instead of them.
+- **Two places.** **Writing** is everybody's first page: a New button for each kind, then the box that looks in everything.
+  **Setup** is the owners': types, loading and saving them, people and tokens. A new admin page belongs to one of them, and the
+  header marks which (`inSetup`).
 - **Where you are** is underlined and bold in the header, and said with `aria-current`.
 - **Buttons** are outlined unless marked `class="main"`, which fills them. `main` is for the one button that carries the
   page's task on: save, make, load, log in, send again. Deleting, removing, logging out and anything that
@@ -30,7 +34,7 @@ and that's a plain box without it.
   to write something is muted, and what's wrong with a box is under it in the refusal's colour.
 - **Finding an entry** is one box over the list (`class="find"`), there once the entries take more than one page. What it
   came to is a line under it that takes the keyboard, without a ring.
-- **Looking in every type** is the same box on the home page, never in the header. It shows a few of each type, and the rest is in that
+- **Looking in every type** is the same box on **Writing**, never in the header. It shows a few of each type, and the rest is in that
   type's own list (`admin-everything.ts`).
 - **Narrowing a list** (`admin-narrow.ts`) is one form with that box and one `Find`. What it can be narrowed by is in a closed fold under
   the box. What's on is under the line, each a link that takes it off (`class="on"`), and all of it is in the address.
