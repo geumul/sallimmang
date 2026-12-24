@@ -1390,6 +1390,23 @@ export class Store {
     return rows.map((row) => row.entry);
   }
 
+  countUnpublished(type: string): number {
+    const row = this.#db.prepare('SELECT count(*) AS n FROM unpublished AS u JOIN entry AS e ON e.id = u.entry WHERE e.type = ?').get(type) as { n: number };
+    return row.n;
+  }
+
+  // The same with their marks, a page at a time. `after` is the `next` of the page before.
+  listUnpublished(type: string, options: { limit: number; after?: number }): { unpublished: { entry: Entry; mark: Unpublished }[]; next: number | null } {
+    const rows = this.#db
+      .prepare('SELECT u.entry AS id, u.n AS n FROM unpublished AS u JOIN entry AS e ON e.id = u.entry WHERE e.type = ? AND u.n > ? ORDER BY u.n LIMIT ?')
+      .all(type, options.after ?? 0, options.limit + 1) as { id: string; n: number }[];
+    const shown = rows.slice(0, options.limit);
+    return {
+      unpublished: shown.map(({ id }) => ({ entry: this.getEntry(type, id)!, mark: this.getUnpublished(id)! })),
+      next: rows.length > options.limit ? shown.at(-1)!.n : null,
+    };
+  }
+
   // False if it was off already, and then the mark that's there stays, with its name and time. A time to go out (#225) is taken
   // off either way: whoever says so wants it off the site, also at six.
   markUnpublished(id: string, by: Writer | null): boolean {

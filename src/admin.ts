@@ -99,7 +99,7 @@ import { notPut, removeSavesPage, saveGonePage, savePage, savesListPage, type Ap
 import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type Merged, type SentBox } from './entries.ts';
 import { markOf, valueMark } from './marks.ts';
 import { addPublished, addWaiting, bringBack, fixPublished, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish, type Seen as SeenEntry } from './publishing.ts';
-import { emptiedBy, publishAgainPage, unpublishPage, type Off } from './admin-unpublish.ts';
+import { emptiedBy, publishAgainPage, unpublishedListPage, unpublishPage, type Off } from './admin-unpublish.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { calledAfter, cut, entryName, listNames, textIn } from './entry-name.ts';
@@ -879,16 +879,17 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string; unpublished?: string; after?: string } }>(
     '/types/:key/entries',
     EDITOR,
     async (request, reply) => {
       const type = store.getType(request.params.key);
       if (!type) return sendHtml(reply, 404, notFoundPage());
       // The cursor is the `next` of the page before; anything else is not a cursor, so the newest page is shown.
-      const before = /^\d+$/.test(request.query.before ?? '') ? Number(request.query.before) : undefined;
-      const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
+      const cursor = (text: string | undefined) => (/^\d+$/.test(text ?? '') && Number.isSafeInteger(Number(text)) ? Number(text) : undefined);
+      const safe = cursor(request.query.before);
       if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe));
+      if (type.publishing && request.query.unpublished === '1') return sendHtml(reply, 200, shownUnpublished(type, cursor(request.query.after)));
       // The form over the list says what to look for in its own names. That's an address to keep, once nothing's left to pick.
       let sent = new URLSearchParams(request.url.split('?').slice(1).join('?'));
       let finding: Finding | undefined;
@@ -932,6 +933,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         words,
         first: safe === undefined,
         waiting: type.publishing ? store.countWaiting(type.key) : 0,
+        unpublished: type.publishing ? store.countUnpublished(type.key) : 0,
         others: store.listTypes().length > 1,
       };
       const undated = on.by && words.length === 0 ? countWithout(store, type, on.by.key, on.where.filter(({ key }) => key !== on.by!.key)) : 0;
@@ -1334,6 +1336,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return { id: one.id, name: names[i]!, at: one.at, by: last?.by ?? null, fields: changed, neverOut: entries[i]!.version === 0, off: store.getUnpublished(one.id) !== undefined };
     });
     return waitingListPage(type, rows, store.countWaiting(type.key), next);
+  }
+
+  // The ones that are off the site (#365), by the name they were last out with, as in the list of all.
+  function shownUnpublished(type: TypeRecord, after: number | undefined): Html {
+    const { unpublished, next } = store.listUnpublished(type.key, { limit: LIST_SHOWN, after });
+    const names = listNames(store, type, unpublished.map(({ entry }) => entry), 'every');
+    const rows = unpublished.map(({ entry, mark }, i) => ({ id: entry.id, name: names[i]!, mark, waiting: store.getWaiting(type.key, entry.id) !== undefined }));
+    return unpublishedListPage(type, rows, store.countUnpublished(type.key), next);
   }
 
   // The fields with something waiting, and the entry with that on top.
