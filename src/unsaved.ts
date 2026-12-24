@@ -144,7 +144,7 @@ function landed(person: string): void {
   const here = new URL(location.href);
   const at = here.searchParams;
   const own = /\/entries\/([^/]+)$/.exec(here.pathname)?.[1];
-  const saved = at.get('added') ?? (at.has('saved') || ['unpublished', 'published'].includes(at.get('back') ?? '') ? own : undefined);
+  const saved = at.get('added') ?? (at.has('saved') || ['unpublished', 'published', 'again', 'againSaved'].includes(at.get('back') ?? '') ? own : undefined);
   if (saved === undefined) return;
   for (const key of keptKeys()) {
     const kept = readKept(key);

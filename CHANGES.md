@@ -7,6 +7,12 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 15. Nothing changes from 0.12.0: the file opens as it did.
 
+- **Unpublish**, on a type that lets people save without publishing: apps stop getting an entry and its pictures at once, and it all
+  stays in the admin to edit. Only **Publish** puts it back, and it asks first ([how](docs/using.md)). A site that keeps its own copy of
+  a page has to be looked at. What points at it reads as `null` meanwhile, also where it's Required, so check that your site
+  can take that. A script gets the code `unpublished` ([the API's docs](docs/api.md)).
+- On such a type, **Bring back** on a deleted entry no longer puts it on the site. It's unpublished until somebody presses
+  **Publish**. And **Put these values back** on an unpublished entry waits for **Publish** too.
 - In the admin, a picture in formatted text is a card in the box: its caption and what's in it are typed in the card, and
   **Remove picture** takes it out. A picture can't be added in the box yet, so for now it's still a line typed or sent by a script.
 - In formatted text, Ctrl+Z brings your words back after you've deleted them all, also if Backspace was pressed once too often.

@@ -1507,6 +1507,8 @@ export class Store {
         )
         .run(id, type, row.version + 1, this.#nextSeq(), row.created_seq, JSON.stringify(data), row.created, now(), ...columnsOf(by));
       this.#writeRefs(this.getType(type)!, id, data);
+      // Where publishing is on, only Publish puts something on the site, whoever deleted it and whenever (#295).
+      if (this.getType(type)!.publishing) this.markUnpublished(id, by);
       // Changed on the way back, what it was is an earlier save from now on. Unchanged, there's nothing to keep.
       if (sameData(row.data, data)) this.#db.prepare('DELETE FROM past WHERE n = ?').run(row.n);
       else {
@@ -2354,6 +2356,14 @@ function copyFirst(path: string, to: string): void {
         'To go on without a copy, start once without SALLIMMANG_COPY_TO.',
     );
   }
+}
+
+// Why a write didn't happen, for the person who pressed the button. Undefined when it's nothing they'd know what to do about.
+export function whyNotWritten(error: unknown): string | undefined {
+  const code = ((error as { errcode?: number } | null)?.errcode ?? 0) & 0xff;
+  if (code === 5) return 'another program was using the file';
+  if (code === 13) return 'the disk is full';
+  return undefined;
 }
 
 // SQLite's own words, then what the person starting the server can do about it.

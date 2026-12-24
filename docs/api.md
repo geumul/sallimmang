@@ -26,7 +26,8 @@ PATCH  /api/types/:type/entries/:id             { "version": 3, "data": { only w
 DELETE /api/types/:type/entries/:id?version=3
 ```
 
-A deleted entry isn't in the API any more. For 30 days it can be brought back in the admin.
+A deleted entry isn't in the API any more. For 30 days it can be brought back in the admin. If its type lets people save without
+publishing, it's back as an unpublished one (below) until somebody publishes it.
 
 An entry saved and never published isn't in it yet: it's in no list, and by id it's a 404, with a read and write token too.
 So a script that changes everything pointing at something, to split a section in two say, can't see or move these, and isn't

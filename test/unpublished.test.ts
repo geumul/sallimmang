@@ -1,4 +1,4 @@
-// Taking an entry off the site (#295). There's no button yet, so `unpublish` and `publish` are called as it will call them.
+// Taking an entry off the site (#295): the store and the API. The pages are in unpublish-page.test.ts.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -169,22 +169,26 @@ test('publish sends what is waiting, and only from a page that showed the mark t
   };
   assert.ok(saveWaiting(store, 'article', story.id, boxes('Gale'), shownOf).ok);
   assert.deepEqual(publish(store, 'article', story.id, { ...before, waiting: seen(story.id).waiting }), { ok: false, reason: 'stale' });
-  assert.deepEqual(saveAndPublish(store, 'article', story.id, boxes('Gale'), shownOf, { ...seen(story.id), unpublished: undefined }), {
-    ok: false,
-    reason: 'stale',
+  // On the form Publish only asks, whether or not the page showed the mark. What was typed is saved.
+  assert.deepEqual(saveAndPublish(store, 'article', story.id, boxes('Squall'), shownOf, { ...seen(story.id), unpublished: undefined }), {
+    ok: true,
+    asks: seen(story.id),
   });
+  assert.equal(store.getWaiting('article', story.id)!.data.title, 'Squall');
+  assert.ok(saveWaiting(store, 'article', story.id, boxes('Gale'), shownOf).ok);
   // Unpublished and published again in between: not the mark the page showed.
   const first = seen(story.id);
   assert.deepEqual(publish(store, 'article', story.id, first), { ok: true, id: story.id });
   off(get(story.id));
   assert.equal(get(story.id).data.title, 'Gale');
-  assert.deepEqual(saveAndPublish(store, 'article', story.id, boxes('Gale'), shownOf, { ...seen(story.id), unpublished: first.unpublished }), {
-    ok: false,
-    reason: 'stale',
-  });
-  // Nothing typed and nothing waiting: Publish still puts it back.
-  assert.deepEqual(saveAndPublish(store, 'article', story.id, boxes('Gale'), shownOf, seen(story.id)), { ok: true, already: false });
-  assert.equal(store.getUnpublished(story.id), undefined);
+  assert.deepEqual(publish(store, 'article', story.id, { ...seen(story.id), unpublished: first.unpublished }), { ok: false, reason: 'stale' });
+  // Nothing typed and nothing waiting: Publish still puts it back, once it's been asked.
+  assert.deepEqual(saveAndPublish(store, 'article', story.id, boxes('Gale'), shownOf, seen(story.id)), { ok: true, asks: seen(story.id) });
+  const last = seen(story.id);
+  assert.deepEqual(publish(store, 'article', story.id, last), { ok: true, id: story.id });
+  // A form that showed the mark, sent once it's out again: saved, and only saved.
+  assert.deepEqual(saveAndPublish(store, 'article', story.id, boxes('Gust'), shownOf, last), { ok: true, again: true, waiting: true });
+  assert.equal(get(story.id).data.title, 'Gale');
 });
 
 test('pressed twice it keeps the first mark, and only an entry of a type with publishing on has one', async (t) => {

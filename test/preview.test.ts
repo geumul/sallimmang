@@ -287,7 +287,7 @@ test('a random walk: the read token never sees what waits, and the preview token
     const back = new Back();
     try {
       store.transaction(() => {
-        if (publish(store, 'dish', id, { waiting: waiting.version, entry: store.getEntry('dish', id)?.version }).ok) {
+        if (publish(store, 'dish', id, { waiting: waiting.version, entry: store.getEntry('dish', id)?.version, unpublished: store.getUnpublished(id)?.n }).ok) {
           back.out = store.getEntry('dish', id);
         }
         throw back;
@@ -314,7 +314,7 @@ test('a random walk: the read token never sees what waits, and the preview token
       }
       case 'publish':
         quiet = false;
-        if (waiting) publish(store, 'dish', id, { waiting: waiting.version, entry: entry?.version });
+        publish(store, 'dish', id, { waiting: waiting?.version ?? 0, entry: entry?.version, unpublished: store.getUnpublished(id)?.n });
         break;
       case 'throw':
         if (waiting) throwAway(store, 'dish', id, waiting.version);
@@ -333,10 +333,8 @@ test('a random walk: the read token never sees what waits, and the preview token
       case 'restore': {
         const gone = store.getDeleted('dish', id);
         if (gone?.neverOut) store.bringBackNewEntry('dish', id, gone.entry.version);
-        else if (gone) {
-          quiet = false;
-          restoreEntry(store, 'dish', id, gone.entry.version, {});
-        }
+        // It's unpublished when it's back (#295), so apps are told nothing new.
+        else if (gone) restoreEntry(store, 'dish', id, gone.entry.version, {});
         break;
       }
       case 'add': {
@@ -365,6 +363,11 @@ test('a random walk: the read token never sees what waits, and the preview token
         continue;
       }
       assert.equal(got.status, 200, `step ${step} ${got.body}`);
+      const off = store.getUnpublished(each) !== undefined;
+      if (!now && off) {
+        assert.equal(got.json().unpublished, true, `step ${step}`);
+        continue;
+      }
       if (!now) {
         assert.equal(got.body, (await one(reader, each)).body, `step ${step}`);
         continue;
@@ -378,7 +381,7 @@ test('a random walk: the read token never sees what waits, and the preview token
         assert.deepEqual(previewed.entry.data[key] ?? null, sends.data[key] ?? null, `step ${step} ${key}`);
         if (key !== 'photo' && key !== 'story') assert.deepEqual(got.json().data[key], sends.data[key] ?? null, `step ${step} ${key}`);
       }
-      const differs = !live || type().fields.some(({ key }) => JSON.stringify(live.data[key] ?? null) !== JSON.stringify(sends.data[key] ?? null));
+      const differs = !live || off || type().fields.some(({ key }) => JSON.stringify(live.data[key] ?? null) !== JSON.stringify(sends.data[key] ?? null));
       assert.equal(got.json().unpublished ?? false, differs, `step ${step}`);
     }
   }
