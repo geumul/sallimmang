@@ -201,7 +201,7 @@ test('a long text apps still get is closed under its box', async (t) => {
   await press(await open(), 'publish', { f_story: story });
   await press(await open(), 'save', { f_story: 'New.' });
   const page = await open();
-  assert.match(page, /Apps still get an older text\. Changed by the admin\./);
+  assert.match(page, /Apps still get the published text\. Changed by the admin\./);
   assert.match(page, /<\/p><details><summary>Show the Story apps get<\/summary><div class="formatted">Old words/);
 });
 

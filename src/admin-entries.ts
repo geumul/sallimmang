@@ -1298,7 +1298,7 @@ function appsStill(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
   if (field.kind === 'rich_text' || (typeof said === 'string' && (said.length > 80 || said.includes('\n')))) {
     const text = formattedIn(field, apps) ?? linesOf(String(said));
     return {
-      line: html`${off ? '' : 'Apps still get an older text. '}${changed}`,
+      line: html`${off ? '' : 'Apps still get the published text. '}${changed}`,
       more: html`<details><summary>Show the ${field.label} ${off ? 'last published' : 'apps get'}</summary><div class="formatted">${text}</div></details>`,
     };
   }
