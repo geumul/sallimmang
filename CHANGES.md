@@ -8,7 +8,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 15. Nothing changes from 0.12.0: the file opens as it did.
 
 - **Unpublish**, on a type that lets people save without publishing: apps stop getting an entry and its pictures at once, and it all
-  stays in the admin to edit. Only **Publish** puts it back, and it asks first ([how](docs/using.md)). A site that keeps its own copy of
+  stays in the admin to edit. Only **Publish** puts it back, and it asks first, naming whose unfinished
+  changes would go with it ([how](docs/using.md)). A site that keeps its own copy of
   a page has to be looked at. What points at it reads as `null` meanwhile, also where it's Required, so check that your site
   can take that. A script gets the code `unpublished` ([the API's docs](docs/api.md)).
 - On such a type, **Bring back** on a deleted entry no longer puts it on the site. It's unpublished until somebody presses
