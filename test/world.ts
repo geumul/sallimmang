@@ -38,7 +38,7 @@ export async function world(t: TestContext) {
   });
 
   let cookie = '';
-  async function send(method: 'GET' | 'POST', url: string, form?: Record<string, string>) {
+  async function send(method: 'GET' | 'POST', url: string, form?: Record<string, string> | [string, string][]) {
     const headers: Record<string, string> = { host: HOST, origin: `http://${HOST}`, cookie };
     if (form) headers['content-type'] = 'application/x-www-form-urlencoded';
     const res = await app.inject({ method, url, headers, payload: form && new URLSearchParams(form).toString() });

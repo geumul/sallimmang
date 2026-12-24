@@ -134,7 +134,7 @@ test("it couldn't go: nothing of it is out, it says over what, and a save doesn'
   assert.match(said[0]!, /couldn't be published/);
   // A page from before six can't take it off, or nobody would see it.
   assert.notEqual(n, before.n);
-  assert.equal(takeTimeOff(store, id, before.n), false);
+  assert.deepEqual(takeTimeOff(store, id, before.n), { ok: false, reason: 'stale' });
 
   // What stopped it is gone. It stays where it is.
   assert.ok(updateEntry(store, 'story', id, store.getEntry('story', id)!.version, { price: 45 }).ok);
@@ -177,8 +177,8 @@ test('setting it is refused where Publish would be, when the time has passed, an
 
   // Moved, and the time it had is no time any more.
   timed(id, '2031-01-16T07:00');
-  assert.equal(takeTimeOff(store, id, n), false);
-  assert.equal(takeTimeOff(store, id, store.getTimed(id)!.n), true);
+  assert.deepEqual(takeTimeOff(store, id, n), { ok: false, reason: 'stale' });
+  assert.ok(takeTimeOff(store, id, store.getTimed(id)!.n).ok);
   assert.equal(store.getTimed(id), undefined);
   assert.equal(store.getWaiting('story', id)!.data.title, 'Storms');
 });

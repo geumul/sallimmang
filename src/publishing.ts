@@ -85,7 +85,7 @@ export function addPublished(store: Store, typeKey: string, sent: Data, id?: str
       const kept = addWaiting(store, typeKey, sent, id, by);
       // Nothing waiting: it was published already.
       if (!kept.ok || !kept.waiting) return kept;
-      const asking = later ? SOME_TIME : isTimed(store, kept.id) ? {} : undefined;
+      const asking = later ? { by: SOME_TIME } : isTimed(store, kept.id) ? {} : undefined;
       const done = publish(store, typeKey, kept.id, { waiting: kept.waiting.version }, by, asking);
       if (!done.ok) throw new TakenBack(done);
       return done;
@@ -236,10 +236,14 @@ export function fixPublished(
 // `n` of its mark if it showed that it's unpublished.
 export type Seen = { waiting: number; entry?: number; unpublished?: number };
 
-export type Asking = { by?: string };
+// `but` is to ask as if that one went at another time, or at none. `went` is what's been found out on the way, by id.
+export type Asking = { by?: string; but?: { id: string; due?: string }; went?: Map<string, boolean> };
+
+// So many new entries in a row, each pointing at the next, are looked at. After that one that's set to go out counts as going.
+const IN_A_ROW = 100;
 
 // Whether it would go once a time is set for it, before anybody has said which: whatever it points at has till then.
-const SOME_TIME: Asking = { by: '9999-12-31T23:59:59.999Z' };
+export const SOME_TIME = '9999-12-31T23:59:59.999Z';
 
 // Whether it goes out by itself later than `now` (#225). Until then Publish asks first.
 export function isTimed(store: Store, id: string, now = new Date()): boolean {
@@ -256,8 +260,8 @@ export function publish(
   seen: Seen,
   by: Writer | null = null,
   // Says whether it would go, and writes nothing, not even the start of a transaction: a page asks this while it's made, and has to
-  // open while the file is in use. With `by`, whether it would at that moment (#225): a new entry it points at that's set to go out
-  // by then counts as published.
+  // open while the file is in use. With `by`, whether it would at that moment (#225): a new entry it points at that goes out by then
+  // counts as published.
   asking?: Asking,
 ): Kept {
   const go = (): Kept => {
@@ -289,9 +293,21 @@ export function publish(
     }
     if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
 
+    // Set to go out by then isn't enough: if it can't, this one can't either. Two that point at each other wait for each other.
+    const went = asking?.went ?? new Map([[id, false]]);
     const goesFirst = (kind: string, one: string): boolean => {
-      const timed = asking?.by === undefined ? undefined : store.getTimed(one);
-      return timed?.type === kind && !timed.refused && timed.due <= asking!.by! && store.getWaiting(kind, one)?.isNew === true;
+      if (asking?.by === undefined) return false;
+      const timed = store.getTimed(one);
+      const due = asking.but?.id === one ? asking.but.due : timed?.refused ? undefined : timed?.due;
+      const other = store.getWaiting(kind, one);
+      if (due === undefined || due > asking.by || !other?.isNew) return false;
+      const known = went.get(one);
+      if (known !== undefined) return known;
+      if (went.size > IN_A_ROW) return true;
+      went.set(one, false);
+      const goes = publish(store, kind, one, { waiting: other.version }, null, { by: due, but: asking.but, went }).ok;
+      went.set(one, goes);
+      return goes;
     };
     const unpublished = type.fields.flatMap((field): FieldError[] => {
       const target = field.kind === 'reference' ? at(sent, field.key) : null;
@@ -412,7 +428,7 @@ export function saveAndPublish(
       if (moved) throw new TakenBack({ ok: false, reason: 'stale' });
       const asks = { entry: seen.entry, waiting: saved.waiting?.version ?? 0, unpublished: mark?.n };
       // Only asked then, so that nobody gets the question about what can't go out.
-      const asking = later ? SOME_TIME : mark || isTimed(store, id) ? {} : undefined;
+      const asking = later ? { by: SOME_TIME } : mark || isTimed(store, id) ? {} : undefined;
       const done = publish(store, typeKey, id, asks, by, asking);
       if (!done.ok) throw new TakenBack(done.reason === 'clash' ? { ...done, reason: 'apps-clash' } : done);
       return asking ? { ok: true, asks } : { ok: true, already: false };
