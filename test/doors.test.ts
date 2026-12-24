@@ -57,6 +57,8 @@ const DOORS = {
     'POST /types',
     'GET /types/:key',
     'POST /types/:key',
+    'GET /types/:key/order',
+    'POST /types/:key/order',
     'GET /types/:key/fields/:field/purge',
     'POST /types/:key/fields/:field/purge',
     'GET /types/:key/fields/:field/format',
@@ -160,13 +162,14 @@ test("an editor at an owner's page: refused, whatever was sent, and nothing is c
       .replace('people/:id', `people/${editor.id}`)
       .replace(':id', saw.id)
       .replace(':field', url.includes('format') ? 'note' : 'tool')
-      .replace(':key', url.includes(':field') ? 'booking' : 'tool')}`;
+      .replace(':key', /:field|order/.test(url) ? 'booking' : 'tool')}`;
   // What each of the forms sends when it means it.
   const forms: Record<string, Record<string, string>> = {
     '/types': { type_label: 'Mine', new_label_0: 'Name' },
     '/types/:key': { version: '1', type_label: 'Mine', keep_name: 'on', label_name: 'Name', required_name: 'on' },
     '/types/:key/fields/:field/purge': { version: '2' },
     '/types/:key/fields/:field/format': { version: '3' },
+    '/types/:key/order': { version: '4', down: 'who' },
     '/types/:key/entries/:id/saves/remove': { version: '2' },
     '/types/:key/entries/deleted/:id/remove': { version: '1' },
     '/people': { name: 'Mine', kind: 'owner', form: 'x' },

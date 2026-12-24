@@ -250,6 +250,27 @@ export function purgeField(store: Store, typeKey: string, fieldKey: string, vers
   });
 }
 
+// Moves a field one place up or down among the ones that are there (#237). A removed one keeps its place. No entry is touched, but
+// what they're called can change: that's the first field that has a name in it (entry-name.ts).
+export function moveField(store: Store, typeKey: string, fieldKey: string, way: 'up' | 'down', version: number): RuleResult {
+  return store.transaction((): RuleResult => {
+    const current = store.getType(typeKey);
+    if (!current) return refuse(`There's no type with the key "${typeKey}".`);
+    // Not only for somebody else's change: the button pressed twice would move it two places.
+    if (version !== current.version) {
+      return refuse(`"${current.label}" changed since you opened this page, so nothing was moved. This is the order now.`);
+    }
+    const places = current.fields.flatMap((field, i) => (field.hidden ? [] : [i]));
+    const at = places.findIndex((i) => current.fields[i]!.key === fieldKey);
+    const to = places[at + (way === 'up' ? -1 : 1)];
+    if (at === -1 || to === undefined) return { ok: true, type: current };
+    const fields = [...current.fields];
+    const from = places[at]!;
+    [fields[from], fields[to]] = [fields[to]!, fields[from]!];
+    return { ok: true, type: store.updateType(typeKey, { label: current.label, fields }) };
+  });
+}
+
 // Turns a long text field into formatted text where it is, under the same key (#212). The one way a kind changes once there
 // are entries, and there's no way back. Every word stays as it was written: what only looks like a mark gets a \ in front
 // of it, in earlier saves, deleted entries and what's waiting too, or bringing one back would turn an old star into bold.
