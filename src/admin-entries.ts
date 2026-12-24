@@ -189,7 +189,7 @@ export type EntryForm = {
   // The page was drawn from what was sent, and nothing from it is saved: a refusal, a clash, Update the lists (#308). Its
   // words are a change to whoever leaves, however they look like what was saved.
   unsaved?: boolean;
-  // The words the browser kept for this login (#308, part 2), as `<person>.<session>`. Only a login with a person has one.
+  // The person whose words the browser may keep (#308, part 2). Only a login with a person has one.
   keep?: string;
   // Drawn from the words the browser kept, and handed back: nothing is saved yet.
   restored?: boolean;
@@ -963,7 +963,7 @@ ${form.clash?.by !== undefined ? clashAlert(type, form.clash) : ''}
 ${unseen.length > 0 ? notYetLine(unseen) : ''}
 <form method="post" action="${action}" class="sheet" novalidate${
     fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
-  }${form.unsaved ? html` data-unsaved` : ''}${form.keep === undefined ? '' : html` data-keep="${form.keep}"`}>
+  }${form.unsaved ? html` data-unsaved` : ''}${form.restored ? html` data-restored` : ''}${form.keep === undefined ? '' : html` data-keep="${form.keep}"`}>
 ${
   // Enter in a box presses the first button of a form. That has to be Save, and the Find buttons come before the one you see.
   finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">${save}</button>`

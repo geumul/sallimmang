@@ -1090,7 +1090,8 @@ test('Log out takes this login\'s words out, so the next person at the computer 
   await until(async () => dialogs.seen.length === 1);
   await page.goto(NEW);
   await page.fill('[name=f_title]', 'Dal and rice');
-  assert.equal(await keptCopies(page), 1);
+  // The offer from before is still there, so its copy stays with this page's own.
+  assert.equal(await keptCopies(page), 2);
   await press(page, 'Log out');
   assert.equal(await keptCopies(page), 0, 'Log out clears the copy');
 
@@ -1244,4 +1245,100 @@ test('words typed after a save are offered when the tab comes back at the same a
   await again.context().setOffline(false);
   await again.goto(address);
   assert.equal(await isOffered(again), true);
+});
+
+test('an offer ignored while typing on: the newest copy is offered first, and Throw them away offers the next (#315)', async (t) => {
+  const path = recipes();
+  const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  const dialogs = asked(page);
+
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+
+  // Ignored: the offer is up and twenty minutes of typing go on under it, in a page of their own.
+  await page.goto(NEW);
+  await page.waitForSelector('#kept-offer');
+  await page.fill('[name=f_title]', 'Dal and rice');
+  assert.equal(await keptCopies(page), 2, 'the offered copy and the page\'s own');
+
+  // The tab comes back: the newest copy is offered, and turning it down offers the older one.
+  await page.goto(NEW);
+  await page.waitForSelector('#kept-offer');
+  await page.getByRole('button', { name: 'Throw them away' }).click();
+  await page.waitForSelector('#kept-offer');
+  await page.getByRole('button', { name: 'Get them back' }).click();
+  await page.waitForSelector('text=Your words from before are back');
+  assert.equal(await page.inputValue('[name=f_title]'), 'Dal', 'the older copy is the one left');
+  assert.deepEqual(titles(path), []);
+  assert.deepEqual(await accessibilityProblems(page), []);
+});
+
+test('a tab opened before the other tab typed, saved with nothing changed, leaves the other tab\'s words (#315)', async (t) => {
+  const { path, page, dialogs, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  const quiet = await page.context().newPage();
+  await quiet.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+  assert.equal(await keptCopies(page), 1);
+
+  await press(quiet, 'Save entry');
+  assert.equal(await keptCopies(page), 1, 'the other tab\'s copy is still there');
+  await page.goto(storyPage(seeded.id));
+  assert.equal(await isOffered(page), true);
+  assert.equal(storyRows(path)[0]?.headline, 'Storm warning');
+});
+
+test('after an add, leaving the added page asks nothing and offers nothing (#315)', async (t) => {
+  const { path, page, dialogs } = await storyWithLink(t);
+  await page.goto('/admin/types/story/entries/new');
+  await page.fill('[name=f_headline]', 'Gale');
+  await press(page, 'Add entry');
+  await page.waitForSelector('text=Added Gale');
+  assert.equal(await keptCopies(page), 0);
+  await page.goto('/admin/types/story/entries');
+  assert.equal(dialogs.seen.length, 0, 'nothing was typed after the add, so nothing is asked');
+  assert.equal(storyRows(path).length, 2);
+});
+
+test('a save that never arrived is still there under a save with the offer up, and is offered as maybe saved (#315)', async (t) => {
+  const { path, page, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: 'Save entry' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(500);
+  await page.context().setOffline(false);
+
+  await page.goto(storyPage(seeded.id));
+  assert.equal(await isOffered(page), true);
+  await page.fill('[name=f_body]', 'one letter');
+  await press(page, 'Save entry');
+  assert.equal(await isOffered(page), true, 'the words that may not have landed are still offered');
+  assert.match(await page.locator('#kept-offer').textContent() ?? '', /may not have been saved/);
+  await press(page, 'Get them back');
+  await press(page, 'Save entry');
+  assert.deepEqual(storyRows(path), [{ headline: 'Gale', body: 'one letter' }]);
+  assert.equal(await isOffered(page), false);
+});
+
+test('a save that never arrived on a new entry says to look in Writing first (#315)', async (t) => {
+  const { page } = await storyWithLink(t);
+  await page.goto('/admin/types/story/entries/new');
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: 'Add entry' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(500);
+  await page.context().setOffline(false);
+
+  await page.goto('/admin/types/story/entries/new');
+  assert.equal(await isOffered(page), true);
+  const text = (await page.locator('#kept-offer').textContent()) ?? '';
+  assert.match(text, /may not have been saved\. Look in Writing \(opens in a new tab\) first/);
+  assert.deepEqual(await accessibilityProblems(page), []);
 });

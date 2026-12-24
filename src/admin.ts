@@ -431,13 +431,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sessions.has(session) ? 'server password' : whoIs(store, session);
   }
 
-  // What the browser may keep words under for this request's login (#308, part 2): the person, and a tag of the login. Nothing for
-  // the server password, which isn't a person. The tag is a hash, so the page shows nothing of the login itself.
+  // What the browser may keep words under for this request's login (#308, part 2): the person's id. Nothing for the server password,
+  // which isn't a person. Logins of the same person share it, so a new login is offered what an earlier one typed.
   function keepOf(request: FastifyRequest): string | undefined {
     const login = loginOf(request);
-    const session = sessionIn(request);
-    if (session === undefined || login === undefined || login === 'server password') return undefined;
-    return `${login.id}.${createHash('sha256').update(session).digest('hex').slice(0, 16)}`;
+    if (login === undefined || login === 'server password') return undefined;
+    return String(login.id);
   }
 
   // The one place that says who's an owner.

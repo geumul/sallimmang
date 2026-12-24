@@ -14,7 +14,7 @@ File layout: 12. Opening it adds one column to the table of types and an index o
   Only published entries can be picked.
 - An entry form asks before it's left with something typed or picked on it: a reload, a closed tab or a link like **Writing**. Saving
   doesn't ask, and a form nobody typed in doesn't either. A form that's back after a refused save, or **Update the lists**, always asks. It needs JavaScript on, as the box and the calendar do.
-- An entry form keeps the words typed in it, in this browser, for the login that typed them. They're gone once a save of the entry has
+- An entry form keeps the words typed in it, in this browser, for the person who typed them. They're gone once a save of the entry has
   gone through, on publish or Log out, when they're thrown away, and after a week. A save that didn't reach the server keeps them.
   Opening the form again offers them back: **Get them back** puts them in the form, still not saved, and changes only what was
   typed, so what someone else saved meanwhile stays; **Throw them away** drops them. It needs JavaScript on, as the box and the calendar do.
