@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { SETTINGS, settingsOf } from '../src/field-settings.ts';
 import { loadTypes, readTypeFile, writeTypeFile } from '../src/type-file.ts';
+import { createType, turnFormatted } from '../src/types.ts';
 import { world } from './world.ts';
 
 const TYPE = '/admin/types/recipe';
@@ -120,4 +121,39 @@ test('a kind that can\'t be "No two the same" drops the tick, and a note stays',
   const { page } = await send('GET', TYPE);
   assert.match(page, /id="unique_title"/);
   assert.doesNotMatch(page, /id="unique_(note|course|cook)"/);
+});
+
+test('an example is the placeholder of a text box, read once', async (t) => {
+  const { save, field, send } = await setup(t);
+  assert.equal((await save({ example_title: ' Dal, lentils or beans ' })).status, 303);
+  assert.equal(field('title').example, 'Dal, lentils or beans');
+  const { page } = await send('GET', `${TYPE}/entries/new`).then((res) => (res.to === '' ? res : send('GET', res.to)));
+  const tag = /<input id="(field-\d+)" name="f_title"[^>]*>/.exec(page)?.[0];
+  assert.ok(tag !== undefined, page);
+  assert.match(tag, / placeholder="Example: Dal, lentils or beans"/);
+  assert.doesNotMatch(tag, /-example/);
+  assert.doesNotMatch(page, /class="hush">Example:/);
+  // Nothing but the line break between the label and its box: this once printed a function's own code there, on every text box.
+  assert.match(page, /<\/label><br><input id="field-\d+" name="f_title"/);
+
+  const long = await save({ example_title: 'a'.repeat(201) });
+  assert.equal(long.status, 422);
+  assert.match(long.page, /The example for &quot;Title&quot; can be 200 letters at most\. This one is 201\. Make it shorter\./);
+
+  // A number has no box for it, so the one that's still sent is dropped, as "No two the same" is (see changesOf).
+  assert.equal((await save({ kind_title: 'number', example_title: 'Dal' })).status, 303);
+  assert.equal(field('title').example, undefined);
+});
+
+test('long text turned into formatted text keeps only what formatted text can have, and its file still loads', async (t) => {
+  const { store } = await world(t);
+  const body = { label: 'Body', kind: 'long_text', required: false, note: 'Kept', example: 'It was raining' };
+  assert.ok(createType(store, { label: 'Story', fields: [{ label: 'Title', kind: 'text', required: false }, body] }).ok);
+  const turned = turnFormatted(store, 'story', 'body', store.getType('story')!.version);
+  assert.ok(turned.ok);
+  assert.deepEqual(settingsOf(turned.type.fields[1]!), { note: 'Kept' });
+  const file = readTypeFile(writeTypeFile([turned.type]));
+  assert.ok(file.ok);
+  const loaded = loadTypes((await world(t)).store, file.types, { story: 0 });
+  assert.ok(loaded.ok, JSON.stringify(loaded));
 });
