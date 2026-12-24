@@ -259,7 +259,6 @@ dl.sheet { padding-top: 0.75rem; }
 .rows a.new { position: relative; display: inline-block; margin-top: 0.25rem; padding: 0.6rem 0; min-height: 44px; box-sizing: border-box; }
 .rows a.new .icon { margin-right: 0.35rem; vertical-align: -0.2em; }
 .types li > a.new:last-child { margin-left: auto; }
-.types li:has(> a.new) > .when { margin-left: -0.5rem; }
 .types li > .fields { flex-basis: 100%; }
 .rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
 .rows li > a:first-child:focus-visible { outline: none; }
