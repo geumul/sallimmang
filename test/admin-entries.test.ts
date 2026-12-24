@@ -149,6 +149,16 @@ test('an entry\'s own page links to a blank form', async (t) => {
   assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries\/new">Add another entry<\/a>/);
 });
 
+test('a page drawn from what was sent is marked unsaved, and a blank new form is not', async (t) => {
+  const { send } = await setUp(t);
+  const refused = await send('POST', '/admin/types/recipe/entries', { f_title: '', f_steps: 'Stir' });
+  assert.match(refused.body, /<form method="post"[^>]* data-unsaved[ >]/);
+  const updated = await send('POST', '/admin/types/recipe/entries', { f_title: 'Soup', lists: 'update' });
+  assert.match(updated.body, /<form method="post"[^>]* data-unsaved[ >]/);
+  const blank = await send('GET', '/admin/types/recipe/entries/new');
+  assert.doesNotMatch(blank.body, /data-unsaved/);
+});
+
 test('a refused new entry names the field, keeps what was typed, and does not save', async (t) => {
   const { store, send } = await setUp(t);
   const res = await send('POST', '/admin/types/recipe/entries', { f_title: '', f_steps: 'Stir', f_cook_time: 'about ten' });

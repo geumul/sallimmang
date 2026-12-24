@@ -26,7 +26,8 @@ test('20 to pick from are a dropdown as it was, and 21 get the box, with the dro
   const { add, send } = await cooks(t, 20);
   const small = await send('GET', NEW);
   assert.doesNotMatch(small.page, /data-names|names\.js/);
-  assert.doesNotMatch(String(small.headers['content-security-policy']), /script-src|connect-src/);
+  // Every entry form runs the script that asks before it's left (#308), so the page has a policy for scripts; the names' box is what's missing.
+  assert.match(String(small.headers['content-security-policy']), /script-src 'self'/);
 
   add('person', { name: 'One more' });
   const big = await send('GET', NEW);

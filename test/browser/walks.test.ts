@@ -247,6 +247,103 @@ for (const backForwardCache of [true, false]) {
   });
 }
 
+// Typed words that would be lost are asked about before the page is left, a link as much as a reload (#308). Saving doesn't ask,
+// and a form nobody typed in doesn't either.
+test('a form with typing in it asks before it is left, and Save and an untouched form do not', async (t) => {
+  const path = recipes();
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  assert.deepEqual(asked, ['beforeunload']);
+  assert.equal(await page.inputValue('[name=f_title]'), 'Dal', 'staying keeps what was typed');
+
+  await press(page, 'Add entry');
+  assert.deepEqual(titles(path), ['Dal']);
+  assert.deepEqual(asked, ['beforeunload'], 'saving is not asked about');
+
+  await page.goto(NEW);
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await page.waitForURL(/\/admin\/types\/recipe\/entries$/);
+  assert.deepEqual(asked, ['beforeunload'], 'an untouched form leaves without a question');
+});
+
+test('a refused save still asks before the form is left (#308)', async (t) => {
+  const path = newPath();
+  withStore(path, (store) => must(createType(store, { label: 'Recipe', fields: [field('Title', 'text', { required: true }), field('Steps', 'long_text')] })));
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_steps]', 'Stir for a long time');
+  await press(page, 'Add entry');
+  await page.waitForSelector('text=Title is required');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  assert.equal(await page.inputValue('[name=f_steps]'), 'Stir for a long time', 'staying keeps what was typed');
+  assert.deepEqual(titles(path), []);
+
+});
+
+test('Save, then Back to the kept page, then typing and leaving asks (#308)', async (t) => {
+  const path = recipes();
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await press(page, 'Add entry');
+  await page.waitForURL(/\/admin\/types\/recipe\/entries/);
+  await back(page);
+  await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
+  await page.fill('[name=f_title]', 'Dal and rice');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+});
+
+test('typing, leaving, Back, then leaving again still asks (#310)', async (t) => {
+  const path = recipes();
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  let answer: 'accept' | 'dismiss' = 'dismiss';
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    if (answer === 'accept') void dialog.accept();
+    else void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  answer = 'accept';
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  await back(page);
+  await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
+  answer = 'dismiss';
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 2);
+  assert.deepEqual(titles(path), [], 'nothing was saved');
+});
+
 // The photo is the one thing a person can't type again. Chrome drops the page from the back/forward cache when the
 // cookies change, so there's only one way Back goes here.
 test('logged out with a photo picked, Back still has it', async (t) => {
@@ -450,7 +547,7 @@ test('formatted text that is opened and saved is no change, and Ctrl+Z takes bac
 
 test('a paste of blocks arrives as those blocks, whatever was selected, and one Ctrl+Z takes it back', async (t) => {
   const { page, box } = await article(t);
-  const src = await page.getAttribute('script[type=module]', 'src');
+  const src = await page.getAttribute('script[src$="/box.js"]', 'src');
   const marks = () =>
     page.evaluate(`(async () => {
       const [{ blocksIn }, { writeRich }] = await Promise.all(['box', 'rich-text'].map((name) => import(${JSON.stringify(src)}.replace('box', name))));
@@ -787,4 +884,28 @@ test('logged out with a name picked, Back still has it', async (t) => {
   await until(async () => (await page.locator('.names .chosen span').textContent()) === 'Cook 7');
   await press(page, 'Add entry');
   assert.deepEqual(bookings(), [{ title: null, cook: ids.get('Cook 7') }]);
+});
+
+// Half a name typed in a box with many to pick from, then Add entry: names.ts stops the send, so nothing is saved and leaving asks (#310).
+test('a half-typed name stopped by the box is not a save, so leaving still asks', async (t) => {
+  const { path, bookings } = cooks(30);
+  const { page } = await open(t, path);
+  await logIn(page);
+  const asked: string[] = [];
+  let answer: 'accept' | 'dismiss' = 'dismiss';
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    if (answer === 'accept') void dialog.accept();
+    else void dialog.dismiss();
+  });
+  await page.goto('/admin/types/booking/entries/new');
+  await page.fill('[name=f_title]', 'Supper');
+  await page.getByPlaceholder('Type part of a name').fill('Cook 2');
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(bookings(), []);
+  answer = 'accept';
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  assert.deepEqual(bookings(), []);
 });

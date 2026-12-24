@@ -18,7 +18,7 @@ import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
-import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT } from './script.ts';
+import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT, UNSAVED_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
@@ -185,6 +185,9 @@ export type EntryForm = {
   fresh?: boolean;
   // Said instead of saving or publishing, above the form, with nothing wrong in any box.
   refusal?: string;
+  // The page was drawn from what was sent, and nothing from it is saved: a refusal, a clash, Update the lists (#308). Its
+  // words are a change to whoever leaves, however they look like what was saved.
+  unsaved?: boolean;
   // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
   bringing?: boolean;
   // By field key: why what a deleted entry had there can't stay.
@@ -861,12 +864,17 @@ export function formattedKeys(type: TypeRecord): string {
   return visibleFieldsOf(type).filter((field) => field.kind === 'rich_text').map((field) => field.key).sort().join(' ');
 }
 
-// The scripts an entry form of this type has on it: the box for formatted text (#209), the calendar under a date and the box
-// a name is typed in (#238).
+// The scripts an entry form of this type has on it: the box for formatted text (#209), the calendar under a date, the box
+// a name is typed in (#238), and the question before leaving with changes unsaved (#308), which every entry form has.
 export function scriptsOf(type: TypeRecord, pickers: ReadonlyMap<string, Picker>): string[] {
   const has = (...kinds: string[]) => visibleFieldsOf(type).some((field) => kinds.includes(field.kind));
   const typed = [...pickers.values()].some((picker) => picker.names !== undefined);
-  return [...(has('rich_text') ? [BOX_SCRIPT] : []), ...(has('date', 'date_time') ? [CALENDAR_SCRIPT] : []), ...(typed ? [NAMES_SCRIPT] : [])];
+  return [
+    UNSAVED_SCRIPT,
+    ...(has('rich_text') ? [BOX_SCRIPT] : []),
+    ...(has('date', 'date_time') ? [CALENDAR_SCRIPT] : []),
+    ...(typed ? [NAMES_SCRIPT] : []),
+  ];
 }
 
 export function entryFormPage(store: Store, form: EntryForm): Html {
@@ -949,7 +957,7 @@ ${form.clash?.by !== undefined ? clashAlert(type, form.clash) : ''}
 ${unseen.length > 0 ? notYetLine(unseen) : ''}
 <form method="post" action="${action}" class="sheet" novalidate${
     fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
-  }>
+  }${form.unsaved ? html` data-unsaved` : ''}>
 ${
   // Enter in a box presses the first button of a form. That has to be Save, and the Find buttons come before the one you see.
   finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">${save}</button>`

@@ -9,7 +9,7 @@ import { findByName } from '../src/find.ts';
 import { readPaste } from '../src/paste.ts';
 import { searchEntries, wordsOf } from '../src/search.ts';
 import { issueToken } from '../src/tokens.ts';
-import { BOX_SCRIPT, CALENDAR_SCRIPT, files, made } from '../src/script.ts';
+import { BOX_SCRIPT, CALENDAR_SCRIPT, files, made, UNSAVED_SCRIPT } from '../src/script.ts';
 import { readTypeFile, writeTypeFile } from '../src/type-file.ts';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 import { world } from './world.ts';
@@ -243,7 +243,12 @@ test('only a form with formatted text or a date on it may run a script, and only
   assert.equal(form.script, "script-src 'self'");
   assert.ok(form.page.includes(`<script type="module" src="${BOX_SCRIPT}"></script>`));
   assert.ok(!form.page.includes(CALENDAR_SCRIPT));
-  for (const url of ['/admin', '/admin/types/fair/entries', '/admin/types/fair', ENTRIES, '/admin/types/article', '/admin/types/tool/entries/new']) {
+  // Every entry form asks before it's left with changes (#308), so a form with only a title has that script and no other.
+  const plain = await policy('/admin/types/tool/entries/new');
+  assert.equal(plain.script, "script-src 'self'");
+  assert.ok(plain.page.includes(`<script type="module" src="${UNSAVED_SCRIPT}"></script>`));
+  assert.ok(!plain.page.includes(BOX_SCRIPT) && !plain.page.includes(CALENDAR_SCRIPT));
+  for (const url of ['/admin', '/admin/types/fair/entries', '/admin/types/fair', ENTRIES, '/admin/types/article']) {
     const { page, script } = await policy(url);
     assert.equal(script, undefined, url);
     assert.doesNotMatch(page, /<script/, url);
