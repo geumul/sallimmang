@@ -16,7 +16,7 @@ File layout: 10. It's changed to when the new version first opens your file, wit
   order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
   nowhere.
 
-The admin's first page is **Writing**: what you write, with a New button for each kind. Setup (owners) is where types are made, changed and loaded, and who gets in. Nothing in the file changed.
+The admin's first page is **Writing**: what you write, with a New button for each kind. Setup (owners) is where types are made, changed and loaded, and who gets in.
 
 ## 0.7.1
 
