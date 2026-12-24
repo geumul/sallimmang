@@ -111,5 +111,5 @@ test('with more published than a dropdown holds, the pick page finds by name, an
   assert.match(found.page, new RegExp(`<option value="${ana.id}"`));
   assert.doesNotMatch(found.page, new RegExp(`<option value="${kim.id}"`));
   const none = await send('GET', `${PERSON}/${kim.id}/move?find=zzzz`);
-  assert.match(none.page, /Nothing published is called “zzzz”/);
+  assert.match(none.page, /No other Person that's published is called “zzzz”/);
 });

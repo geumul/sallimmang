@@ -66,7 +66,7 @@ export async function movePickPage(
   const choose =
     options.length === 0
       ? many && find !== ''
-        ? html`<p>Nothing published is called “${find}”. Try other words.</p>`
+        ? html`<p>No other ${type.label} that's published is called “${find}”. Try other words.</p>`
         : html`<p>There's no other ${type.label} that's published to move them to. Publish one first, then come back.</p>`
       : html`<form method="post" action="${base}/move">
 <p><label for="to">Move them to</label></p>
