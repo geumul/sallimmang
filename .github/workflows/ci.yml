@@ -48,14 +48,14 @@ jobs:
       - run: npm audit --omit=dev
 
   # The README names Windows and Mac, and nothing above runs on either (#311). These run once per pull request and on
-  # main, and aren't required: a Mac runner can be a long wait.
+  # main, and aren't required. Mac only on main: a Mac runner can be a long wait, or never come and leave a red mark.
   # Line endings stay as they are in the download.
   quickstart:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
