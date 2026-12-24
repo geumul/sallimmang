@@ -5,6 +5,7 @@
 // new file as file_<key>. A file can't be put back into a file box, so it's held as soon as it arrives, and from then on
 // the form carries its id: after a refusal or "Update the lists" nobody picks twice.
 
+import { linesUnder } from './field-settings.ts';
 import { html, type Html } from './html.ts';
 import { PICTURE_MAX_BYTES, shrink, type Shrunk } from './shrink.ts';
 import type { Data, FieldDef, Store, TypeRecord } from './store.ts';
@@ -149,6 +150,12 @@ export function shotsOf(store: Store, fields: readonly FieldDef[], values: Reado
   return shots;
 }
 
+// What a field's settings say under its label, and the ids that tie its box to them.
+export function underLabel(field: FieldDef, box: string): { ids: string[]; lines: Html[] } {
+  const lines = linesUnder(field).map(({ name, line }) => ({ id: `${box}-${name}`, line }));
+  return { ids: lines.map(({ id }) => id), lines: lines.map(({ id, line }) => html`<span id="${id}" class="quiet">${line}</span>`) };
+}
+
 const HINT =
   "JPEG, PNG or WebP, up to 25 MB. It's made smaller and where it was taken is removed. The original isn't kept, so hold on to yours. " +
   "Anyone who has the picture's address can see it.";
@@ -167,7 +174,8 @@ export function pictureBox(
   const { id, description, remove } = boxIn(value);
   const noteId = `${box}-kept`;
   const noted = note === undefined ? html`` : html`<p id="${noteId}">${note}</p>`;
-  const described = [line ?? '', `${box}-format`, error === undefined ? '' : `${box}-error`, note === undefined ? '' : noteId].filter((s) => s !== '').join(' ');
+  const under = underLabel(field, box);
+  const described = [line ?? '', ...under.ids, `${box}-format`, error === undefined ? '' : `${box}-error`, note === undefined ? '' : noteId].filter((s) => s !== '').join(' ');
   const invalid = error === undefined ? html`` : html` aria-invalid="true"`;
   const start = line === undefined ? html`` : html` autofocus`;
   const file = html`<input id="${box}" name="file_${field.key}" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="${described}"${invalid}${start}>`;
@@ -180,6 +188,7 @@ export function pictureBox(
   const wrong = error === undefined ? '' : html`<br><span id="${box}-error">${error}</span>`;
   return html`<fieldset>
 <legend>${field.label}</legend>
+${under.lines.map((one) => html`<p>${one}</p>`)}
 <input type="hidden" name="f_${field.key}" value="${shot ? id : ''}">
 ${
   shot

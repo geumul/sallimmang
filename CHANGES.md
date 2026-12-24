@@ -3,6 +3,15 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 9, the same as 0.6.0.
+
+- A field can have a note, on its type's page. It's shown under the label to whoever fills it in.
+- A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is
+  refused, and told which entry. Ticking it takes spaces off the ends of the values that are there, and is refused if two are the same.
+- A type file with either of those in it doesn't load in 0.6.0.
+
 ## 0.6.0
 
 File layout: 9. It's changed to when the new version first opens your file, with a copy made first as always. 0.5.0 won't

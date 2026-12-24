@@ -13,6 +13,7 @@ import { dayTimeFrom, dayTimeShown } from './day-time.ts';
 import type { PointingGroup, SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
+import { keptBy, linesUnder } from './field-settings.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
@@ -23,7 +24,7 @@ import { SEARCH_LONGEST } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
-import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, type Shot } from './admin-picture.ts';
+import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, underLabel, type Shot } from './admin-picture.ts';
 import type { FieldError } from './validate.ts';
 
 // The most entries a list shows. The rest are counted, and reached through the API.
@@ -470,7 +471,7 @@ export function sentBoxes(type: TypeRecord, sent: URLSearchParams): SentBox[] {
     // A picture ticked to be removed says what's stored for a removed one, so the same removal by both is the same change.
     // Anything else says what the form would show once it's saved: 9:30 typed and 09:30 saved are the same, so Save pressed
     // twice isn't two people.
-    const value = box ? boxValue(box) : keptAs(field, valueOf(field.kind, sent.get(name) ?? ''));
+    const value = box ? boxValue(box) : keptBy(field, valueOf(field.kind, sent.get(name) ?? ''));
     const text = box ? boxText(box.remove ? { id: '', description: '' } : box) : storedText(field, { [field.key]: value });
     return [{ key: field.key, text, value, opened: sent.get(`m_${field.key}`) ?? undefined, kept: sent.get(`k_${field.key}`) ?? undefined, ...clashAnswer(sent, field.key) }];
   });
@@ -516,7 +517,7 @@ export function readEntryForm(
     const text = box ? boxText(box) : (sent.get(name) ?? '');
     values.set(field.key, text);
     if (shown && lineEndings(text) === lineEndings(shown.get(field.key) ?? '')) continue;
-    pairs.push([field.key, box ? boxValue(box) : keptAs(field, valueOf(field.kind, text))]);
+    pairs.push([field.key, box ? boxValue(box) : keptBy(field, valueOf(field.kind, text))]);
   }
 
   const lost: Lost[] = [];
@@ -549,12 +550,6 @@ function shownAs(field: FieldDef | undefined, text: string): string {
   if (field?.kind === 'choice') return field.choices?.find((choice) => choice.key === text)?.label ?? text;
   if (field?.kind === 'date_time') return dayTimeShown(text);
   return text;
-}
-
-// What a "No two the same" box keeps: its ends are taken off, as the validator does, so Save pressed twice with a space
-// at the end is the same change, not two people (#219).
-function keptAs(field: FieldDef, value: unknown): unknown {
-  return field.unique && typeof value === 'string' ? value.trim() : value;
 }
 
 function valueOf(kind: string, text: string): unknown {
@@ -1033,6 +1028,8 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
   const start = line === undefined ? html`` : html` autofocus`;
   const emptyId = `${id}-empty`;
   const empty = picker !== undefined && picker.options.length === 0;
+  // What whoever made the type says about it, under the label. The box is tied to it, so a screen reader reads it too.
+  const under = underLabel(field, id);
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
   if (picker?.find) {
@@ -1051,8 +1048,9 @@ function fieldBox(field: FieldDef, i: number, value: string, error: string | und
     // All the radios sit together under the box, the checked one first. Tab goes into a group of radios once, at the
     // checked one, so a match above or below the box from it could only be reached with the mouse.
     const noAnswer = radio({ id: '', name: 'No answer yet' }, !picked);
-    const described = [line ?? '', said && line === 'notyet' ? foundId : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
+    const described = [line ?? '', ...under.ids, said && line === 'notyet' ? foundId : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
     return html`<fieldset class="picks"><legend>${field.label}${requiredNote}</legend>
+${under.lines.map((one) => html`<p>${one}</p>`)}
 <p><label for="${id}">Find by words in its name</label><br><span class="find"><input id="${id}" name="q_${field.key}" type="text" value="${found.words ?? ''}" maxlength="${SEARCH_LONGEST}" enterkeyhint="search"${
       described.length === 0 ? '' : html` aria-describedby="${described.join(' ')}"`
     }${invalid}${start}> <button name="find" value="${field.key}">Find</button></span>${
@@ -1067,8 +1065,9 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
 <p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a>${noteHtml}</p>
 </fieldset>`;
   }
-  const described = [line ?? '', format === undefined ? '' : formatId, empty ? emptyId : '', field.kind === 'rich_text' ? `${id}-marks` : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
+  const described = [line ?? '', ...under.ids, format === undefined ? '' : formatId, empty ? emptyId : '', field.kind === 'rich_text' ? `${id}-marks` : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
+  const above = under.lines.map((one) => html`${one}<br>`);
   if (field.kind === 'yes_no' || field.kind === 'choice') {
     // A dropdown, not a tick box: an unticked box is not sent at all, so it could never say no, or no answer yet.
     // A choice is sent as its key and shown as its label.
@@ -1078,14 +1077,14 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
         : [['', 'No answer yet'], ...(field.choices ?? []).filter((choice) => !choice.hidden).map((choice): [string, string] => [choice.key, choice.label])];
     // A value the list doesn't have (sent by hand) stays on the page, so the refusal names what was sent.
     if (field.kind === 'choice' && value !== '' && !choices.some(([v]) => v === value)) choices.push([value, shownAs(field, value)]);
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}>${choices.map(
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}<select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}>${choices.map(
       ([v, text]) => html`<option value="${v}"${v === value ? html` selected` : ''}>${text}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${noteHtml}</p>`;
   }
   if (picker) {
     const { target, options } = picker;
     // A picked entry that was deleted has no option, so the box is back at no answer and the error says why.
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}<select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
       (option) => html`<option value="${option.id}"${option.id === value.trim() ? html` selected` : ''}>${option.name}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${
       empty ? html`<br><span id="${emptyId}">Nothing in "${target.label}" yet.</span>` : ''
@@ -1093,7 +1092,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   }
   if (format !== undefined) {
     // Not <input type="date">: a browser sends an empty box for a day it refuses, and the saved date is wiped without a word.
-    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br><span id="${formatId}">${format}</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
+    return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}<span id="${formatId}">${format}</span><br><input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>${
       error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
     }${noteHtml}</p>`;
   }
@@ -1103,14 +1102,14 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   if (field.kind === 'rich_text') {
     // With marks, and a line that says how they're written. box.ts puts the box with buttons in its place, and that needs a
     // <div>: there are no blocks in a <p>.
-    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br><textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><input type="hidden" name="r_${field.key}" value="1"><span id="${id}-marks">${MARKS}</span>${
+    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br>${above}<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><input type="hidden" name="r_${field.key}" value="1"><span id="${id}-marks">${MARKS}</span>${
       error === undefined ? '' : html`<span id="${errorId}">${error}</span>`
     }${noteHtml}</div>`;
   }
   const box = multiline
     ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
-  return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${box}${
+  return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }${noteHtml}</p>`;
 }
