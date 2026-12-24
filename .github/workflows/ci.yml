@@ -46,3 +46,69 @@ jobs:
         with:
           node-version: 24
       - run: npm audit --omit=dev
+
+  # The README names Windows and Mac, and nothing above runs on either (#311). These run once per pull request and on
+  # main, and aren't required: a Mac runner can be a long wait.
+  # Line endings stay as they are in the download.
+  quickstart:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The download, made from this commit the way a release makes it, so a break shows before it's out.
+      - run: git archive --prefix=sallimmang/ -o sallimmang.tar.gz HEAD
+      # README steps 2 and 3, in Windows PowerShell.
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          cd $env:RUNNER_TEMP
+          tar -xf "$env:GITHUB_WORKSPACE\sallimmang.tar.gz"
+          cd sallimmang
+          npm install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $server = Start-Job { cd $using:PWD; $env:SALLIMMANG_PASSWORD='pick-one'; npm start 2>&1 }
+          $up = $false
+          foreach ($try in 1..60) {
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3000/admin | Out-Null; $up = $true; break }
+            catch { Start-Sleep 1 }
+          }
+          Receive-Job $server -ErrorAction Continue
+          if (-not $up) { throw '/admin never answered' }
+      # README steps 2 and 3, on a Mac.
+      - if: runner.os == 'macOS'
+        run: |
+          cd "$RUNNER_TEMP"
+          tar -xf "$GITHUB_WORKSPACE/sallimmang.tar.gz"
+          cd sallimmang
+          npm install
+          SALLIMMANG_PASSWORD=pick-one npm start > server.log 2>&1 &
+          up=yes
+          curl -sSfL --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:3000/admin || up=no
+          cat server.log
+          [ $up = yes ]
+
+  browser-windows:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run test:browser
