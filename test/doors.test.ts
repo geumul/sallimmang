@@ -35,6 +35,7 @@ const DOORS = {
     'GET /types/:key/entries/paste',
     'POST /types/:key/entries/paste',
     'POST /types/:key/entries/paste/yes',
+    'POST /types/:key/fields/:field/picture',
     'GET /types/:key/entries/:id',
     'POST /types/:key/entries/:id',
     'GET /types/:key/entries/:id/delete',
