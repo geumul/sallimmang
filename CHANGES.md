@@ -3,6 +3,13 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 15. Nothing changes from 0.13.0: the file opens as it did.
+
+- Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says
+  who changed it and when. Before, you found out on pressing **Publish**.
+
 ## 0.13.0
 
 File layout: 15. Nothing changes from 0.12.0: the file opens as it did.
