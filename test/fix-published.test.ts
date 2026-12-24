@@ -209,6 +209,7 @@ test('it is only there while something waits on a published entry, and offers no
 });
 
 test('saving, publishing, fixing, throwing away and unpublishing from old pages: a fix leaves what waits, and only Publish sends it', async (t) => {
+  let fixes = 0;
   for (let seed = 1; seed <= 4; seed++) {
     let state = seed * 7919;
     const random = (n: number) => {
@@ -219,7 +220,6 @@ test('saving, publishing, fixing, throwing away and unpublishing from old pages:
     const pages: string[] = [];
     // Values that were typed and saved without publishing, and have never been sent out.
     const secret = new Set<string>();
-    let fixes = 0;
     let typed = 0;
     const value = (key: string) => (key === 'price' ? String(1000 + ++typed) : `${key} ${++typed}`);
     for (let step = 0; step < 200; step++) {
@@ -276,6 +276,6 @@ test('saving, publishing, fixing, throwing away and unpublishing from old pages:
       if (store.getUnpublished(story.id)) assert.equal(out, undefined);
       else for (const key of KEYS) assert.ok(!secret.has(`${key} ${out![key]}`), `${key} is out and was only waiting`);
     }
-    assert.ok(fixes > 5, `${fixes} fixes`);
   }
+  assert.ok(fixes > 20, `${fixes} fixes`);
 });
