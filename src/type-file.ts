@@ -18,15 +18,15 @@ import {
   type RuleResult,
 } from './types.ts';
 
-// Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
-// is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
-// plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
 // The lowest file version that can hold each kind. A kind added later gets its version here, and FILE_VERSION goes up.
 const VERSION_OF_KIND: Record<string, number> = { text: 1, long_text: 1, number: 1, yes_no: 2, date: 3, choice: 4, reference: 5, picture: 6, date_time: 7, rich_text: 8 };
 
 // And what can hold a type with publishing on. A field's settings say it themselves (field-settings.ts). Absent is off, as in every older file.
 const VERSION_OF_PUBLISHING = 8;
 
+// Anything new in a file raises this: a new name, and also a new kind of field, or an older sallimmang says the kind
+// is wrong instead of "update this one". `writeTypeFile` puts the lowest version that covers what is in the file, so a
+// plain recipe from a newer staging still loads on an older prod, and `readTypeFile` reads every version up to this one.
 export const FILE_VERSION = Math.max(...Object.values(VERSION_OF_KIND), VERSION_OF_PUBLISHING, ...SETTINGS.map((setting) => setting.fileVersion));
 
 function versionFor(types: readonly TypeRecord[]): number {

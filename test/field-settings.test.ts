@@ -90,12 +90,22 @@ test('a note is one line and has an end, and the refusal links to its box', asyn
   const { save, field, send } = await setup(t);
   const long = await save({ note_title: 'a'.repeat(301) });
   assert.equal(long.status, 422);
-  assert.match(long.page, /Note of &quot;Title&quot; can be 300 letters at most\. This one is 301\. Make it shorter\./);
+  assert.match(long.page, /The note for &quot;Title&quot; can be 300 letters at most\. This one is 301\. Make it shorter\./);
   assert.match(long.page, /<a href="#note_title">Note of &quot;Title&quot;<\/a>/);
-  assert.match(long.page, /<input id="note_title"[^>]* aria-invalid="true"/);
+  assert.match(long.page, /<details class="more" open>\n<summary>More settings<\/summary>[^]*?<textarea id="note_title"[^>]* aria-invalid="true"/);
   assert.equal((await save({ note_title: ' Say  it\tshort ' })).status, 303);
   assert.equal(field('title').note, 'Say it short');
-  assert.match((await send('GET', TYPE)).page, /id="note_title"[^>]*value="Say it short"/);
+  assert.match((await send('GET', TYPE)).page, /id="note_title"[^>]*>Say it short</);
+});
+
+test('ticking "No two the same" over doubles links to the tick, and opens only that field', async (t) => {
+  const { save, add } = await setup(t);
+  for (const title of ['Dal', 'Dal ']) add('recipe', { title });
+  const { status, page } = await save({ unique_title: 'on' });
+  assert.equal(status, 422);
+  assert.match(page, /<a href="#unique_title">No two the same of &quot;Title&quot;<\/a>/);
+  assert.match(page, /id="unique_title"[^>]* checked[^>]* aria-invalid="true"/);
+  assert.equal(page.match(/<details class="field" open>/g)?.length, 1);
 });
 
 test('a kind that can\'t be "No two the same" drops the tick, and a note stays', async (t) => {

@@ -339,7 +339,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A note that goes on too long**
 
-> Note of "Title" can be 300 letters at most. This one is 301. Make it shorter.
+> The note for "Title" can be 300 letters at most. This one is 301. Make it shorter.
 
 ## Admin: turning long text into formatted text
 

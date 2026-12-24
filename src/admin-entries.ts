@@ -552,7 +552,6 @@ function shownAs(field: FieldDef | undefined, text: string): string {
   return text;
 }
 
-
 function valueOf(kind: string, text: string): unknown {
   // The dropdown sends "true" or "false", or blank for no answer. Anything else is passed on as text and refused.
   if (kind === 'yes_no') return text === 'true' ? true : text === 'false' ? false : text;

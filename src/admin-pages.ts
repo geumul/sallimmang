@@ -99,7 +99,7 @@ const PART_NAMES: Record<FieldPart, string> = {
 const KIND_RULES = html`${SETTINGS.map((setting) =>
   setting.kinds === 'every'
     ? ''
-    : html`fieldset:has(> p > select.kind):not(:has(> p > select.kind > option:is(${setting.kinds.only.map((kind, i) => html`${i === 0 ? '' : ', '}[value=${kind}]`)}):checked)) > .set-${setting.name} { display: none }
+    : html`fieldset:has(> p > select.kind):not(:has(> p > select.kind > option:is(${setting.kinds.only.map((kind, i) => html`${i === 0 ? '' : ', '}[value=${kind}]`)}):checked)) .set-${setting.name} { display: none }
 `,
 )}`;
 
@@ -209,6 +209,7 @@ dl.sheet { padding-top: 0.75rem; }
 .field > fieldset { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
 .field:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked) > summary .if-unticked { display: none }
 .field:not(:has(> fieldset > p > input:is([name^=keep_], [name^=back_]):checked)) > summary .if-ticked { display: none }
+.more { margin: 1rem 0; }
 .hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=choice]:checked)) > .choices { display: none }
 fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=reference]:checked)) > .points-at { display: none }
@@ -497,9 +498,11 @@ ${frozen && !isNew && row.kind !== 'choice' ? '' : choicesBlock(slot, row, froze
 }
 
 // A box for each setting. Of the ones only some kinds can have, a kind that's still open gets them all, and the CSS rules
-// from KIND_RULES show the ones that go with what Kind says.
-function settingBoxes(row: FieldRow, frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>): Html[] {
-  return (frozen ? settingsFor(row.kind) : SETTINGS).map((setting) => {
+// from KIND_RULES show the ones that go with what Kind says. Behind one line, or five blank fields go on for ever, and open when
+// there's something in it.
+function settingBoxes(row: FieldRow, frozen: boolean, name: (part: string) => string, flagged: ReadonlySet<string>): Html {
+  const open = SETTINGS.some((setting) => row.settings?.[setting.name] || flagged.has(name(setting.name)));
+  const boxes = (frozen ? settingsFor(row.kind) : SETTINGS).map((setting) => {
     const box = name(setting.name);
     const { label, about } = setting.box;
     const more = about === undefined ? '' : html`<br><span id="${box}-about">${about}</span>`;
@@ -508,9 +511,13 @@ function settingBoxes(row: FieldRow, frozen: boolean, name: (part: string) => st
     return html`<div class="set-${setting.name}"><p>${
       setting.takes === 'tick'
         ? html`<input type="checkbox" id="${box}" name="${box}"${value === true ? html` checked` : ''}${tied}${flag(flagged, box)}> <label for="${box}">${label}</label>${more}`
-        : html`<label for="${box}">${label}</label>${more}<br><input id="${box}" name="${box}" type="text" value="${typeof value === 'string' ? value : ''}"${tied}${flag(flagged, box)}>`
+        : html`<label for="${box}">${label}</label>${more}<br><textarea id="${box}" name="${box}" rows="3"${tied}${flag(flagged, box)}>${typeof value === 'string' ? value : ''}</textarea>`
     }</p></div>`;
   });
+  return html`<details class="more"${open ? html` open` : ''}>
+<summary>More settings</summary>
+${boxes}
+</details>`;
 }
 
 // What a reference field points at, under its kind. Hidden by the CSS rule above unless Kind says Reference.

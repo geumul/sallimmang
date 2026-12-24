@@ -115,7 +115,7 @@ export function plannedSettings(label: string, kind: string, change: FieldSettin
       continue;
     }
     if (setting.takes === 'words' && typeof value === 'string' && [...value].length > setting.longest) {
-      const message = `${setting.box.part} of "${label}" can be ${setting.longest} letters at most. This one is ${[...value].length}. Make it shorter.`;
+      const message = `The ${setting.box.part.toLowerCase()} for "${label}" can be ${setting.longest} letters at most. This one is ${[...value].length}. Make it shorter.`;
       return { ok: false, problem: { name, message } };
     }
     planned[name] = value;

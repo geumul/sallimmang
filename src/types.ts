@@ -210,7 +210,8 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
     });
     for (const field of ticking) {
       const doubled = doubledValues(store, key, field);
-      if (doubled) return doubled;
+      const sent = change.fields.findIndex((one) => one.from === field.key);
+      if (doubled) return { ...doubled, pointers: sent < 0 ? [] : [{ part: 'unique', change: sent }] };
     }
     for (const field of ticking) {
       store.rewriteValues(key, field.key, (value) => (typeof value === 'string' ? value.trim() : value));
