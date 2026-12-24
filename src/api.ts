@@ -47,7 +47,10 @@ declare module 'fastify' {
 type TypeParams = { type: string };
 type EntryParams = { type: string; id: string };
 
-export async function api(app: FastifyInstance, { store }: { store: Store }): Promise<void> {
+export async function api(app: FastifyInstance, { store, url }: { store: Store; url?: string | undefined }): Promise<void> {
+  // Where a website's visitors get pictures (#330): what whoever runs this says, or else wherever the script asked.
+  const siteOf = (request: FastifyRequest): string => url ?? apiAddress(request);
+
   // JSON and nothing else. An empty body is no body, so a DELETE that says it sends JSON still works.
   const parseJson = app.getDefaultJsonParser('error', 'error');
   app.removeAllContentTypeParsers();
@@ -220,7 +223,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const page = store.listEntries(type.key, { order: 'created', limit, before: cursor?.before, where: filters, sort, beforeValue });
     const last = page.entries.at(-1);
     return {
-      entries: await presentAll(store, type, page.entries, apiAddress(request)),
+      entries: await presentAll(store, type, page.entries, siteOf(request)),
       next: page.next === null || !last ? null : nextOf(page.next, mark, sort && last.data, sort?.key),
     };
   });
@@ -232,7 +235,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const entry = previews.has(request) ? preview?.entry : store.getEntry(type.key, id);
     if (!entry) throw refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
     // Only a preview token is ever told, and only when it's so.
-    return { ...present(store, type, entry, apiAddress(request)), ...(preview?.unpublished ? { unpublished: true } : {}) };
+    return { ...present(store, type, entry, siteOf(request)), ...(preview?.unpublished ? { unpublished: true } : {}) };
   });
 
   app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {
@@ -241,7 +244,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
     const result = createEntry(store, request.params.type, sent, undefined, writers.get(request), opensOf(request));
     if (!result.ok) throw refused(result, request.params, 'Not saved');
     reply.code(201);
-    return present(store, result.type, result.entry, apiAddress(request));
+    return present(store, result.type, result.entry, siteOf(request));
   });
 
   app.patch<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
@@ -260,7 +263,7 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
       return updateEntry(store, typeKey, id, version, read, writers.get(request), opensOf(request));
     });
     if (!result.ok) throw refused(result, request.params, 'Not saved');
-    return present(store, result.type, result.entry, apiAddress(request));
+    return present(store, result.type, result.entry, siteOf(request));
   });
 
   app.delete<{ Params: EntryParams }>('/types/:type/entries/:id', { config: { query: ['version'] } }, async (request, reply) => {

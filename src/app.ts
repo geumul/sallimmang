@@ -12,6 +12,8 @@ export type AppOptions = {
   // The admin password, from config. The admin is the only way to make types and tokens in the browser.
   password: string;
   logger?: boolean;
+  // Where a website's visitors reach us, from config.
+  url?: string | undefined;
   // Makes a search quick. Without it, one reads every entry.
   index?: WordIndex;
   // What the admin says about the nightly copies.
@@ -34,7 +36,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.get('/', async (_request, reply) => reply.redirect('/admin', 303));
   // Fastify's own writes the address into the log, and that can be a link with a typo in front of its secret.
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ message: 'Not found', error: 'Not Found', statusCode: 404 }));
-  app.register(api, { prefix: '/api', store: options.store });
+  app.register(api, { prefix: '/api', store: options.store, url: options.url });
   app.register(pictures, { prefix: '/pictures', store: options.store });
   app.register(admin, {
     prefix: '/admin',

@@ -976,6 +976,7 @@ async function collect(t: TestContext): Promise<string> {
     const taken = createServer().listen(0, '127.0.0.1');
     await once(taken, 'listening');
     const port = (taken.address() as { port: number }).port;
+    say('An address for the website that is not one', start({ SALLIMMANG_URL: 'cms.example.org' }));
     say('An hour for the copies that is not one', start({ SALLIMMANG_COPY_TO: dir, SALLIMMANG_COPY_HOUR: '3:30' }));
     say('The port is taken', start({ PORT: String(port) }).replaceAll(String(port), '3000').replaceAll(String(port + 1), '3001'));
     taken.close();

@@ -22,6 +22,7 @@ test('defaults: this machine only, port 3000 and a database file in the working 
     port: 3000,
     dbPath: 'sallimmang.sqlite',
     copies: undefined,
+    url: undefined,
   });
 });
 
@@ -32,6 +33,7 @@ test('port and database path come from the environment', () => {
     port: 8080,
     dbPath: '/data/x.sqlite',
     copies: undefined,
+    url: undefined,
   });
 });
 
@@ -63,5 +65,20 @@ test('a folder for the copies, at 3 unless it says another hour', () => {
   assert.equal(copies({ SALLIMMANG_COPY_TO: ' ' }), undefined);
   for (const bad of ['24', '3:30', 'night', '-1']) {
     assert.throws(() => copies({ SALLIMMANG_COPY_TO: '/mnt', SALLIMMANG_COPY_HOUR: bad }), ConfigError, bad);
+  }
+});
+
+test("the address for a website's visitors is the start of one, and anything else is refused in words", () => {
+  const url = (set: string) => loadConfig({ SALLIMMANG_PASSWORD: 'pw', SALLIMMANG_URL: set }).url;
+  assert.equal(url('https://cms.example.org'), 'https://cms.example.org');
+  assert.equal(url(' https://CMS.example.org/ '), 'https://cms.example.org');
+  assert.equal(url('http://192.168.0.7:3000'), 'http://192.168.0.7:3000');
+  assert.equal(url('  '), undefined);
+  for (const wrong of ['cms.example.org', 'localhost:3000', 'ftp://cms.example.org', 'https://example.org/cms', 'https://example.org/?a=b', 'https://ana:pw@example.org', 'https://']) {
+    assert.throws(() => url(wrong), (error: unknown) => {
+      assert.ok(error instanceof ConfigError, wrong);
+      assert.equal(error.message, `SALLIMMANG_URL must start with https:// or http:// and have nothing after the name, like https://cms.example.org. It is set to "${wrong}".`);
+      return true;
+    });
   }
 });

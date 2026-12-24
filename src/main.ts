@@ -48,7 +48,7 @@ if (store.layoutBefore !== undefined) {
 
 const copies = config.copies && new Copies(config.copies, (file) => store.copyTo(file), (line) => console.log(`sallimmang: ${line}`));
 const index = new WordIndex(store);
-const app = buildApp({ store, index, password: config.password, logger: true, copies: () => copies?.notes ?? { on: false } });
+const app = buildApp({ store, index, password: config.password, url: config.url, logger: true, copies: () => copies?.notes ?? { on: false } });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);

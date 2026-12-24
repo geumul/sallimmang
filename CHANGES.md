@@ -13,6 +13,8 @@ copied pictures are added, and nothing else changes. A copy is made first, as al
 - Formatted text can have pictures in it, so far only by a script, with one that's already here
   ([how](docs/api.md)). `html` in the API then has `<figure>` and `<img>`: give your pages `img { max-width: 100%; height: auto }`.
   Behind a proxy other than Caddy, have it send `X-Forwarded-Proto`, or the pictures' addresses start with `http://`.
+- **`SALLIMMANG_URL`** says where your website's visitors reach sallimmang, for those addresses. Set it if your site reads the API at
+  another one, such as `http://127.0.0.1:3000`.
 - After **Save, don't publish** on a type with a preview page, **Preview what's saved** is right there under **Saved, not published.**
 
 ## 0.10.0
