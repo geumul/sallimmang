@@ -267,7 +267,7 @@ export function shown(blocks: readonly Block[]): Html {
 
 // A picture as the box shows it: the picture, its caption, and what's in it, which is typed. Remove takes it out.
 function card({ id, description, caption }: Picture): Html {
-  return html`<figure contenteditable="false" data-picture="${id}"><img class="shot" src="/admin/pictures/${id}" alt=""><figcaption contenteditable="true" aria-label="Caption">${caption}</figcaption><p><label>What's in the picture, for someone who can't see it <input type="text" value="${description}"></label> <button type="button" data-remove>Remove picture</button></p></figure>`;
+  return html`<figure contenteditable="false" data-picture="${id}"><img class="shot" src="/admin/pictures/${id}" alt=""><figcaption contenteditable="true" role="textbox" aria-multiline="true" aria-label="Caption">${caption}</figcaption><p><label>What's in the picture, for someone who can't see it <input type="text" value="${description}"></label> <button type="button" data-remove>Remove picture</button></p></figure>`;
 }
 
 // Put right what a browser made of the cards: Safari takes contenteditable off what insertHTML puts in, and an input's value
@@ -699,8 +699,9 @@ function boxFor(area: HTMLTextAreaElement): void {
   });
   // Dragged from somewhere else is a paste. Dragged from here to here the browser does well.
   let own = false;
-  // With a card in it the first may stay where it was, and then it's there twice.
-  box.addEventListener('dragstart', (event) => (selectedCard() ? event.preventDefault() : (own = true)));
+  // With a card in it the first may stay where it was, and then it's there twice. A photo dragged on its own leaves a
+  // copy that looks real and isn't saved.
+  box.addEventListener('dragstart', (event) => (selectedCard() || event.target instanceof HTMLImageElement ? event.preventDefault() : (own = true)));
   document.addEventListener('dragend', () => (own = false));
   box.addEventListener('drop', (event) => {
     if (cardAt(event.target)) {

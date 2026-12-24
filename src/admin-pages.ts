@@ -201,6 +201,7 @@ figure { margin: 1rem 0; }
 .box figcaption { min-height: 2.25lh; padding: 0.4rem 0.6rem; border: 1px solid var(--edge); border-radius: 6px; }
 .box figcaption:is(:empty, :has(> br:only-child))::before { content: "Caption, shown under the picture"; color: var(--muted); }
 .box figure p { margin: 0.4rem 0 0; font-size: 0.95em; }
+.box figure input { font-weight: 400; }
 .box blockquote, .formatted blockquote { margin: 1rem 0; padding-left: 0.75rem; border-left: 4px solid var(--edge); }
 .box blockquote + blockquote { margin-top: -1rem; padding-top: 1rem; }
 .compared .box a::after { content: " (" attr(href) ")"; }

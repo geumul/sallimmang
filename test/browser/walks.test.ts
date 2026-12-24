@@ -1545,4 +1545,12 @@ test('two pictures in a row: an empty line above the first and between, Delete n
   assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
   await page.keyboard.press('Delete');
   assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
+
+  // A caption is a text box to a screen reader, not a "figcaption".
+  assert.equal(await page.getByRole('textbox', { name: 'Caption', exact: true }).count(), 1);
+
+  // The photo can't be dragged off by itself: a copy in the text would look real and not be saved.
+  await page.locator('.box > p').last().click();
+  const dragged = await page.locator('.box figure img').evaluate((img) => img.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })));
+  assert.equal(dragged, false);
 });
