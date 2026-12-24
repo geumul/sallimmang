@@ -857,6 +857,16 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > Back to earlier saves.
 
+## Admin: moving what uses an entry to another
+
+**Moving to the same one**
+
+> Pick another Person from the list. Only published ones can be picked, and not this one.
+
+**Pressing after the number changed**
+
+> It's 1 entry now, not 3. Press again to move them.
+
 ## Admin: pasting rows from a spreadsheet
 
 **Nothing pasted**

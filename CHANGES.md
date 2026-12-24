@@ -12,6 +12,9 @@ File layout: 10. It's changed to when the new version first opens your file, wit
   [a preview page](README.md#a-preview-page) to start from, with a login.
 - Names in Korean, or anything else a key can't be made from (`Smørbrød`, `2 eggs`), no longer mean making up a key in English for each, one refusal at
   a time. **Make type** and **Save changes** ask once for all of them, with a key already filled in (`field_1`): press again, or type your own.
+- On an entry that other entries point at, **Move them to another** moves all of them to another of its type. You pick the other
+  one, look at the count, then press. Each one keeps its earlier saves. A move stopped halfway can be pressed again to finish it.
+  Only published entries can be picked.
 
 ## 0.8.0
 

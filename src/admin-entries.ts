@@ -195,6 +195,10 @@ export type EntryForm = {
   earlier?: boolean;
   // Only on an entry's own page: what points at it.
   pointing?: readonly Pointing[];
+  // Where to move what points here, when there's another published entry of this type to move it to (#278).
+  moveLink?: string;
+  // Said on the way back from a move: what it did and what's left (#278).
+  moveDone?: string;
   // Said once, on the way back: a deleted entry came back just now, it was back already, or it was back and so wasn't
   // deleted for good; an earlier save was put back; the earlier saves were deleted.
   back?: keyof typeof BACK;
@@ -841,6 +845,7 @@ export const BACK = {
 // The one box at the top after a save, a Back or a merge. The other person's lines are inside it, after what was said,
 // so a screen reader hears them with it (#179). With nothing saved from this page, it says so first.
 function notice(form: EntryForm): Html | '' {
+  if (form.moveDone) return html`<div role="status" tabindex="-1" autofocus><p>${form.moveDone}</p></div>`;
   const said = form.saved ? 'Saved.' : form.back ? BACK[form.back] : form.moved ? 'Nothing was saved from this page.' : undefined;
   if (said === undefined) return '';
   const back =
@@ -1004,7 +1009,9 @@ ${
     ? html`<p><a href="${action}">Cancel, leave it deleted</a></p>`
     : putting !== undefined
       ? html`<p><a href="${list}/${entry!.id}">Cancel, keep it as it is</a></p>`
-      : html`${entry && form.pointing ? pointingLines(entry, entryName(store, type, entry, 'every'), form.pointing) : ''}<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
+      : html`${entry && form.pointing ? pointingLines(entry, entryName(store, type, entry, 'every'), form.pointing) : ''}${
+          form.moveLink ? html`<p><a href="${form.moveLink}">Move them to another ${type.label}</a></p>` : ''
+        }<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
           entry && form.earlier ? html` <a href="${savesList(type.key, entry.id)}">Earlier saves</a>` : ''
         }${entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''}</p>`
 }${scriptsOf(type, form.pickers).map((src) => html`
@@ -1317,10 +1324,11 @@ export function entryDeletePage(
   state:
     | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean; neverOut?: boolean }
     | { stale: true }
-    | { pointed: readonly PointingGroup[] },
+    | { pointed: readonly PointingGroup[]; moveLink?: string },
 ): Html {
   const stale = 'stale' in state;
   const pointed = 'pointed' in state ? state.pointed : undefined;
+  const moveLink = 'pointed' in state ? state.moveLink : undefined;
   return layout(
     'Delete this entry?',
     ({ owner }) => html`<h1>Delete this entry?</h1>
@@ -1333,6 +1341,7 @@ ${
     : ''
 }
 ${pointed ? pointedBox(pointed, owner) : ''}
+${moveLink ? html`<p><a href="${moveLink}">Move them to another ${type.label}</a></p>` : ''}
 ${
   // A stale page has no button, and nor has a refused one: sending it again could only be refused. Neither says
   // the entry will be gone, because it won't.
