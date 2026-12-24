@@ -1190,7 +1190,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const target = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? store.getEntry(type.key, request.query.to!) : undefined;
       const movedCount = /^\d{1,6}$/.test(request.query.moved ?? '') ? Number(request.query.moved) : undefined;
       const moveDone = target && movedCount !== undefined ? movedLine(store, type, entry, target, movedCount) : undefined;
-      return sendForm(reply, 200, { ...ownForm(type, entry), ...notes, moved, moveDone });
+      return sendForm(reply, 200, { ...ownForm(type, entry), ...notes, moved, moveDone, threwYours: threwYours(request, type, entry.id) });
     },
   );
 
@@ -1385,6 +1385,21 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function youOf(request: FastifyRequest): number | undefined {
     const login = loginOf(request);
     return login !== undefined && login !== 'server password' ? login.id : undefined;
+  }
+
+  // The last time somebody else threw away changes of the reader's. Brought back, they're not thrown any more.
+  function threwYours(request: FastifyRequest, type: TypeRecord, id: string): EntryForm['threwYours'] {
+    if (!type.publishing) return undefined;
+    const you = youOf(request);
+    const yours = (writer: Writer | null) =>
+      you === undefined ? writer === 'admin' : writer !== null && writer !== 'admin' && 'person' in writer && writer.person === you;
+    const found = store
+      .listThrown(type.key, id)
+      .find((one) => !yours(one.thrown!.by) && Object.values(one.was).some((box) => yours(box.by)));
+    if (!found) return undefined;
+    const by = writtenBy(found.thrown!.by, you);
+    const name = by === 'you' ? 'You' : by.name;
+    return { name: name.charAt(0).toUpperCase() + name.slice(1), at: found.thrown!.at };
   }
 
   // What the form says about publishing, as things are now.

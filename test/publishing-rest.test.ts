@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeType, createType, type FieldChange } from '../src/types.ts';
 import { updateEntry } from '../src/entries.ts';
+import { addPerson, logIn, makeLink, setPassword } from '../src/people.ts';
 import { element } from './markup.ts';
 import { world } from './world.ts';
 
@@ -228,4 +229,50 @@ test('with publishing off none of it is there, and thrown away changes are not b
     assert.equal(done.to, url);
   }
   assert.equal(store.getWaiting('dish', dal.id), undefined);
+});
+
+test('somebody whose changes were thrown away is told who did it, until they are brought back (#357)', async (t) => {
+  const { store, app, dal, url, open } = await shop(t);
+  const person = async (name: string) => {
+    const added = addPerson(store, { name, kind: 'editor' });
+    assert.ok(added.ok);
+    assert.ok((await setPassword(store, makeLink(store, added.person.id, null)!, 'long enough words')).ok);
+    const cookie = `sallimmang_admin=${await logIn(store, name, 'long enough words')}`;
+    const headers = { host: 'localhost:3000', origin: 'http://localhost:3000', cookie };
+    const get = async (at = url) => (await app.inject({ method: 'GET', url: at, headers })).body;
+    const post = async (to: string, form: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: to,
+        headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: new URLSearchParams(form).toString(),
+      });
+    return { get, post };
+  };
+  const ana = await person('ana');
+  const ben = await person('Ben');
+  const cleo = await person('Cleo');
+  const told = /threw away your changes, <time/;
+
+  await ana.post(url, { ...boxesOf(await ana.get(), /class="sheet"/), f_story: 'Lentils, and more.' });
+  assert.doesNotMatch(await ana.get(), told);
+  await ben.post(`${url}/throw-away`, boxesOf(await ben.get(`${url}/throw-away`), /throw-away/));
+
+  const page = await ana.get();
+  assert.match(page, new RegExp(`<p>Ben threw away your changes, <time datetime="[^"]+">[^<]+</time>\\. You can bring them back from <a href="${url}/saves">Earlier saves</a>\\.</p>`));
+  // Nobody else: not who threw them away, someone who had nothing in them, or the server password.
+  assert.doesNotMatch(await ben.get(), told);
+  assert.doesNotMatch(await cleo.get(), told);
+  assert.doesNotMatch(await open(), told);
+
+  await ana.post(`${url}/bring-back`, boxesOf(await ana.get(`${url}/saves`), /bring-back/));
+  assert.equal(store.getWaiting('dish', dal.id)?.data.story, 'Lentils, and more.');
+  assert.doesNotMatch(await ana.get(), told);
+});
+
+test('throwing away your own changes is not news to you (#357)', async (t) => {
+  const { url, open, post, save } = await shop(t);
+  await save({ f_price: '15' });
+  await post(`${url}/throw-away`, boxesOf(await open(`${url}/throw-away`), /throw-away/));
+  assert.doesNotMatch(await open(), /threw away your changes/);
 });
