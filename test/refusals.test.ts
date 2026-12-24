@@ -512,6 +512,13 @@ async function collect(t: TestContext): Promise<string> {
     const there = store.getType('recipe')!;
     const unticked: Form = { version: String(there.version), type_label: 'Recipe', keep_title: 'on', label_title: 'Title', kind_title: 'text', keep_minutes: 'on', label_minutes: 'Minutes', kind_minutes: 'number' };
     say('Unticking publishing while something waits', await admin('POST', '/admin/types/recipe', { form: unticked }));
+    // The preview page's address (#248), sent with publishing kept on so only the address is wrong.
+    const kept = { ...unticked, publishing: 'on' };
+    say('A preview page address with no {id} in it', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'https://preview.example.com/preview' } }));
+    say('A preview page address that is not a web address', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'preview.example.com/?id={id}' } }));
+    say('A preview page address that is not http or https', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'ftp://example.com/?id={id}' } }));
+    say('A preview page address with one slash after https:', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: 'https:/x.example/?id={id}' } }));
+    say('A preview page address over 2048 letters', await admin('POST', '/admin/types/recipe', { form: { ...kept, preview_address: `https://x.example/${'a'.repeat(2100)}?id={id}` } }));
   }
 
   section('Admin: entries');
@@ -990,7 +997,7 @@ async function collect(t: TestContext): Promise<string> {
     holder.close();
     say(
       'The database is from a newer sallimmang',
-      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 11') }),
+      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 12') }),
     );
   }
 

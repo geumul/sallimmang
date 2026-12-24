@@ -61,6 +61,8 @@ export type TypeDraft = {
   rows: FieldRow[];
   // Whether changes can be saved without publishing. Only an existing type's page has the box.
   publishing?: boolean;
+  // The preview page's address as typed (#248). Only an existing type's page has the box.
+  previewAddress?: string;
   // Keys of removed fields that entries still have values for.
   filled?: ReadonlySet<string>;
 };
@@ -92,6 +94,7 @@ type BoxLink = { box: string; text: string };
 
 const PART_NAMES: Record<FieldPart, string> = {
   label: 'Label',
+  preview: 'Preview page address',
   key: 'Key',
   kind: 'Kind',
   required: 'Required',
@@ -524,6 +527,11 @@ ${
     ? html`<p><input type="checkbox" id="publishing" name="publishing" aria-describedby="publishing-about" ${draft.publishing ? html`checked` : ''}> <label for="publishing">Let people save without publishing</label><br><span id="publishing-about">Scripts and pasted rows still publish at once.</span></p>`
     : ''
 }
+${
+  current
+    ? html`<p><label for="preview_address">Preview page address</label><br><input id="preview_address" name="preview_address" type="text" inputmode="url" value="${draft.previewAddress ?? ''}" aria-describedby="preview-about"${flag(flagged, 'preview_address')}><br><span id="preview-about">Where the page is that shows what's saved and not published, with {id} where the entry's id goes, like https://preview.example.com/preview?id={id}. Anyone who can open the page sees what isn't published, so have it ask for a login. If you use a secret instead, change it when somebody leaves.</span></p>`
+    : ''
+}
 <p><button class="main">${current ? 'Save changes' : 'Make type'}</button></p>
 </form>
 ${
@@ -887,7 +895,9 @@ function linksOf(draft: TypeDraft, failure: Notice): BoxLink[] {
       who === undefined
         ? pointer.part === 'label'
           ? 'Type name'
-          : 'Type key'
+          : pointer.part === 'preview'
+            ? 'Preview page address'
+            : 'Type key'
         : choiceText(row!, pointer) ?? `${PART_NAMES[pointer.part]} of "${who}"`;
     if (!links.some((link) => link.box === box)) links.push({ box, text });
   }
@@ -940,6 +950,7 @@ function boxOf(draft: TypeDraft, pointer: BoxPointer): string | undefined {
   if (pointer.row === undefined) {
     if (pointer.part === 'label') return 'type_label';
     if (pointer.part === 'key') return frozen ? undefined : 'type_key';
+    if (pointer.part === 'preview') return 'preview_address';
     return undefined;
   }
   const row = draft.rows[pointer.row];

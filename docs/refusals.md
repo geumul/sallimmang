@@ -525,6 +525,46 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > Show them (opens in a new tab)
 
+**A preview page address with no {id} in it**
+
+> The preview page address needs {id} once, where the entry's id goes, like https://preview.example.com/preview?id={id}.
+>
+> Go to:
+>
+> - Preview page address
+
+**A preview page address that is not a web address**
+
+> The preview page address isn't a web address. Start it with https://, like https://preview.example.com/preview?id={id}.
+>
+> Go to:
+>
+> - Preview page address
+
+**A preview page address that is not http or https**
+
+> The preview page address has to start with https:// (or http:// on this computer), like https://preview.example.com/preview?id={id}.
+>
+> Go to:
+>
+> - Preview page address
+
+**A preview page address with one slash after https:**
+
+> The preview page address isn't a web address. Start it with https://, like https://preview.example.com/preview?id={id}.
+>
+> Go to:
+>
+> - Preview page address
+
+**A preview page address over 2048 letters**
+
+> The preview page address is over 2048 letters. Make it shorter, like https://preview.example.com/preview?id={id}.
+>
+> Go to:
+>
+> - Preview page address
+
 ## Admin: entries
 
 **A required box left empty, and a number box with words in it**
@@ -1421,7 +1461,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 11); this one understands schema 10. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 12); this one understands schema 11. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
 
 ## Copying the file
 

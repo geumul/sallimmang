@@ -7,6 +7,7 @@
 
 import { lookupIn } from './entries.ts';
 import { asKind, plannedSettings, UNIQUE_LETTERS, type FieldSettings, type SettingName } from './field-settings.ts';
+import { previewAddressProblem } from './preview.ts';
 import { plainAsRich } from './rich-text.ts';
 import { FIELD_KINDS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
@@ -58,10 +59,13 @@ export type TypeChange = {
   removed?: RemovedField[];
   // Whether a change can be saved without apps getting it (#160). Absent keeps what the type has.
   publishing?: boolean;
+  // The preview page's address (#248). Absent keeps what the type has, '' takes it away.
+  previewAddress?: string;
 };
 
 // A part of the form a refusal is about. `keep` is the box that keeps a field, or brings a removed one back.
-export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices' | 'target' | SettingName;
+// `preview` is the type's preview page address (#248), with no change.
+export type FieldPart = 'label' | 'key' | 'kind' | 'required' | 'keep' | 'choices' | 'target' | 'preview' | SettingName;
 
 // Where a refusal points on the form: one part of the field at `change`, the index in the list of fields that
 // was sent, or, with no `change`, a part of the type itself. Which box that is on the page is the page's call.
@@ -159,6 +163,8 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
     if (label === '') {
       return refuse(`"${current.label}" needs a name. Give it one, like ${current.label}.`, [{ part: 'label' }]);
     }
+    const addressProblem = change.previewAddress === undefined ? undefined : previewAddressProblem(change.previewAddress);
+    if (addressProblem) return refuse(addressProblem, [{ part: 'preview' }]);
 
     let newKey = key;
     const wantedKey = givenKey(change.key);
@@ -222,7 +228,12 @@ export function changeType(store: Store, key: string, change: TypeChange, checkR
     }
 
     if (newKey !== key) store.renameType(key, newKey);
-    const type = store.updateType(newKey, { label, fields: planned.fields, publishing: change.publishing });
+    const type = store.updateType(newKey, {
+      label,
+      fields: planned.fields,
+      publishing: change.publishing,
+      previewAddress: change.previewAddress?.trim(),
+    });
     // Whoever pointed at the old key follows. Their version goes up, so a form that was open on one is stale.
     if (newKey !== key) {
       for (const other of store.listTypes()) {

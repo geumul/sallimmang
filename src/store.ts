@@ -54,6 +54,8 @@ export type TypeRecord = {
   created: string;
   // Editors can save a change without apps getting it, and publish it later (#160). Only there when it's on.
   publishing?: boolean;
+  // Where the type's preview page is, with `{id}` for the entry's id (#248). Only there when it's set.
+  previewAddress?: string;
 };
 
 // What's saved for an entry and not published (#160): only the boxes that were changed. `data` is like an entry's, null
@@ -441,12 +443,26 @@ const SCHEMA_10 = `
 ALTER TABLE token ADD COLUMN preview INTEGER NOT NULL DEFAULT 0 CHECK (preview = 0 OR (preview = 1 AND access = 'read'));
 `;
 
+// The address of a type's preview page (#248), with `{id}` where an entry's id goes. Not in the type file: it's this copy's.
+const SCHEMA_11 = `
+ALTER TABLE type ADD COLUMN preview_address TEXT CHECK (preview_address IS NULL OR length(preview_address) <= 2048);
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string; publishing: number };
+type TypeRow = {
+  key: string;
+  label: string;
+  fields: string;
+  version: number;
+  has_entries: number;
+  created: string;
+  publishing: number;
+  preview_address: string | null;
+};
 type EntryRow = {
   id: string;
   type: string;
@@ -512,6 +528,7 @@ function toType(row: TypeRow): TypeRecord {
     hasEntries: row.has_entries === 1,
     created: row.created,
     ...(row.publishing === 1 ? { publishing: true } : {}),
+    ...(row.preview_address !== null ? { previewAddress: row.preview_address } : {}),
   };
 }
 
@@ -756,13 +773,15 @@ export class Store {
 
   // Replaces the label and the field list, and moves the type to its next version. The key is not changed
   // here. The version check is the caller's job, and it happens in the same transaction.
-  updateType(key: string, patch: { label: string; fields: FieldDef[]; publishing?: boolean }): TypeRecord {
+  // `previewAddress` absent keeps what the type has; '' clears it.
+  updateType(key: string, patch: { label: string; fields: FieldDef[]; publishing?: boolean; previewAddress?: string }): TypeRecord {
     const current = this.getType(key);
     const fields = current?.hasEntries ? this.#stamped(current.fields, patch.fields) : patch.fields;
     const publishing = patch.publishing ?? current?.publishing === true;
+    const address = patch.previewAddress === undefined ? (current?.previewAddress ?? null) : patch.previewAddress || null;
     const result = this.#db
-      .prepare('UPDATE type SET label = ?, fields = ?, publishing = ?, version = version + 1 WHERE key = ?')
-      .run(patch.label, JSON.stringify(fields), publishing ? 1 : 0, key);
+      .prepare('UPDATE type SET label = ?, fields = ?, publishing = ?, preview_address = ?, version = version + 1 WHERE key = ?')
+      .run(patch.label, JSON.stringify(fields), publishing ? 1 : 0, address, key);
     if (result.changes !== 1) throw new StoreError(`no type "${key}"`);
     return this.getType(key)!;
   }
