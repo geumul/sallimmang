@@ -206,6 +206,8 @@ export type EntryForm = {
   putting?: number;
   // The entry has earlier saves to look at.
   earlier?: boolean;
+  // Somebody else threw away changes of the reader's, and they're still there to bring back (#357).
+  threwYours?: { name: string; at: string };
   // Only on an entry's own page: what points at it.
   pointing?: readonly Pointing[];
   // Where to move what points here, when there's another published entry of this type to move it to (#278).
@@ -996,6 +998,7 @@ ${
       ? html`<p>Unpublished since ${off.since}. Apps don't get it.</p>`
       : html`<p>Published: apps get it. <a href="${list}/${entry.id}/unpublish">Unpublish</a></p>`
 }
+${entry && form.threwYours ? html`<p>${form.threwYours.name} threw away your changes, <time datetime="${form.threwYours.at}">${personTime(form.threwYours.at)}</time>. You can bring them back from <a href="${savesList(type.key, entry.id)}">Earlier saves</a>.</p>` : ''}
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
@@ -1039,7 +1042,7 @@ ${
         const box =
           field.kind === 'picture'
             ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
-            : fieldBox(field, i, value, error, at, pickers.get(field.key), note, clashed !== undefined);
+            : fieldBox(field, i, value, error, at, pickers.get(field.key), note, clashed !== undefined, `/admin/types/${type.key}/fields/${field.key}/picture`);
         // The mark of what was shown as theirs, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
         // It goes along with every page that hands the form back, a refusal too.
         const theirMark = form.clash?.kept?.get(field.key);
@@ -1151,7 +1154,7 @@ ${(failure.lost ?? []).map(
 const WRITTEN = 'Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
 const MARKS = `Links and formatting in a paste are lost here. Turn on JavaScript to keep them. ${WRITTEN}`;
 // Under a text with a picture in it (#180), which box.ts leaves as it is, with a script or without one.
-const WITH_PICTURE = `A line starting with ![ is a picture. You can move it or delete it, but leave the rest of the line as it is. There are no buttons for a text with a picture in it yet. ${WRITTEN}`;
+const WITH_PICTURE = `A line starting with ![ is a picture. You can move it or delete it, but leave the rest of the line as it is. Adding one needs JavaScript. ${WRITTEN}`;
 const FORMATS: Record<string, string | undefined> = {
   date: 'Write it year-month-day, like 2026-12-24.',
   date_time: 'Write it year-month-day hour:minute, like 2026-12-24 19:00.',
@@ -1168,7 +1171,7 @@ function errorHtml(type: TypeRecord, error: FieldError): Html {
   return html`${before}<a href="/admin/types/${type.key}/entries/${id}" target="_blank" rel="noopener">${name} (opens in a new tab)</a>${after}`;
 }
 
-function fieldBox(field: FieldDef, i: number, value: string, error: Html | undefined, line: string | undefined, picker?: Picker, note?: Html, compared = false): Html {
+function fieldBox(field: FieldDef, i: number, value: string, error: Html | undefined, line: string | undefined, picker?: Picker, note?: Html, compared = false, route = ''): Html {
   const id = `field-${i}`;
   const errorId = `${id}-error`;
   const noteId = `${id}-kept`;
@@ -1268,7 +1271,7 @@ ${typed ? html`</div></div>` : ''}
   if (field.kind === 'rich_text') {
     // With marks, and a line that says how they're written. box.ts puts the box with buttons in its place, and that needs a
     // <div>: there are no blocks in a <p>.
-    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br>${above}<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><input type="hidden" name="r_${field.key}" value="1"><span id="${id}-marks">${picturesIn(value).length > 0 ? WITH_PICTURE : MARKS}</span>${
+    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br>${above}<textarea id="${id}" name="f_${field.key}" rows="12" cols="60" data-picture-route="${route}" data-label="${field.label}"${required}${describedBy}${invalid}${start}>\n${value}</textarea><input type="hidden" name="r_${field.key}" value="1"><span id="${id}-marks">${picturesIn(value).length > 0 ? WITH_PICTURE : MARKS}</span>${
       error === undefined ? '' : html`<span id="${errorId}">${error}</span>`
     }${noteHtml}</div>`;
   }

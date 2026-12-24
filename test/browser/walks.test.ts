@@ -1563,3 +1563,181 @@ test('two pictures in a row: an empty line above the first and between, Delete n
   const dragged = await page.locator('.box figure img').evaluate((img) => img.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })));
   assert.equal(dragged, false);
 });
+
+test('Add picture in formatted text sends the picture as it is picked, Save waits while it goes up, and a refused one says so (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'The harbour.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('input[name=f_title]').fill('The pier');
+  // Untouched, neither line under the buttons draws a box: their roles would by default.
+  for (const line of ['.picture-adding', '.picture-wrong']) {
+    assert.equal(await page.locator(line).evaluate((element) => getComputedStyle(element).borderLeftWidth), '0px', line);
+  }
+
+  // A picture the server answers with a page of its own, not JSON: nothing is kept, and the box says so.
+  await page.route('**/admin/types/article/fields/body/picture', (route) =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' }),
+  );
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.getByRole('alert').filter({ hasText: "didn't get through" }).waitFor();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 0);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+
+  // Held while it goes up: Save says to wait and doesn't save, then the card is there and Save saves it.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.locator('.picturing input').setInputFiles(photo);
+  // While it goes up the line under the buttons says which one, and the box says the originals aren't kept.
+  await page.locator('.picture-adding').filter({ hasText: 'Adding boat.jpg…' }).waitFor();
+  assert.ok(await page.locator('.originals').isVisible());
+  // Held back: the page doesn't load, so it's a click, not a press that waits for one.
+  await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'still being added' }).waitFor();
+  assert.equal(withStore(path, (store) => store.getEntry('article', made.id)!.data.body), 'The harbour.');
+  release();
+  await page.locator('.box figure[data-picture]').waitFor();
+  // What a screen reader hears once it's there: the name, in the status line, and nothing visible left of the wait.
+  await page.locator('.picture-adding .hush').filter({ hasText: 'boat.jpg added.' }).waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.picture-adding').evaluate((el) => el.textContent), 'boat.jpg added.');
+  await page.unroute('**/admin/types/article/fields/body/picture');
+  // Save waited for it, so the box says nothing's saved yet.
+  await page.getByRole('alert').filter({ hasText: 'press Save again' }).waitFor();
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  const id = /picture:([\w-]+)\)/.exec(saved.data.body as string)?.[1];
+  assert.ok(id, `saved without the picture: ${saved.data.body}`);
+  assert.ok(withStore(path, (store) => store.pictureBytes(id)), 'the picture was not kept');
+  assert.equal(await page.locator('.picture-wrong').textContent(), '');
+});
+
+test('a picture held for 20 hours is sent again when Save is pressed, and the card and the saved text get the new one (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'The harbour.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  // The page's clock runs on, and is moved on by 21 hours after the picture is held.
+  await page.clock.install({ time: new Date('2026-12-24T10:00:00Z') });
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('input[name=f_title]').fill('The pier');
+  await page.locator('.picturing input').setInputFiles(photo);
+  const card = page.locator('.box figure[data-picture]');
+  await card.waitFor();
+  const first = await card.getAttribute('data-picture');
+  await page.clock.fastForward('21:00:00');
+
+  // Sent again: Save waits while it goes up, and the card is given the new id when it's there.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'still being added' }).waitFor();
+  assert.equal(withStore(path, (store) => store.getEntry('article', made.id)!.data.body), 'The harbour.');
+  release();
+  await page.waitForFunction((old) => {
+    const now = document.querySelector('.box figure[data-picture]')?.getAttribute('data-picture');
+    return now !== undefined && now !== old;
+  }, first);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+  // Save waited for it, so the box now says to press Save again, not that it's still going up.
+  await page.getByRole('alert').filter({ hasText: 'Press Save again' }).waitFor();
+  const second = await card.getAttribute('data-picture');
+  assert.notEqual(second, first);
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, new RegExp(`picture:${second}\\)`));
+  assert.ok(withStore(path, (store) => store.pictureBytes(second!)), 'the sent-again picture was not kept');
+});
+
+test('a picture added over a selection goes after it, and a caret in a caption puts the next one after that card (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    const held = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('one') });
+    return must(createEntry(store, 'article', { title: 'Pier', body: `The harbour.\n\n![a boat](picture:${held}) The boat.` })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  // Everything selected: the new picture goes after the selection, and the words stay.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('Control+A');
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.box figure[data-picture]').nth(1).waitFor();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+
+  // A caret in a caption with words in it, then in one that's empty: the next picture goes after that card, not inside it.
+  await page.locator('.box figure[data-picture]').nth(0).locator('figcaption').click();
+  await page.keyboard.press('End');
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.box figure[data-picture]').nth(2).waitFor();
+  assert.equal(await page.locator('.box figure[data-picture]').nth(0).locator('figcaption').textContent(), 'The boat.');
+  await page.locator('.box figure[data-picture]').nth(1).locator('figcaption').click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.box figure[data-picture]').nth(3).waitFor();
+  assert.equal(await page.locator('.box figure figure').count(), 0);
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /The harbour\./);
+  assert.equal([...(saved.data.body as string).matchAll(/!\[[^\]]*\]\(picture:[\w-]+\)/g)].length, 4);
+});
+
+test('a picture still going up does not take the keyboard from the title (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'The harbour.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  // The caret's in the middle of a word when the picture's picked.
+  await page.locator('.box p').click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+  await page.locator('.picturing input').setInputFiles(photo);
+  // Typed in the title while it goes up.
+  await page.locator('input[name=f_title]').click();
+  await page.keyboard.type(' again');
+  release();
+  await page.locator('.box figure[data-picture]').waitFor();
+  await page.unroute('**/admin/types/article/fields/body/picture');
+  assert.equal(await page.locator('input[name=f_title]').inputValue(), 'Pier again');
+  assert.equal(await page.locator('input[name=f_title]').evaluate((el) => el === document.activeElement), true);
+  // After the paragraph, not in it: a card inside a <p> goes at a second Backspace, with nothing said.
+  assert.equal(await page.locator('.box > p').first().textContent(), 'The harbour.');
+  assert.equal(await page.locator('.box > figure[data-picture]').count(), 1);
+});
