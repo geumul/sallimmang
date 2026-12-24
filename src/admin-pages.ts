@@ -245,6 +245,7 @@ dl.sheet { padding-top: 0.75rem; }
 :is(.sheet, .narrow) .picks span.find { margin: 0; }
 .sheet label span { color: var(--muted); font-weight: 400; }
 .sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
+#preview-about { display: inline-block; margin-top: 0.25rem; color: var(--muted); font-size: 0.9rem; }
 .sheet span[id$=-error] { display: inline-block; margin-top: 0.25rem; color: var(--danger); }
 .sheet select ~ a { display: inline-block; margin-top: 0.35rem; }
 .sheet p:has(> button) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -537,7 +538,7 @@ ${
 }
 ${
   current
-    ? html`<p><label for="preview_address">Preview page address</label><br><input id="preview_address" name="preview_address" type="text" inputmode="url" value="${draft.previewAddress ?? ''}" aria-describedby="preview-about"${flag(flagged, 'preview_address')}><br><span id="preview-about">Where the page is that shows what's saved and not published, with {id} where the entry's id goes, like https://preview.example.com/preview?id={id}. Anyone who can open the page sees what isn't published, so have it ask for a login. If you use a secret instead, change it when somebody leaves.</span></p>`
+    ? html`<p><label for="preview_address">Preview page address</label><br><input id="preview_address" name="preview_address" type="text" inputmode="url" value="${draft.previewAddress ?? ''}" aria-describedby="preview-about"${flag(flagged, 'preview_address')}><br><span id="preview-about">The address of your page that shows what isn't published yet, with {id} where the entry's id goes, like https://preview.example.com/preview?id={id}. Anyone who can open the page sees what isn't published, so have it ask for a login. If you use a secret instead, change it when somebody leaves.</span></p>`
     : ''
 }
 <p><button class="main">${current ? 'Save changes' : 'Make type'}</button></p>

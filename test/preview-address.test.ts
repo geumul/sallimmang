@@ -82,7 +82,7 @@ test('an entry form links to its preview, and says so before it is saved', async
   // A new entry's page goes on to its own address, with the id it'll get.
   const start = await send('GET', '/admin/types/dish/entries/new');
   const fresh = (await send('GET', start.to || '/admin/types/dish/entries/new')).page;
-  assert.ok(fresh.includes('Not there yet: save it, then you can preview it.'));
+  assert.ok(fresh.includes("You can preview it once it's saved."));
   assert.ok(!fresh.includes('preview.example.com'), 'no link before there is an id to put in it');
 });
 
@@ -91,7 +91,7 @@ test('no preview line without an address, or on a type without publishing', asyn
   const saved = add('dish', { name: 'Dal' });
   const page = (await send('GET', `/admin/types/dish/entries/${saved.id}`)).page;
   assert.ok(!page.includes('Preview what'), 'no address, no link');
-  assert.ok(!page.includes('Not there yet'));
+  assert.ok(!page.includes("once it's saved"));
 
   assert.ok(setAddress(store, ADDRESS).ok);
   const recipe = add('recipe', { title: 'Soup' });
@@ -106,4 +106,14 @@ test('the type page has the address box with what is set in it', async (t) => {
   assert.ok(page.includes('name="preview_address"'));
   assert.ok(page.includes(`value="${ADDRESS}"`), 'the address as it is');
   assert.ok(page.includes("Anyone who can open the page sees what isn't published, so have it ask for a login."));
+});
+
+test('the line that says it was saved and not published has the preview link in it', async (t) => {
+  const { store, send, add } = await dish(t);
+  assert.ok(setAddress(store, ADDRESS).ok);
+  const saved = add('dish', { name: 'Dal' });
+  const page = (await send('GET', `/admin/types/dish/entries/${saved.id}?back=unpublished`)).page;
+  const status = /<div role="status"[\s\S]*?<\/div>/.exec(page)![0];
+  assert.match(status, /Saved, not published\./);
+  assert.ok(status.includes(`href="https://preview.example.com/preview?id=${saved.id}"`));
 });
