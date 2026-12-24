@@ -1603,6 +1603,9 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
   assert.equal(withStore(path, (store) => store.getEntry('article', made.id)!.data.body), 'The harbour.');
   release();
   await page.locator('.box figure[data-picture]').waitFor();
+  // What a screen reader hears once it's there: the name, in the status line, and nothing visible left of the wait.
+  await page.locator('.picture-adding .hush').filter({ hasText: 'boat.jpg added.' }).waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.picture-adding').evaluate((el) => el.textContent), 'boat.jpg added.');
   await page.unroute('**/admin/types/article/fields/body/picture');
 
   await press(page, 'Save entry');

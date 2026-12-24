@@ -965,13 +965,24 @@ function boxFor(area: HTMLTextAreaElement): void {
   const hold = async (file: File): Promise<string> => {
     inFlight++;
     pictureAdding.textContent = `Adding ${file.name}…`;
+    let added = false;
     try {
       const id = await sendOne(file);
       heldFiles.set(id, { file, at: Date.now() });
+      added = true;
       return id;
     } finally {
       inFlight--;
-      if (inFlight === 0) pictureAdding.textContent = '';
+      if (inFlight === 0) {
+        // Screen readers hear the name once it's there. Hidden, so the box doesn't show it twice.
+        pictureAdding.textContent = '';
+        if (added) {
+          const heard = document.createElement('span');
+          heard.className = 'hush';
+          heard.textContent = `${file.name} added.`;
+          pictureAdding.append(heard);
+        }
+      }
     }
   };
   const insertCard = (id: string) => {
