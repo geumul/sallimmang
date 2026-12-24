@@ -123,6 +123,7 @@ import {
 } from './people.ts';
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
+import { TAB_ICON } from './admin-icons.ts';
 import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
 import { everythingForm, everythingPage, OF_EACH } from './admin-everything.ts';
 import { narrowScripts, notYet, pointingHere } from './admin-narrow.ts';
@@ -204,7 +205,7 @@ const one = (value: string | string[] | undefined): string | undefined => (typeo
 export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
   const { store, index } = options;
   const copies = options.copies ?? (() => ({ on: false }));
-  const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request), owner: ownerHere(request) });
+  const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request), owner: ownerHere(request), here: request.routeOptions.url?.replace(/\/$/, '') });
   app.decorate('late', late);
   const expected = digest(options.password);
   const guesses = new WrongGuesses(options.wrongGuessDelayMs ?? 1000);
@@ -1665,6 +1666,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     store.removeSaves(type.key, entry.id);
     return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?back=cleared`, 303);
   });
+
+  // The icon in a browser's tab (#239). The login page has it too.
+  app.get('/icon.svg', STRANGER, async (_request, reply) => reply.header('cache-control', 'public, max-age=86400').type('image/svg+xml').send(TAB_ICON));
 
   // The scripts of an entry form. Their address changes with what's in them.
   app.get<{ Params: { mark: string; file: string } }>('/script/:mark/:file', EDITOR, async (request, reply) => {
