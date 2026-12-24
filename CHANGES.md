@@ -3,9 +3,10 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.10.0
 
-File layout: 12. Opening it adds one column to the table of types and an index on entries, and changes nothing else. A copy is made first, as always.
+File layout: 12. It's changed to when the new version first opens your file: one column is added to the table of types and an index on
+entries, and nothing else changes. A copy is made first, as always. 0.9.0 won't open it after.
 
 - A publishing type can have the address of its preview page (**Preview page address** on its Setup page, with `{id}` where
   the entry's id goes). Its entry form then has **Preview what's saved**, which opens that entry's page in a new tab.
@@ -15,7 +16,7 @@ File layout: 12. Opening it adds one column to the table of types and an index o
 - An entry form asks before it's left with something typed or picked on it: a reload, a closed tab or a link like **Writing**. Saving
   doesn't ask, and a form nobody typed in doesn't either. A form that's back after a refused save, or **Update the lists**, always asks. It needs JavaScript on, as the box and the calendar do.
 - **Writing** lists **Not published yet**: the five newest changes that aren't published, of every kind, with who changed them and when. It's not there when nothing is waiting. Each kind shows how many entries it has.
-- **Writing** lists **You saved last**: your five newest saves, of every kind, with what's not published yet counted as a save. On the server password it's **Saved last**, everyone's. It's not there when nothing was saved.
+- **Writing** lists **You saved last**: your five newest saves, of every kind, with what's not published yet counted as a save. What's already under **Not published yet** isn't listed again. On the server password it's **Saved last**, everyone's. It's not there when nothing was saved.
 
 ## 0.9.0
 

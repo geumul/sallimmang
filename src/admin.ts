@@ -922,7 +922,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return noteOf({ id: one.id, type: one.type, at: one.at, by: last?.by ?? null });
     });
     // Someone with a login sees their own saves; the server password sees everyone's, as it sees everything else.
-    const saved = store.recentSaves(WRITING_WAITING, login === undefined || login === 'server password' ? undefined : login.id).map(noteOf);
+    // What's under Not published yet isn't said twice. Asked for that many more, so the list still fills.
+    const above = new Set(waiting.map((one) => one.id));
+    const saved = store
+      .recentSaves(WRITING_WAITING + above.size, login === undefined || login === 'server password' ? undefined : login.id)
+      .filter((one) => !above.has(one.id))
+      .slice(0, WRITING_WAITING)
+      .map(noteOf);
     const counts = new Map(types.map((type) => [type.key, countAll(type)]));
     return writingPage(types, notes, find, waiting, counts, saved, login === 'server password' ? 'Saved last' : 'You saved last');
   }
