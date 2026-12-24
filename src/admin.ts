@@ -91,7 +91,8 @@ import {
   type DeletedShown,
   who,
 } from './admin-deleted.ts';
-import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
+import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, whyNot as pictureWhyNot, type Upload } from './admin-picture.ts';
+import { PICTURE_MAX_BYTES } from './shrink.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
 import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
@@ -183,6 +184,27 @@ const PASTE_ROUTE = { bodyLimit: bodyBytes(MAX_PASTE_FORM_BYTES), config: { for:
 // somebody logged in: see onRequest. The room on top of the pictures is for the rest of the form.
 const PICTURE_ROUTE = { bodyLimit: PICTURES_MAX_BYTES + MAX_BODY_BYTES, config: { for: 'editor', pictures: true } } as const;
 
+// One picture added to a formatted text's box, held before the form is saved (rule 14). A script's page reads its answer, so
+// every answer on this route is JSON, never a page.
+const HELD_PICTURE_ROUTE = { bodyLimit: PICTURE_MAX_BYTES + 64 * 1024, config: { for: 'editor', pictures: true, json: true } } as const;
+const NO_FIELD = "There's no such field here that takes a picture. It may have been removed: reload the entry.";
+const LOGGED_OUT_HELD = 'You are logged out, so nothing was kept. Log in again and pick the picture again.';
+const FROM_ELSEWHERE = 'This was sent from another site, so nothing was kept.';
+const NOT_A_PICTURE = "The picture didn't arrive as one file in a form. Pick it again.";
+const BROKEN_HELD = 'Something broke on the server, so nothing was kept. Pick the picture again.';
+const TOO_BIG_HELD = 'A picture takes up to 25 MB. Pick a smaller one.';
+const NO_PICTURE = 'No picture came with that. Pick a JPEG, PNG or WebP.';
+const notFormatted = (label: string) =>
+  `"${label}" isn't formatted text, so a picture can't be added to it here. Pictures go in formatted text.`;
+
+function wantsJson(request: FastifyRequest): boolean {
+  return (request.routeOptions.config as { json?: boolean } | undefined)?.json === true;
+}
+
+function answerJson(reply: FastifyReply, status: number, error: string) {
+  return reply.code(status).send({ error });
+}
+
 // The text of a form as sent. A class of its own, so a JSON or plain text body is never taken for one.
 class FormBody {
   readonly text: string;
@@ -256,12 +278,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
     // A form posted from another site is refused before anything else looks at it.
     if (request.method === 'POST' && !fromThisSite(request)) {
+      if (wantsJson(request)) return answerJson(reply, 403, FROM_ELSEWHERE);
       return sendHtml(reply, 403, refusedOriginPage());
     }
     // Megabytes of pictures aren't read from a stranger: answered before the body is.
     if (request.method === 'POST' && takesPictures(request) && !maybeLoggedIn(request)) {
       const small = Number(request.headers['content-length']) <= MAX_BODY_BYTES;
-      if (isMultipart(request) || !small) return sendHtml(reply, 401, loggedOutPicturePage());
+      if (isMultipart(request) || !small) {
+        if (wantsJson(request)) return answerJson(reply, 401, LOGGED_OUT_HELD);
+        return sendHtml(reply, 401, loggedOutPicturePage());
+      }
     }
     if (isWayIn(request) || request.method === 'POST') return;
     if (!loginOf(request)) return reply.redirect(LOGIN_PATH, 303);
@@ -282,6 +308,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const path = pathOf(request);
     if (path === LOGOUT_PATH) return reply.redirect(LOGIN_PATH, 303);
     // Logged out while the form was on its way.
+    if (wantsJson(request)) return answerJson(reply, 401, LOGGED_OUT_HELD);
     if (takesPictures(request) && isMultipart(request)) return sendHtml(reply, 401, loggedOutPicturePage());
     return sendHtml(reply, 401, loggedOutPage(path, textOf(request)));
   });
@@ -290,8 +317,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.setNotFoundHandler(async (_request, reply) => sendHtml(reply, 404, notFoundPage()));
 
   app.setErrorHandler<FastifyError>((error, request, reply) => {
-    const signedIn = maybeLoggedIn(request);
     const status = error.statusCode ?? 500;
+    if (wantsJson(request)) {
+      if (status === 413) return answerJson(reply, 413, TOO_BIG_HELD);
+      if (status < 500) return answerJson(reply, status, NOT_A_PICTURE);
+      request.log.error(error);
+      return answerJson(reply, 500, BROKEN_HELD);
+    }
+    const signedIn = maybeLoggedIn(request);
     if (status === 413) {
       // Too big to read at all, or read and found to be. The text of a form that's too long says its own.
       if (takesPictures(request) && isMultipart(request) && error.code !== 'TEXT_TOO_BIG') {
@@ -997,6 +1030,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return sendForm(reply, 200, { type, values: blankValues(type), version: 0, newId, added, count });
     },
   );
+
+  app.post<{ Params: { key: string; field: string } }>('/types/:key/fields/:field/picture', HELD_PICTURE_ROUTE, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    const field = type?.fields.find((one) => one.key === request.params.field && !one.hidden);
+    if (!type || !field) return answerJson(reply, 404, NO_FIELD);
+    if (field.kind !== 'rich_text') return answerJson(reply, 422, notFormatted(field.label));
+    const body = request.body instanceof FormBody ? request.body : undefined;
+    const upload = body?.uploads.get(field.key);
+    if (!body || body.files.size !== 1 || upload === undefined) return answerJson(reply, 400, NO_PICTURE);
+    if (!upload.ok) return answerJson(reply, 422, pictureWhyNot(field.label, upload));
+    return reply.code(201).send({ id: store.holdPicture(type.key, field.key, upload) });
+  });
 
   app.post<{ Params: { key: string } }>('/types/:key/entries', PICTURE_ROUTE, async (request, reply) => {
     const type = store.getType(request.params.key);

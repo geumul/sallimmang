@@ -123,7 +123,20 @@ async function world(t: TestContext) {
     return wordsOn(res.body);
   }
 
-  return { store, admin, api, close, send, statusOn, picture, upload };
+  // A picture added to a formatted text's box: answered as JSON, so what it says is its error.
+  // Nothing picked (null) is the empty file box a browser sends.
+  async function held(url: string, bytes: Buffer | null, signedIn = true, origin = `http://${HOST}`): Promise<string> {
+    const body = new FormData();
+    body.append('file_body', bytes === null ? new File([], '') : new File([new Uint8Array(bytes)], 'photo.jpg'));
+    const made = new Response(body);
+    const headers: Form = { host: HOST, origin, 'content-type': made.headers.get('content-type')! };
+    if (signedIn) headers.cookie = cookie;
+    const res = await app.inject({ method: 'POST', url, headers, payload: Buffer.from(await made.arrayBuffer()) });
+    assert.ok(res.statusCode >= 400, `POST ${url} was not refused: ${res.statusCode}`);
+    return (res.json() as { error: string }).error;
+  }
+
+  return { store, admin, api, close, send, statusOn, picture, upload, held };
 }
 
 // What the page says about the refusal: the paragraphs and field messages of its alert, or of the whole page
@@ -932,12 +945,13 @@ async function collect(t: TestContext): Promise<string> {
 
   section('Pictures');
   {
-    const { admin, api, store, close, upload } = await world(t);
+    const { admin, api, store, close, upload, held } = await world(t);
     say('A required picture', await admin('POST', '/admin/types', { form: { type_label: 'Album', new_label_0: 'Cover', new_kind_0: 'picture', new_required_0: 'on' } }));
     assert.ok(createType(store, { label: 'Recipe', fields: [title, { label: 'Photo', kind: 'picture', required: false }] }).ok);
     const add = '/admin/types/recipe/entries';
     const form = { id: PASTE_ID, f_title: 'Soup', f_photo: '', d_photo: '' };
     const file = (bytes: Buffer) => upload(add, form, { file_photo: bytes });
+    const NOT_A_PICTURE_BYTES = Buffer.from('not one');
     const heic = Buffer.from(`\0\0\0\x20ftypheic\0\0\0\0mif1heic${'\0'.repeat(40)}`, 'latin1');
     say('An HEIC picture', await file(heic));
     say('A file that is not a picture', await file(Buffer.from('not one')));
@@ -948,6 +962,15 @@ async function collect(t: TestContext): Promise<string> {
     say('A description and no picture', await upload(add, { ...form, d_photo: 'A bowl' }));
     say('A held picture that was dropped before the save', await upload(add, { ...form, f_photo: 'gone-by-now' }));
     say('A form with a picture box sent after being logged out', await upload(add, form, {}, false));
+    assert.ok(createType(store, { label: 'Article', fields: [title, { label: 'Body', kind: 'rich_text', required: false }] }).ok);
+    const addHeld = '/admin/types/article/fields/body/picture';
+    say('A picture added to a field that is not formatted text', await held('/admin/types/recipe/fields/photo/picture', NOT_A_PICTURE_BYTES));
+    say('A picture added to a field that was removed or never was', await held('/admin/types/recipe/fields/nope/picture', NOT_A_PICTURE_BYTES));
+    say('A picture added to formatted text, logged out', await held(addHeld, NOT_A_PICTURE_BYTES, false));
+    say('A picture added to formatted text, from another site', await held(addHeld, NOT_A_PICTURE_BYTES, true, 'http://elsewhere.example'));
+    say('A picture added with nothing picked', await held(addHeld, null));
+    say('A picture added that is not a picture', await held(addHeld, NOT_A_PICTURE_BYTES));
+    say('A picture added over 25 MB', await held(addHeld, Buffer.alloc(26 * 1024 * 1024)));
     const entry = createEntry(store, 'recipe', { title: 'Soup' });
     assert.ok(entry.ok);
     const url = `/types/recipe/entries/${entry.entry.id}`;
