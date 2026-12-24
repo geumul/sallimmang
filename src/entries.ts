@@ -328,7 +328,8 @@ export function pointingSentence({ says, lead, entries, more }: PointingGroup): 
 
 // The whole refusal, for a caller that gets it as text.
 export function pointedSentence({ type, id, name, groups, unseen }: PointedAt): string {
-  const seen = groups.map(pointingSentence);
+  // A script writes only what's published, so it can't do what the sentence says to what's waiting.
+  const seen = groups.map((group) => pointingSentence(group) + (group.waiting ? " Only the admin can change what isn't published." : ''));
   if (unseen === 0) return seen.join(' ');
   const one = unseen === 1;
   const also = seen.length > 0;

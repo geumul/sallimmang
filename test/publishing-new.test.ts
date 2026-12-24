@@ -362,7 +362,7 @@ test('what is not published yet holds what it points at, in the admin and over t
   assert.equal(script.status, 409);
   const { message } = (JSON.parse(script.body) as { error: { message: string } }).error;
   // The name of one that was never published isn't for scripts.
-  assert.match(message, /^Not deleted: 1 entry points at "Rice" through "Dish" in what isn't published yet\. Change it first, then delete\. It is: Lunch\. 1 entry this token can't see also points at "Rice"\./);
+  assert.match(message, /^Not deleted: 1 entry points at "Rice" through "Dish" in what isn't published yet\. Change it first, then delete\. It is: Lunch\. Only the admin can change what isn't published\. 1 entry this token can't see also points at "Rice"\./);
   assert.doesNotMatch(message, /Secret/);
 
   // Thrown away or changed, it lets go. What's deleted holds nobody either.
