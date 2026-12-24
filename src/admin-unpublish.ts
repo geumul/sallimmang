@@ -3,9 +3,11 @@
 
 import { html, type Html } from './html.ts';
 import { layout } from './admin-pages.ts';
+import { who } from './admin-deleted.ts';
 import { listNames } from './entry-name.ts';
+import { personDate } from './person-time.ts';
 import type { Seen } from './publishing.ts';
-import type { Store, TypeRecord } from './store.ts';
+import type { Store, TypeRecord, Unpublished } from './store.ts';
 
 // An unpublished entry's mark, as a page says it. `n` goes along with a form, and `since` is when and who:
 // "24 Dec 2026, 16:12 UTC (Ana)".
@@ -37,6 +39,36 @@ export function emptiedBy(store: Store, id: string): { boxes: Emptied[]; more: n
     field: types.get(type)!.type.fields.find(({ key }) => key === field)!.label,
   }));
   return { boxes, more: all.length - shown.length };
+}
+
+export const unpublishedList = (typeKey: string): string => `/admin/types/${typeKey}/entries?unpublished=1`;
+
+// What's off the site (#365), so that nobody forgets one. `waiting`: it has changes that would go back with it.
+export type UnpublishedRow = { id: string; name: string; mark: Unpublished; waiting: boolean };
+
+export function unpublishedListPage(type: TypeRecord, rows: readonly UnpublishedRow[], total: number, next: number | null): Html {
+  const list = `/admin/types/${type.key}/entries`;
+  return layout(
+    `Unpublished: ${type.label} entries`,
+    html`<h1>Unpublished ${type.label} entries</h1>
+${
+  total === 0
+    ? html`<p>Nothing is unpublished.</p>`
+    : html`<p class="quiet">${total} in all, longest down first. Apps don't get ${total === 1 ? 'it until somebody publishes it' : 'them until somebody publishes them'}.</p>
+${
+  // The rest of the list was published again since the page before.
+  rows.length === 0
+    ? html`<p>Nothing after this. <a href="${unpublishedList(type.key)}">Back to the first</a></p>`
+    : html`<ul class="rows" role="list">${rows.map(
+        ({ id, name, mark, waiting }) =>
+          html`<li><a href="${list}/${id}"><b>${name}</b><span class="hush">, </span><span class="when">Unpublished <time datetime="${mark.at}">${personDate(mark.at)}</time>${mark.by === null ? '' : ` ${who(mark.by)}`}${waiting ? ', changes not published' : ''}</span></a></li>`,
+      )}</ul>`
+}
+${next === null ? '' : html`<p><a href="${unpublishedList(type.key)}&after=${next}">More</a></p>`}`
+}
+<p><a href="${list}">Back to all entries</a></p>`,
+    true,
+  );
 }
 
 // `failed` is why it's still published: the button was pressed and it didn't happen.
