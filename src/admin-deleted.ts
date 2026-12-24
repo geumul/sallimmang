@@ -70,6 +70,8 @@ const movedOn = html`<div role="alert" tabindex="-1" autofocus>
 export function deletedEntryPage(type: TypeRecord, { deleted, name, contents }: DeletedShown, stale = false, unsaid = false): Html {
   const list = deletedList(type.key);
   const at = `${list}/${deleted.entry.id}`;
+  // Bringing back one that was published publishes it, and so does one never published once publishing is off (#295).
+  const goesOut = deleted.neverOut ? !type.publishing : type.publishing;
   return layout(
     `Deleted: ${name}`,
     ({ owner }) => html`<h1>Deleted entry</h1>
@@ -83,7 +85,9 @@ ${
 <dl class="sheet">${contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 ${
   !deleted.neverOut
-    ? ''
+    ? goesOut
+      ? html`<p id="at-once">Apps get it as soon as you bring it back.</p>`
+      : ''
     : type.publishing
       ? html`<p>It was never published. Brought back, it still isn't.</p>`
       : html`<p id="at-once">This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps.</p>`
@@ -91,7 +95,7 @@ ${
 <form method="post" action="${at}">
 <input type="hidden" name="version" value="${deleted.entry.version}">
 ${deleted.neverOut && !type.publishing ? html`<input type="hidden" name="live" value="1">` : ''}
-<p><button class="main"${deleted.neverOut && !type.publishing ? html` aria-describedby="at-once"` : ''}>Bring back</button></p>
+<p><button class="main"${goesOut ? html` aria-describedby="at-once"` : ''}>Bring back</button></p>
 </form>
 <p class="actions"><a href="${list}">Back to deleted entries</a>${owner ? html` <a href="${at}/remove">Delete for good</a>` : ''}</p>`,
     true,

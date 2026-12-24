@@ -344,3 +344,17 @@ test('after what they pointed at was deleted too, the rows still say which is wh
   assert.match(list, /<b>Kim<\/b>/);
   assert.doesNotMatch(list, /Untitled entry/);
 });
+
+test('with publishing on, the page says a published one goes to apps the moment it is back', async (t) => {
+  const { store, send, add, del } = await world(t);
+  assert.ok(createType(store, { label: 'Story', fields: [{ label: 'Headline', kind: 'text', required: true }], publishing: true }).ok);
+  const story = add('story', { headline: 'Storm' });
+  const soup = add('recipe', { title: 'Soup' });
+  del(story);
+  del(soup);
+  const page = (await send('GET', `/admin/types/story/entries/deleted/${story.id}`)).page;
+  assert.ok(page.includes('<p id="at-once">Apps get it as soon as you bring it back.</p>'), page);
+  assert.ok(page.includes('<button class="main" aria-describedby="at-once">Bring back</button>'), page);
+  // Without publishing every save is live, and the page has nothing to add.
+  assert.ok(!(await send('GET', `${DELETED}/${soup.id}`)).page.includes('at-once'));
+});
