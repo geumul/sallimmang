@@ -575,6 +575,9 @@ Then look under **People** and **Tokens** before you do anything else:
 
 ### Update it on a server
 
+**To hear there's a new one,** sign in to GitHub and press **Watch**, **Custom**, **Releases** on [sallimmang's page](https://github.com/geumul/sallimmang).
+Without an account, give a feed reader `https://github.com/geumul/sallimmang/releases.atom`. sallimmang doesn't check by itself.
+
 Read [CHANGES.md](CHANGES.md) first. This stops it, makes a copy, puts the newest release over the old one and starts
 it again:
 
@@ -722,6 +725,9 @@ short one. So a copy is for people you'd trust with that.
 
 Copies sallimmang made have no links and no logins in them, and everybody logs in again. A file you copied yourself,
 with sallimmang stopped, still has both.
+
+**To hear there's a new one,** sign in to GitHub and press **Watch**, **Custom**, **Releases** on [sallimmang's page](https://github.com/geumul/sallimmang).
+Without an account, give a feed reader `https://github.com/geumul/sallimmang/releases.atom`. sallimmang doesn't check by itself.
 
 **To update sallimmang** (on a server set up as above, do [this](#update-it-on-a-server) instead):
 
