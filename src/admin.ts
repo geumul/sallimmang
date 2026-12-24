@@ -1467,13 +1467,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return entry && entry.version > 0 ? entry : undefined;
   }
 
-  app.get<{ Params: { key: string; id: string }; Querystring: { to?: string } }>('/types/:key/entries/:id/move', EDITOR, async (request, reply) => {
+  app.get<{ Params: { key: string; id: string }; Querystring: { to?: string; find?: string } }>('/types/:key/entries/:id/move', EDITOR, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const entry = publishedEntry(type, request.params.id);
     if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
     const selected = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? request.query.to : undefined;
-    return sendHtml(reply, 200, await movePickPage(store, type, entry, { selected }));
+    const typed = typeof request.query.find === 'string' ? request.query.find.slice(0, SEARCH_LONGEST) : undefined;
+    return sendHtml(reply, 200, await movePickPage(store, type, entry, { selected, typed, index }));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/move', EDITOR, async (request, reply) => {
@@ -1486,7 +1487,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!target) {
       return sendHtml(reply, 422, await movePickPage(store, type, entry, { problem: `Pick another ${type.label} from the list. Only published ones can be picked, and not this one.` }));
     }
-    return sendHtml(reply, 200, moveLookPage(store, type, entry, target, usersOf(store, entry.id, target.id)));
+    const users = usersOf(store, entry.id, target.id);
+    // Nothing to move, so no page with Move 0 on it: the entry's page says what's left, and what still uses what.
+    if (users.length === 0) return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?moved=0&to=${target.id}`, 303);
+    return sendHtml(reply, 200, moveLookPage(store, type, entry, target, users));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/move/yes', EDITOR, async (request, reply) => {

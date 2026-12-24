@@ -96,3 +96,20 @@ test('a delete that a person is refused says where to move what points at it', a
   assert.match(refused.page, /Move them to another Person/);
   assert.match(refused.page, new RegExp(`href="${PERSON}/${kim.id}/move"`));
 });
+
+test('with more published than a dropdown holds, the pick page finds by name, and offers only what it finds', async (t) => {
+  const { add, send } = await world(t);
+  const kim = add('person', { name: 'Kim Lee' });
+  const ana = add('person', { name: 'Ana Ruiz' });
+  for (let i = 0; i < 200; i++) add('person', { name: `Writer ${i}` });
+  add('recipe', { title: 'Soup', cook: kim.id });
+  const asked = await send('GET', `${PERSON}/${kim.id}/move`);
+  assert.equal(asked.status, 200);
+  assert.match(asked.page, /Type part of the name, then press Find\./);
+  assert.doesNotMatch(asked.page, /<option value=/);
+  const found = await send('GET', `${PERSON}/${kim.id}/move?find=Ana`);
+  assert.match(found.page, new RegExp(`<option value="${ana.id}"`));
+  assert.doesNotMatch(found.page, new RegExp(`<option value="${kim.id}"`));
+  const none = await send('GET', `${PERSON}/${kim.id}/move?find=zzzz`);
+  assert.match(none.page, /Nothing published is called “zzzz”/);
+});
