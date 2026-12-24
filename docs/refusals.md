@@ -329,6 +329,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Owner" points at "household", and there's no type with that key. Make that type first, or load it from the same file.
 
+## Admin: ticking "No two the same" over values that are there
+
+**Ticking it where two entries have the same value, once the ends are taken off**
+
+> "Web address" can't be "No two the same" yet: 2 entries have a value that another one has too. Change them, then tick it. "budget": 2 entries
+
 ## Admin: turning long text into formatted text
 
 **A field that isn't long text (only a hand-made request can do this)**
