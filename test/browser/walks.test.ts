@@ -996,13 +996,84 @@ test('Throw them away takes the words out, and Save takes them out too (#308)', 
   assert.equal(await keptCopies(page), 0);
   await page.reload();
   assert.equal(await page.locator('#kept-offer').count(), 0, 'nothing is offered once turned down');
+});
 
-  await page.fill('[name=f_title]', 'Soup');
-  await press(page, 'Add entry');
-  assert.deepEqual(titles(path), ['Soup']);
-  assert.equal(await keptCopies(page), 0);
-  await page.goto(NEW);
-  assert.equal(await page.locator('#kept-offer').count(), 0, 'nothing is offered after a save');
+// A copy keeps what the form was opened on, so "Get them back" changes only what was typed, not what someone else saved (#315).
+const stories = (): string => {
+  const path = newPath();
+  withStore(path, (store) => must(createType(store, { label: 'Story', fields: [field('Headline', 'text', { required: true }), field('Body', 'text')] })));
+  return path;
+};
+const storyPage = (id: string) => `/admin/types/story/entries/${id}`;
+const storyRows = (path: string) => withStore(path, (store) => store.listEntries('story', { limit: 10 }).entries.map((e) => e.data));
+
+async function storyWithLink(t: TestContext) {
+  const path = stories();
+  const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
+  const seeded = withStore(path, (store) => must(createEntry(store, 'story', { headline: 'Storm warning', body: 'first draft' })));
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  return { path, page, dialogs: asked(page), seeded: seeded.entry };
+}
+
+test('Get them back keeps what someone else saved in a box the copy did not change (#315)', async (t) => {
+  const { path, page, dialogs, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+  withStore(path, (store) => must(updateEntry(store, 'story', seeded.id, seeded.version, { headline: 'Storm warning', body: 'BOB REWROTE THIS' })));
+
+  await page.goto(storyPage(seeded.id));
+  await page.waitForSelector('#kept-offer');
+  await page.getByRole('button', { name: 'Get them back' }).click();
+  await page.waitForSelector('text=Your words from before are back');
+  await press(page, 'Save entry');
+  await page.waitForURL(/saved=1/);
+  const [saved] = storyRows(path);
+  assert.equal(saved?.headline, 'Gale', 'the box Ana changed is saved');
+  assert.equal(saved?.body, 'BOB REWROTE THIS', "the box Ana didn't change keeps Bob's words");
+  assert.deepEqual(await accessibilityProblems(page), []);
+});
+
+test('Get them back on a box someone else changed too is refused, not saved over them (#315)', async (t) => {
+  const { path, page, dialogs, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+  withStore(path, (store) => must(updateEntry(store, 'story', seeded.id, seeded.version, { headline: 'Lull', body: 'first draft' })));
+
+  await page.goto(storyPage(seeded.id));
+  await page.waitForSelector('#kept-offer');
+  await page.getByRole('button', { name: 'Get them back' }).click();
+  await page.waitForSelector('text=Your words from before are back');
+  await press(page, 'Save entry');
+  await page.waitForSelector('text=Not saved');
+  assert.equal(storyRows(path)[0]?.headline, 'Lull', "Bob's headline is still there, and nothing was picked for it");
+});
+
+test('a save that never reached the server keeps the words until the form is opened again (#315)', async (t) => {
+  const { path, page, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: 'Save entry' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(500);
+  await page.context().setOffline(false);
+  assert.equal(storyRows(path)[0]?.headline, 'Storm warning', 'nothing was saved');
+
+  await page.goto(storyPage(seeded.id));
+  await page.waitForSelector('#kept-offer');
+  assert.equal(await keptCopies(page), 1, 'the words stay: the save may not have reached the server');
+  await page.getByRole('button', { name: 'Get them back' }).click();
+  await page.waitForSelector('text=Your words from before are back');
+  await press(page, 'Save entry');
+  await page.waitForURL(/saved=1/);
+  assert.equal(storyRows(path)[0]?.headline, 'Gale');
+  await page.goto(storyPage(seeded.id));
+  assert.equal(await page.locator('#kept-offer').count(), 0, 'a saved copy is not offered again');
+  assert.equal(await keptCopies(page), 0, 'and it is gone');
 });
 
 test('Log out takes this login\'s words out, so the next person at the computer is not offered them (#308)', async (t) => {

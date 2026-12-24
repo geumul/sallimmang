@@ -5,8 +5,8 @@
 // The words are also kept in this browser (#308, part 2), under the person who typed them and the address of the form. They're
 // offered back when the form is opened again, and they're gone on save, publish, Log out, when they're turned down, and after a
 // week. Each login has its own copy: somebody else's login doesn't see it. Only the words and the picks are kept, never a picture.
-// The server decides what a restored page means: "Get them back" sends the words back as Update the lists does, so a clash is
-// still refused on save. Without this script the form works as before: no question, and no copy.
+// A copy also keeps the marks the form was opened on, and the names of the boxes it had, so "Get them back" changes only the boxes
+// that were opened, and a clash is still refused on save. Without this script the form works as before: no question, and no copy.
 // Served with the other scripts, see script.ts.
 
 const form = document.querySelector<HTMLFormElement>('form.sheet[method="post"]');
@@ -23,16 +23,48 @@ function contents(of: HTMLFormElement): string {
   );
 }
 
-// Not words: what the server sends back as it was drawn, and the buttons. A picture's file is never a word.
-function notWords(name: string): boolean {
-  return ['version', 'id', 'w', 'live', 'lists', 'find', 'publish', 'restore'].includes(name) || /^(was|had|k|l|m|r)_/.test(name);
+// Not kept at all: the buttons, and the two boxes names.ts fills in again.
+function notKept(name: string): boolean {
+  return ['lists', 'find', 'publish', 'restore'].includes(name) || /^(was|had)_/.test(name);
 }
 
-function wordsOf(of: HTMLFormElement): [string, string][] {
-  return [...new FormData(of)].flatMap(([name, value]): [string, string][] => (typeof value === 'string' && !notWords(name) ? [[name, value]] : []));
+// What the server sent the form as it was drawn: the version, and the marks of what each box was opened on. Kept with a copy,
+// so a restored page is saved against what was opened, not against what's there now. Never counted as words.
+function isMark(name: string): boolean {
+  return ['version', 'id', 'w', 'live'].includes(name) || /^(k|l|m|r)_/.test(name);
 }
 
-type Kept = { at: number; words: [string, string][] };
+// The strings in the form, as a copy holds them: words, marks and the buttons' names left out.
+function pairsOf(of: HTMLFormElement): [string, string][] {
+  return [...new FormData(of)].flatMap(([name, value]): [string, string][] => (typeof value === 'string' && !notKept(name) ? [[name, value]] : []));
+}
+
+// What was typed or picked: the words, without the marks.
+const wordsIn = (pairs: [string, string][]): [string, string][] => pairs.filter(([name]) => !isMark(name));
+const wordsOf = (of: HTMLFormElement): [string, string][] => wordsIn(pairsOf(of));
+
+// The version the form was opened on. A copy from an add form has none, and so never counts as saved by a later one.
+const stampOf = (of: HTMLFormElement): string => {
+  const sent = new FormData(of);
+  return JSON.stringify([sent.get('version'), sent.get('w')]);
+};
+
+// The names of every box on the form, as it was drawn. A box added since the copy was made isn't touched by it.
+function namesOf(of: HTMLFormElement): string[] {
+  return [...new Set(Array.from(of.elements).map((control) => (control as HTMLInputElement).name ?? ''))].filter(
+    (name) => name !== '' && !notKept(name),
+  );
+}
+
+type Kept = {
+  at: number;
+  words: [string, string][];
+  // What the form was opened on: its version and the boxes it had.
+  stamp: string;
+  names: string[];
+  // Set when the form was sent with the copy in it. The send may not have reached the server.
+  sent?: boolean;
+};
 
 function keptKeys(): string[] {
   try {
@@ -45,7 +77,9 @@ function keptKeys(): string[] {
 function readKept(key: string): Kept | undefined {
   try {
     const kept = JSON.parse(localStorage.getItem(key) ?? 'null') as Kept | null;
-    return kept && typeof kept.at === 'number' && Array.isArray(kept.words) ? kept : undefined;
+    return kept && typeof kept.at === 'number' && Array.isArray(kept.words) && typeof kept.stamp === 'string' && Array.isArray(kept.names)
+      ? kept
+      : undefined;
   } catch {
     return undefined;
   }
@@ -96,25 +130,28 @@ if (form) {
     startWords = JSON.stringify(wordsOf(form));
   };
 
+  const copyOf = (): Kept => ({ at: Date.now(), words: pairsOf(form), stamp: stampOf(form), names: namesOf(form) });
+
   // The copy is what's typed, while it differs from what was loaded. A page the server drew unsaved is always kept.
   const keepCopy = () => {
     if (where === undefined || offering) return;
-    const words = wordsOf(form);
-    if (!unsavedFromServer && JSON.stringify(words) === startWords) removeKept(where);
-    else writeKept(where, { at: Date.now(), words });
+    if (!unsavedFromServer && JSON.stringify(wordsOf(form)) === startWords) removeKept(where);
+    else writeKept(where, copyOf());
   };
   // Every change, not after a pause: a page left a moment after typing keeps the last of it.
   form.addEventListener('input', keepCopy);
   form.addEventListener('change', keepCopy);
 
-  // Fills the form with the kept words, as they were, for the server to draw again. Picks and choices come along with the words.
-  const fill = (words: [string, string][]) => {
+  // Fills the boxes the copy was opened with, from the copy, for the server to draw again. Picks and choices come along with the
+  // words, and the marks of what was opened, so a box someone else changed since is only a change if the copy changed it.
+  const fill = (kept: Kept) => {
     const given = new Map<string, string[]>();
-    for (const [name, value] of words) given.set(name, [...(given.get(name) ?? []), value]);
+    for (const [name, value] of kept.words) given.set(name, [...(given.get(name) ?? []), value]);
     for (const control of Array.from(form.elements)) {
       if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) continue;
       const name = control.name;
-      if (name === '' || notWords(name) || control.type === 'file' || control.type === 'submit' || control.type === 'button') continue;
+      if (name === '' || notKept(name) || !kept.names.includes(name)) continue;
+      if (control.type === 'file' || control.type === 'submit' || control.type === 'button') continue;
       const values = given.get(name);
       if (control instanceof HTMLInputElement && (control.type === 'checkbox' || control.type === 'radio')) {
         control.checked = values?.includes(control.value) ?? false;
@@ -125,11 +162,9 @@ if (form) {
   };
 
   // Offered when there are words kept that the form doesn't have. Turning them down, or the first change, takes the question away.
-  const offer = () => {
-    if (where === undefined || unsavedFromServer) return;
-    const kept = readKept(where);
-    if (kept === undefined) return;
-    if (Date.now() - kept.at > WEEK || JSON.stringify(kept.words) === JSON.stringify(wordsOf(form))) {
+  const offer = (kept: Kept) => {
+    if (where === undefined) return;
+    if (Date.now() - kept.at > WEEK || JSON.stringify(wordsIn(kept.words)) === JSON.stringify(wordsOf(form))) {
       removeKept(where);
       return;
     }
@@ -148,7 +183,7 @@ if (form) {
     back.textContent = 'Get them back';
     back.addEventListener('click', () => {
       offering = false;
-      fill(kept.words);
+      fill(kept);
     });
     const turn = document.createElement('button');
     turn.type = 'button';
@@ -166,21 +201,33 @@ if (form) {
   const begin = () => {
     snapshot();
     if (where === undefined) return;
-    sweep(login!);
-    if (unsavedFromServer) keepCopy();
-    else offer();
+    sweep(login ?? '');
+    if (unsavedFromServer) {
+      keepCopy();
+      return;
+    }
+    const kept = readKept(where);
+    if (kept === undefined) return;
+    // A copy that was sent, on a form whose version has moved on, was saved: the page that came back is the saved one.
+    if (kept.sent === true && kept.stamp !== stampOf(form)) {
+      removeKept(where);
+      return;
+    }
+    offer(kept);
   };
   if (document.readyState === 'complete') begin();
   else window.addEventListener('load', begin, { once: true });
 
   // Any press that sends the form is the answer, so it isn't asked again. A form that's refused comes back as a new page anyway.
   // On window, so it runs after the form's own listeners: a script that stops the send (names.ts, with a name half typed) isn't a save.
+  // A copy isn't removed here: the send may not reach the server (a dropped phone). It's marked sent, and dropped when the form
+  // comes back saved (the version moved on), or when its words are what the form holds.
   window.addEventListener('submit', (event) => {
     if (event.target === form && !event.defaultPrevented) {
       saving = true;
-      // Saved, or about to be: the copy goes. Pressing Get them back, Update the lists or Find keeps it until the page says.
       const by = (event as SubmitEvent).submitter?.getAttribute('name') ?? '';
-      if (where !== undefined && !['restore', 'lists', 'find'].includes(by)) removeKept(where);
+      const kept = where === undefined ? undefined : readKept(where);
+      if (where !== undefined && kept !== undefined && !['restore', 'lists', 'find'].includes(by)) writeKept(where, { ...kept, sent: true });
     }
   });
 
