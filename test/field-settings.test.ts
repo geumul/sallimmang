@@ -122,7 +122,7 @@ test('a kind that can\'t be "No two the same" drops the tick, and a note stays',
   assert.doesNotMatch(page, /id="unique_(note|course|cook)"/);
 });
 
-test('an example is the placeholder of a text box, and said to a screen reader too', async (t) => {
+test('an example is the placeholder of a text box, read once', async (t) => {
   const { save, field, send } = await setup(t);
   assert.equal((await save({ example_title: ' Dal, lentils or beans ' })).status, 303);
   assert.equal(field('title').example, 'Dal, lentils or beans');
@@ -130,8 +130,8 @@ test('an example is the placeholder of a text box, and said to a screen reader t
   const tag = /<input id="(field-\d+)" name="f_title"[^>]*>/.exec(page)?.[0];
   assert.ok(tag !== undefined, page);
   assert.match(tag, / placeholder="Example: Dal, lentils or beans"/);
-  assert.match(tag, /aria-describedby="[^"]*field-\d+-example\b/);
-  assert.match(page, /<span id="field-\d+-example" class="hush">Example: Dal, lentils or beans<\/span>/);
+  assert.doesNotMatch(tag, /-example/);
+  assert.doesNotMatch(page, /class="hush">Example:/);
 
   const long = await save({ example_title: 'a'.repeat(201) });
   assert.equal(long.status, 422);

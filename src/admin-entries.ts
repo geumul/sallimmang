@@ -1045,10 +1045,8 @@ function fieldBox(field: FieldDef, i: number, value: string, error: Html | undef
   const empty = picker !== undefined && picker.options.length === 0;
   // What whoever made the type says about it, under the label. The box is tied to it, so a screen reader reads it too.
   const under = underLabel(field, id);
-  // An example is the box's placeholder. A placeholder isn't read as the label, so the words are said as well, to the box.
+  // An example is the box's placeholder, and a screen reader reads it from there once. Saying it again in the description read it twice.
   const example = placeholderBy(field);
-  const exampleId = `${id}-example`;
-  const said = example === undefined ? html`` : html`<span id="${exampleId}" class="hush">Example: ${example}</span>`;
   const shownIn = example === undefined ? html`` : html` placeholder="Example: ${example}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
@@ -1085,7 +1083,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
 <p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a>${noteHtml}</p>
 </fieldset>`;
   }
-  const described = [line ?? '', ...under.ids, example === undefined ? '' : exampleId, format === undefined ? '' : formatId, empty ? emptyId : '', field.kind === 'rich_text' ? `${id}-marks` : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
+  const described = [line ?? '', ...under.ids, format === undefined ? '' : formatId, empty ? emptyId : '', field.kind === 'rich_text' ? `${id}-marks` : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const above = under.lines.map((one) => html`${one}<br>`);
   if (field.kind === 'yes_no' || field.kind === 'choice') {
