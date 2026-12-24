@@ -8,6 +8,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 9, the same as 0.7.0.
 
 - Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
+- Where there are more than 20 writers, or anything else, to pick from, you type part of a name and press the one you mean. Without
+  JavaScript it's the list or Find, as before.
 - The fields of a type can be moved up and down, from its page. The form and the list have them in that order, and it decides what
   entries are called, which the page says.
 

@@ -58,6 +58,7 @@ import {
   type Finding,
   type Listed,
   handedBack,
+  namesToPick,
   pickersOf,
   scriptsOf,
   marksOf,
@@ -132,14 +133,16 @@ import { askedIn, isNarrowed, narrowable, narrowingIn, type Narrowing } from './
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
 import type { WordIndex } from './word-index.ts';
+import { SEARCH_LONGEST } from './search.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { beforeFormatting } from './before-formatting.ts';
 import { changeType, createType, moveField, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
 // What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, an entry's or the one over a list,
-// and then only ours.
+// and on an entry's with many to pick a name from (#238), and then only ours.
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
-const SCRIPT_POLICY = `${POLICY}; script-src 'self'`;
+// connect-src is for names.ts, which asks us for matches.
+const SCRIPT_POLICY = `${POLICY}; script-src 'self'; connect-src 'self'`;
 
 const SESSION_COOKIE = 'sallimmang_admin';
 const LOGOUT_PATH = '/admin/logout';
@@ -738,7 +741,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const pointing = own ? await pointingHere(store, form.entry!) : undefined;
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
-    if (scriptsOf(form.type).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
+    if (scriptsOf(form.type, pickers).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
     // Without marks there's nothing to merge by, so no buttons that would.
     let publishing =
       own && form.marks
@@ -1694,6 +1697,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
 
   // The icon in a browser's tab (#239). The login page has it too.
   app.get('/icon.svg', STRANGER, async (_request, reply) => reply.header('cache-control', 'public, max-age=86400').type('image/svg+xml').send(TAB_ICON));
+
+  // The matches for what's typed in a reference field's box, for names.ts (#238). The form's own: it isn't part of the API.
+  app.get<{ Params: { key: string }; Querystring: { q?: unknown; new?: string } }>('/types/:key/names', EDITOR, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return reply.code(404).send({});
+    // Until the index is filled this reads every name, and the next key that's pressed gives up on it.
+    cutOffAtStop(reply.raw);
+    const typed = typeof request.query.q === 'string' ? request.query.q.slice(0, SEARCH_LONGEST) : '';
+    const found = await namesToPick(store, type, typed, { gone: () => reply.raw.destroyed, unpublished: type.publishing === true && request.query.new === '1', index });
+    if (!found) return reply.hijack();
+    return reply.send(found);
+  });
 
   // The scripts of an entry form. Their address changes with what's in them.
   app.get<{ Params: { mark: string; file: string } }>('/script/:mark/:file', EDITOR, async (request, reply) => {
