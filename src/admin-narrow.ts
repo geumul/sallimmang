@@ -146,7 +146,7 @@ export function narrowedLine(
 ): Html {
   const { on, total, undated = 0, finding } = narrowed;
   const all = whatsOn(type, words, narrowed);
-  const order = on.by ? `soonest ${on.by.label} first` : 'newest saved first';
+  const order = on.by ? `soonest ${on.by.label} first` : words === '' ? 'newest saved first' : 'matching names first';
   // With words in it nobody counts them, unless they're all here.
   const count = total ?? (first && page.next === null ? page.entries.length : undefined);
   const nothing = page.entries.length === 0;
@@ -155,7 +155,7 @@ export function narrowedLine(
     : nothing && first
       ? all.length === 1 ? 'No entry matches that. Take it off:' : 'No entry matches all of that. Take one of these off:'
       : nothing
-        ? `Nothing ${on.by ? 'later' : 'older'} than this.`
+        ? on.by || words === '' ? `Nothing ${on.by ? 'later' : 'older'} than this.` : 'No more entries.'
         : count === undefined
           ? `${order.charAt(0).toUpperCase()}${order.slice(1)}.`
           : `${count} ${count === 1 ? 'entry' : 'entries'}, ${order}.`;

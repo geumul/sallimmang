@@ -103,11 +103,13 @@ export function calledAfter(type: TypeRecord): FieldDef | undefined {
   return there.find((field) => TEXTS.has(field.kind) || MEASURED.has(field.kind));
 }
 
-// The text field that names an entry of this type, when it's filled: then a field before it does, a number or a date, or it does itself.
-// Undefined when a longer one comes first, and that may be all of an article.
-export function namingField(type: TypeRecord): FieldDef | undefined {
-  const first = type.fields.find((field) => !field.hidden && TEXTS.has(field.kind));
-  return first?.kind === 'text' ? first : undefined;
+// The fields that name an entry of this type when `text` is filled: it does itself, or a number or a date before it does. Undefined
+// when a longer text comes first, and that may be all of an article.
+export function namingFields(type: TypeRecord): { text: FieldDef; all: FieldDef[] } | undefined {
+  const there = type.fields.filter((field) => !field.hidden);
+  const text = there.find((field) => TEXTS.has(field.kind));
+  if (text?.kind !== 'text') return undefined;
+  return { text, all: [...there.slice(0, there.indexOf(text)).filter((field) => MEASURED.has(field.kind)), text] };
 }
 
 // The text of every filled field of its own that could name an entry, in field order, choices last.

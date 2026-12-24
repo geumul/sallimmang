@@ -62,8 +62,8 @@ test('a plural finds the one, and one that ends in y finds its plural', async (t
   const { store, add, find } = world(t);
   for (const title of ['Storm', 'Thunderstorm warning', 'A true story', 'Box', 'Glass', 'Tomato', 'Daisy', 'Catalogue of isles', 'Viking ship']) add({ title });
   const finds: [string, string[]][] = [
-    ['storms', ['Thunderstorm warning', 'Storm']],
-    ['STORMS', ['Thunderstorm warning', 'Storm']],
+    ['storms', ['Storm', 'Thunderstorm warning']],
+    ['STORMS', ['Storm', 'Thunderstorm warning']],
     ['stories', ['A true story']],
     ['boxes', ['Box']],
     ['glasses', ['Glass']],
@@ -73,7 +73,7 @@ test('a plural finds the one, and one that ends in y finds its plural', async (t
     ['cats', []],
     ['vikings ships', ['Viking ship']],
     // Half a word is still the letters that were typed.
-    ['stor', ['A true story', 'Thunderstorm warning', 'Storm']],
+    ['stor', ['A true story', 'Storm', 'Thunderstorm warning']],
     // Not "i", which is in half of them.
     ['is', ['Catalogue of isles', 'Daisy']],
   ];
@@ -130,16 +130,16 @@ test('the pages of a search go on where the last one ended, each entry once', as
   for (let i = 0; i < 95; i++) add({ title: i % 2 === 0 ? `Soup ${i}` : `Bread ${i}` });
   const type = store.getType('recipe')!;
   const seen: unknown[] = [];
-  let before: number | undefined;
+  let from: { before?: number; at?: string } = {};
   for (let pages = 1; ; pages++) {
-    const page = (await searchEntries(store, type, ['soup'], { limit: 16, before }))!;
+    const page = (await searchEntries(store, type, ['soup'], { limit: 16, ...from }))!;
     seen.push(...page.entries.map((e) => e.data.title));
     if (page.next === null) {
       // 48 is three full pages, and no fourth, empty one.
       assert.equal(pages, 3);
       break;
     }
-    before = page.next;
+    from = { before: page.next, at: page.at };
   }
   assert.deepEqual(seen, Array.from({ length: 48 }, (_, i) => `Soup ${94 - 2 * i}`));
 });
@@ -186,14 +186,14 @@ test('the page says what the search came to, and the way back is on it', async (
   assert.equal(await line('?q=dish+2'), '7 of 26 entries have &quot;dish&quot; and &quot;2&quot; in them.');
   assert.equal(await line('?q=stew'), 'No entry has &quot;stew&quot; in it. Try only part of the word, or another one.');
   assert.equal(await line('?q=dish+stew'), 'No entry has &quot;dish&quot; and &quot;stew&quot; in it. Try fewer words.');
-  assert.equal(await line('?q=dish'), 'Entries with &quot;dish&quot; in them, newest saved first. Add a word to see fewer.');
-  assert.equal(await line('?q=dish&before=1'), 'Nothing older than this has &quot;dish&quot; in it.');
+  assert.equal(await line('?q=dish'), 'Entries with &quot;dish&quot; in them, matching names first. Add a word to see fewer.');
+  assert.equal(await line('?q=dish&before=1'), 'No more entries have &quot;dish&quot; in them.');
 
-  const older = /href="([^"]*)">Older entries/.exec(await list('?q=dish'))![1]!.replaceAll('&amp;', '&');
-  assert.match(older, /\?q=dish&before=\d+$/);
+  const older = /href="([^"]*)">More entries/.exec(await list('?q=dish'))![1]!.replaceAll('&amp;', '&');
+  assert.match(older, /\?q=dish&before=\d+&at=1$/);
   const rest = await list(older.slice(older.indexOf('?')));
   assert.equal(rest.split('<li><a href="/admin/types/recipe/entries/').length - 1, 5);
-  assert.match(rest, />Older entries with &quot;dish&quot; in them, newest saved first\.<\/p>/);
+  assert.match(rest, />More entries with &quot;dish&quot; in them, matching names first\.<\/p>/);
 
   // What was typed stays in the box, and can't get out of it.
   assert.match(await list(`?q=${encodeURIComponent('a"><b>x')}`), /name="q" type="text" value="a&quot;&gt;&lt;b&gt;x"/);
@@ -344,4 +344,28 @@ test('a divider of stars, or brackets that never close, take no time to look thr
   }
   // It was minutes.
   assert.ok(performance.now() - start < 2000, `${performance.now() - start} ms`);
+});
+
+// Somebody who remembers the headline shouldn't have to go through what was saved since (#272).
+test('those with the words in their name come first, and only where a word starts', async (t) => {
+  const { add, find } = world(t);
+  const ana = add({ name: 'Bert Hall' }, 'person');
+  for (const title of ['Storm Bert shuts the quay', '태풍이 온다', '東京に台風', 'Under-storms', "O'Brien wins"]) add({ title });
+  // Called after who it's with.
+  add({ cook: ana });
+  for (const title of ['Albert at sea', 'Gilberto', 'The storming of it', 'Soup']) add({ title, method: 'The storms, and Bert. 태풍 台風 brien' });
+  const finds: [string, string[]][] = [
+    ['storm bert', ['Storm Bert shuts the quay', 'Soup']],
+    ['storms', ['Under-storms', 'Storm Bert shuts the quay', 'Soup']],
+    ['태풍', ['태풍이 온다', 'Soup']],
+    ['台風', ['東京に台風', 'Soup']],
+    ['brien', ["O'Brien wins", 'Soup']],
+  ];
+  for (const [text, [first, then]] of finds) {
+    const titles = await find(text);
+    assert.equal(titles[0], first, text);
+    if (text === 'storm bert') assert.deepEqual(titles, [first, then, 'The storming of it', 'Gilberto', 'Albert at sea']);
+    assert.ok(titles.includes(then), text);
+  }
+  assert.deepEqual((await find('BERT')).slice(0, 3), [undefined, 'Storm Bert shuts the quay', 'Soup']);
 });

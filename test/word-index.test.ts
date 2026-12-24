@@ -55,11 +55,11 @@ const settle = (index: WordIndex) => {
 // Every page of it.
 async function found(store: Store, type: string, typed: string, limit: number, index?: WordIndex): Promise<string[]> {
   const ids: string[] = [];
-  for (let before: number | undefined; ; ) {
-    const page = (await searchEntries(store, store.getType(type)!, wordsOf(typed), { limit, before, index }))!;
+  for (let before: number | undefined, at: string | undefined; ; ) {
+    const page = (await searchEntries(store, store.getType(type)!, wordsOf(typed), { limit, before, at, index }))!;
     ids.push(...page.entries.map((entry) => entry.id));
     if (page.next === null) return ids;
-    before = page.next;
+    [before, at] = [page.next, page.at];
   }
 }
 

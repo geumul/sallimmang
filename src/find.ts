@@ -2,17 +2,12 @@
 // hold gets a box and a Find button on the form instead.
 
 import { namesOf, textIn } from './entry-name.ts';
-import { folded, readSome, wordsOf } from './search.ts';
+import { folded, readAsked, readSome, wordsOf } from './search.ts';
 import type { Entry, Placed, Store, TypeRecord } from './store.ts';
-import type { Asking, WordIndex } from './word-index.ts';
+import type { WordIndex } from './word-index.ts';
 
 // How many matches the form shows.
 export const FOUND_SHOWN = 20;
-
-// Nearly all that the index gives have the words in their name.
-const INDEXED_AT_ONCE = 50;
-// Numbers are asked for many at once: each time of asking goes through all that came before.
-const NUMBERS_AT_ONCE = 5000;
 
 export type Found = { entries: Entry[]; more: boolean };
 type Kept = { exact: Placed[]; others: Placed[] };
@@ -78,28 +73,10 @@ export async function findByName(
 
   // The index knows who could be called this, so only those are read. It may stop knowing halfway.
   const asked = index?.named(type, wanted, typed);
-  const readThese = (ask: Asking) => {
-    let seqs: number[] = [];
-    let below = newest + 1;
-    return (): Placed[] | undefined => {
-      for (;;) {
-        if (seqs.length === 0) {
-          const more = ask(below, NUMBERS_AT_ONCE);
-          if (!more) return undefined;
-          if (more.length === 0) return [];
-          below = more.at(-1)!;
-          seqs = more;
-        }
-        // They may all have been saved again since the index last looked, and there's still more below.
-        const some = store.entriesAt(seqs.splice(0, INDEXED_AT_ONCE));
-        if (some.length > 0) return some;
-      }
-    };
-  };
   let lists: Kept[] = [];
   if (asked) {
     for (const [ask, enough] of [[asked.whole, 'exact'], [asked.some, 'others'], [asked.nameless]] as const) {
-      const list = await read(readThese(ask), enough);
+      const list = await read(readAsked(store, ask, newest + 1), enough);
       if (!list) break;
       lists.push(list);
     }

@@ -65,12 +65,15 @@ function plainly(store: Store, { words, where, by }: Asked): string[] {
       const has = text(data[key]);
       return is === 'exactly' ? has === value : has !== '' && (is === 'from' ? has >= String(value) : has <= String(value));
     });
+  // Those with the words in their name come first, also when it only waits. All of these are called by their title.
+  const half = (data: Data) => (words.length === 0 ? '' : words.every((word) => text(data.title).toLowerCase().split(' ').some((has) => has.startsWith(word))) ? '1' : '2');
   const rows = [...store.allEntries('story')].flatMap((entry) => {
     const { seq, created } = [...store.entriesBySaved('story')].find((one) => one.entry.id === entry.id)!;
-    const as = [entry.data, { ...entry.data, ...store.getWaiting('story', entry.id)?.data }].find(fitting);
-    return as ? [{ id: entry.id, at: by ? text(as[by]) : '', n: by ? created : seq }] : [];
+    const those = [entry.data, { ...entry.data, ...store.getWaiting('story', entry.id)?.data }].filter(fitting);
+    const as = (by ? undefined : those.find((data) => half(data) === '1')) ?? those[0];
+    return as ? [{ id: entry.id, at: by ? text(as[by]) : half(as), n: by ? created : seq }] : [];
   });
-  const news = store.newEntries('story').flatMap(({ entry, seq }) => (fitting(entry.data) ? [{ id: entry.id, at: by ? text(entry.data[by]) : '', n: seq }] : []));
+  const news = store.newEntries('story').flatMap(({ entry, seq }) => (fitting(entry.data) ? [{ id: entry.id, at: by ? text(entry.data[by]) : half(entry.data), n: seq }] : []));
   return [...rows, ...news].sort((a, b) => (a.at === b.at ? b.n - a.n : a.at < b.at ? -1 : 1)).map(({ id }) => id);
 }
 

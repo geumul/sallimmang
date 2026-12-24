@@ -682,7 +682,7 @@ ${
       : html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
     : entryRows(type, { entries: page.entries, names, details, waiting }, by)
 }
-${page.next === null ? '' : html`<p><a href="${list}?${older}">${by ? 'Later' : 'Older'} entries</a></p>`}`
+${page.next === null ? '' : html`<p><a href="${list}?${older}">${by ? 'Later' : searching ? 'More' : 'Older'} entries</a></p>`}`
 }
 <p class="actions"><a href="/admin">Back to types</a>${
       notes.kept ? html` <a href="${deletedList(type.key)}">Deleted entries</a>` : ''
@@ -700,10 +700,10 @@ function foundLine(list: string, words: readonly string[], page: { entries: read
     count === 0
       ? first
         ? `No entry has ${said} in it. ${words.length > 1 ? 'Try fewer words.' : 'Try only part of the word, or another one.'}`
-        : `Nothing older than this has ${said} in it.`
+        : `No more entries have ${said} in them.`
       : first && page.next === null
         ? `${count} of ${total} entries ${count === 1 ? 'has' : 'have'} ${said} in ${count === 1 ? 'it' : 'them'}.`
-        : `${first ? 'Entries' : 'Older entries'} with ${said} in them, newest saved first.${page.next === null ? '' : ' Add a word to see fewer.'}`;
+        : `${first ? 'Entries' : 'More entries'} with ${said} in them, matching names first.${page.next === null ? '' : ' Add a word to see fewer.'}`;
   return html`<p id="found" tabindex="-1" autofocus>${line}</p>
 <p class="actions"><a href="${list}">Show all entries</a>${elsewhere}</p>`;
 }
