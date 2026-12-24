@@ -35,11 +35,11 @@ test('a file written by a newer release is refused, and the refusal says what to
   const { path, store } = fresh();
   store.close();
   const raw = new DatabaseSync(path);
-  raw.exec('PRAGMA user_version = 12');
+  raw.exec('PRAGMA user_version = 13');
   raw.close();
   assert.throws(() => openStore(path), (error: unknown) => {
     assert.ok(error instanceof StoreError);
-    assert.match(error.message, /written by a newer sallimmang \(schema 12\)/);
+    assert.match(error.message, /written by a newer sallimmang \(schema 13\)/);
     assert.match(error.message, /SALLIMMANG_DB/);
     return true;
   });
@@ -208,7 +208,7 @@ test('a newer file in WAL mode is refused before its journal mode is changed', (
   store.close();
   const raw = new DatabaseSync(path);
   raw.exec('PRAGMA journal_mode = wal');
-  raw.exec('PRAGMA user_version = 12');
+  raw.exec('PRAGMA user_version = 13');
   raw.close();
   assert.throws(() => openStore(path), StoreError);
   const after = new DatabaseSync(path);
@@ -220,7 +220,7 @@ test('a stranger\'s database with a high user_version is told it is not ours, no
   const dir = mkdtempSync(join(tmpdir(), 'sallimmang-photos-'));
   const path = join(dir, 'photos.sqlite');
   const raw = new DatabaseSync(path);
-  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 12');
+  raw.exec('CREATE TABLE photos (id INTEGER PRIMARY KEY); PRAGMA user_version = 13');
   raw.close();
   assert.throws(() => openStore(path), (error: unknown) => {
     assert.ok(error instanceof StoreError);
