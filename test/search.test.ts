@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.ts';
 import { openStore, type Data, type FieldDef } from '../src/store.ts';
 import { plainAsRich, wordsOfRich, writeRich, type Span } from '../src/rich-text.ts';
 import { couldHave, couldHaveMarked, folded, otherForms, searchEntries, wordsOf } from '../src/search.ts';
+import { WordIndex } from '../src/word-index.ts';
 
 const PASSWORD = 'correct horse';
 const HOST = 'localhost:3000';
@@ -115,6 +116,40 @@ test('quotes, commas and brackets around the words are not looked for', async (t
   assert.deepEqual(await find('12.5, 2026-12-24'), ['Eggs']);
   assert.deepEqual(await find("o'brien's"), ["O'Brien's soup"]);
   assert.deepEqual(wordsOf('"'), []);
+});
+
+test('a curly apostrophe finds a straight one, and the other way round, in every kind of text', async (t) => {
+  const { store, add, find } = world(t);
+  add({ title: 'Ferry’s crossing' });
+  add({ title: "Ferry's shed", method: 'Ask at the ferry’s office.' });
+  add({ title: 'Ferries' });
+  const found = async (text: string) => (await find(text)).sort();
+  assert.deepEqual(await found("ferry's"), ["Ferry's shed", 'Ferry’s crossing']);
+  assert.deepEqual(await found('ferry’s'), ["Ferry's shed", 'Ferry’s crossing']);
+  assert.deepEqual(await found('‘ferry’s’'), ["Ferry's shed", 'Ferry’s crossing']);
+  assert.deepEqual(await found("ferry's office"), ["Ferry's shed"]);
+  assert.deepEqual(await found('ferries'), ['Ferries', "Ferry's shed", 'Ferry’s crossing']);
+  assert.deepEqual(await found("ferry'sx"), []);
+  store.createType({ key: 'page', label: 'Page', fields: [field('body', 'rich_text')] });
+  add({ body: plainAsRich('Ask at the ferry’s **office**') }, 'page');
+  const page = await searchEntries(store, store.getType('page')!, wordsOf("ferry's office"), { limit: 20 });
+  assert.equal(page!.entries.length, 1);
+});
+
+test('the index finds a curly apostrophe the same as a straight one', async (t) => {
+  const { store, add } = world(t);
+  add({ title: 'Ferry’s crossing' });
+  add({ title: "Ferry's shed" });
+  const index = new WordIndex(store);
+  try {
+    while (index.work());
+    for (const text of ["ferry's", 'ferry’s']) {
+      const page = await searchEntries(store, store.getType('recipe')!, wordsOf(text), { limit: 20, index });
+      assert.deepEqual(page!.entries.map((e) => e.data.title).sort(), ["Ferry's shed", 'Ferry’s crossing'], text);
+    }
+  } finally {
+    index.stop();
+  }
 });
 
 test('Korean is found whichever way it is written', async (t) => {
