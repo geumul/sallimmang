@@ -85,7 +85,7 @@ test('on the first page a type opens its entries, and changing the type is a lin
   const { send } = await setUp(t);
   const res = await send('GET', '/admin');
   assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries">Recipe<\/a>/);
-  assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries\/new" class="button main"><svg class="icon"[^>]*aria-hidden="true"[\s\S]*?<\/svg>New Recipe<\/a>/);
+  assert.match(res.body, /<a href="\/admin\/types\/recipe\/entries\/new" class="button"><svg class="icon"[^>]*aria-hidden="true"[\s\S]*?<\/svg>New Recipe<\/a>/);
   // Changing a type is under Setup, not on the Writing page (#240).
   assert.match((await send('GET', '/admin/setup')).body, /<a href="\/admin\/types\/recipe">Recipe<\/a>/);
 });
