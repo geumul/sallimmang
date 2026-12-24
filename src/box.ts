@@ -31,7 +31,9 @@ const IGNORED = /mso-list:\s*Ignore/i;
 const NUMBER = /\p{N}|^\(?\p{L}+[.)]/u;
 // A picture in the box (#180): a card, `<figure data-picture>`, that isn't typed into. Its caption and what's in it are.
 const CARD = 'figure[data-picture]';
-const cardAt = (node: EventTarget | null): HTMLElement | undefined => (node instanceof Element ? (node.closest<HTMLElement>(CARD) ?? undefined) : undefined);
+// A caret is in a text node, not in an element, once there's a word there.
+const cardAt = (node: EventTarget | null): HTMLElement | undefined =>
+  (node instanceof Element ? node : node instanceof Node ? node.parentElement : null)?.closest<HTMLElement>(CARD) ?? undefined;
 const BLOCKS = new Set(
   'P DIV SECTION ARTICLE ASIDE MAIN HEADER FOOTER NAV FIGURE FIGCAPTION ADDRESS DL DT DD FORM FIELDSET DETAILS SUMMARY HR CENTER PRE'.split(' '),
 );
@@ -327,6 +329,17 @@ const TOOLS = [
 ] as const;
 type Tool = (typeof TOOLS)[number][0];
 
+// Pictures added to a box (#180, rule 14). The server refuses a bigger one, and a text has 200 at most.
+const PICTURE_MAX = 25 * 1024 * 1024;
+const PICTURES_IN_TEXT = 200;
+// A held picture is dropped a day after it was picked, so one held this long is sent again when Save is pressed.
+const HELD_LONG = 20 * 60 * 60 * 1000;
+const WAIT = "A picture is still being added. Press Save when it's there.";
+// Once the last one is there after Save waited for it, Save is pressed again. Said in place of WAIT.
+const THERE = 'The picture is there now. Nothing\'s saved yet: press Save again.';
+// Copy for when the answer isn't the server's: a page from nginx, or none while it restarts. Yusra's line.
+const NOT_HERE = "That picture wasn't added. It didn't get through. Check you're online and pick it again. If it keeps happening, tell whoever runs sallimmang.";
+
 function boxFor(area: HTMLTextAreaElement): void {
   // Somebody was quicker than this script. Taking the box from under their hands is worse than leaving it plain.
   if (document.activeElement === area && area.value !== area.defaultValue) return;
@@ -402,8 +415,9 @@ function boxFor(area: HTMLTextAreaElement): void {
 
   const tools = document.createElement('div');
   tools.className = 'tools';
-  tools.innerHTML = html`<div role="toolbar" aria-labelledby="${label.id}">${TOOLS.map(([tool, name]) => html`<button type="button" data-tool="${tool}" ${tool === 'link' ? html`aria-expanded` : html`aria-pressed`}="false" tabindex="${tool === 'h3' ? 0 : -1}">${name}</button>`)}</div>
+  tools.innerHTML = html`<div role="toolbar" aria-labelledby="${label.id}">${TOOLS.map(([tool, name]) => html`<button type="button" data-tool="${tool}" ${tool === 'link' ? html`aria-expanded` : html`aria-pressed`}="false" tabindex="${tool === 'h3' ? 0 : -1}">${name}</button>`)} <button type="button" data-do="picture" tabindex="-1">Add picture</button></div>
 <div class="address" hidden><label for="${id}-address">Address</label> <input type="text" inputmode="url" id="${id}-address" aria-describedby="${id}-wrong"> <button type="button" data-do="add">Add link</button> <button type="button" data-do="remove">Remove link</button> <span id="${id}-wrong" role="alert"></span></div>
+<div class="picturing"><input type="file" accept="image/jpeg,image/png,image/webp" hidden> <span class="picture-adding" role="status"></span> <span class="picture-wrong" role="alert"></span></div>
 <div class="pasted" role="status"></div>`.toString();
   const buttons = new Map([...tools.querySelectorAll<HTMLButtonElement>('[data-tool]')].map((button) => [button.dataset['tool'] as Tool, button]));
   const row = tools.querySelector<HTMLElement>('.address')!;
@@ -411,6 +425,14 @@ function boxFor(area: HTMLTextAreaElement): void {
   const [add, remove] = [...row.querySelectorAll('button')] as [HTMLButtonElement, HTMLButtonElement];
   const wrong = row.querySelector('span')!;
   const said = tools.querySelector<HTMLElement>('.pasted')!;
+  const addPicture = tools.querySelector<HTMLButtonElement>('[data-do="picture"]')!;
+  const pictureFile = tools.querySelector<HTMLInputElement>('.picturing input')!;
+  const pictureWrong = tools.querySelector<HTMLElement>('.picture-wrong')!;
+  // The line under the buttons says which one is going up; a picture that's there or refused takes it away.
+  const pictureAdding = tools.querySelector<HTMLElement>('.picture-adding')!;
+  const originals = document.createElement('p');
+  originals.className = 'originals';
+  originals.textContent = 'Pictures are made smaller and where they were taken is removed. Keep your originals. Anyone with a picture\'s address can see it.';
 
   // Where the caret was last in this box: a button, or the address, takes the keyboard away from it.
   let last: Range | undefined;
@@ -546,7 +568,7 @@ function boxFor(area: HTMLTextAreaElement): void {
   }
 
   // One stop for Tab, and arrows from one button to the next.
-  const bar = [...buttons.values()];
+  const bar = [...buttons.values(), addPicture];
   for (const button of bar) button.addEventListener('focus', () => bar.forEach((other) => (other.tabIndex = other === button ? 0 : -1)));
   bar[0]!.parentElement!.addEventListener('keydown', (event) => {
     const now = bar.indexOf(event.target as HTMLButtonElement);
@@ -919,13 +941,157 @@ function boxFor(area: HTMLTextAreaElement): void {
     }
     schedule();
   });
+  // Pictures added here are held by the server as they're picked (rule 14). The file is kept too, for the day it's sent again.
+  const route = area.dataset['pictureRoute'] ?? '';
+  const fieldLabel = area.dataset['label'] ?? '';
+  const heldFiles = new Map<string, { file: File; at: number }>();
+  const again = new Set<HTMLElement>();
+  let inFlight = 0;
+  const complain = (message: string) => (pictureWrong.textContent = message);
+  const sendOne = async (file: File): Promise<string> => {
+    const body = new FormData();
+    body.append(`file_${area.name.replace(/^f_/, '')}`, file);
+    let reply: Response;
+    try {
+      reply = await fetch(route, { method: 'POST', body });
+    } catch {
+      throw new Error(NOT_HERE);
+    }
+    const answer: { id?: unknown; error?: unknown } | undefined = await reply.json().catch(() => undefined);
+    if (reply.ok && typeof answer?.id === 'string') return answer.id;
+    throw new Error(typeof answer?.error === 'string' ? answer.error : NOT_HERE);
+  };
+  // Counted from the moment it starts, so Save can see it's still going up.
+  const hold = async (file: File): Promise<string> => {
+    inFlight++;
+    pictureAdding.textContent = `Adding ${file.name}…`;
+    let added = false;
+    try {
+      const id = await sendOne(file);
+      heldFiles.set(id, { file, at: Date.now() });
+      added = true;
+      return id;
+    } finally {
+      inFlight--;
+      if (inFlight === 0) {
+        // Screen readers hear the name once it's there. Hidden, so the box doesn't show it twice.
+        pictureAdding.textContent = '';
+        if (added) {
+          const heard = document.createElement('span');
+          heard.className = 'hush';
+          heard.textContent = `${file.name} added.`;
+          pictureAdding.append(heard);
+        }
+      }
+    }
+  };
+  const insertCard = (id: string) => {
+    if (!last || !box.contains(last.startContainer)) {
+      const end = document.createRange();
+      end.selectNodeContents(box);
+      end.collapse(false);
+      last = end;
+    }
+    // The keyboard is only taken if it's still in this box or on its buttons: typed in the title meanwhile, it stays there.
+    const here = box.contains(document.activeElement) || tools.contains(document.activeElement);
+    if (here) note();
+    // Over a selection, the card goes after it, never over it. In a caption or a description, after the card, never inside.
+    const spot = last.cloneRange();
+    spot.collapse(false);
+    const card = cardAt(spot.startContainer);
+    if (card) {
+      spot.setStartAfter(card);
+      spot.collapse(true);
+    }
+    // After a card there's an empty line first, as there is when a text is opened: between two cards there's nowhere to type.
+    const gap = '<p><br></p>';
+    const piece = (card ? gap : '') + shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + gap;
+    if (here) {
+      box.focus();
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(spot);
+      run('insertHTML', piece);
+    }
+    // The keyboard's somewhere else, so there was no command to run. Or there was, and it did nothing: Chrome's does that between
+    // two cards with no line there.
+    if (!box.querySelector(`[data-picture="${id}"]`)) {
+      // After the whole paragraph the caret was left in. Inside a <p>, a second Backspace would take the card out without asking.
+      let part: Node = spot.startContainer;
+      while (part !== box && part.parentNode !== box) part = part.parentNode!;
+      if (part !== box) spot.setStartAfter(part);
+      spot.collapse(true);
+      spot.insertNode(spot.createContextualFragment(piece));
+    }
+    // Save waited for this one, so say it isn't saved yet. Anything else in the line is about another picture, and stays.
+    if (inFlight === 0 && pictureWrong.textContent === WAIT) complain(THERE);
+    schedule();
+  };
+  const pickPicture = async () => {
+    const [file] = pictureFile.files ?? [];
+    pictureFile.value = '';
+    if (!file) return;
+    if (file.size > PICTURE_MAX) {
+      return complain(`"${fieldLabel}" takes up to 25 MB, and this one is ${Math.ceil(file.size / (1024 * 1024))} MB. Pick a smaller one.`);
+    }
+    if (box.querySelectorAll(CARD).length + inFlight >= PICTURES_IN_TEXT) {
+      return complain(`A text has ${PICTURES_IN_TEXT} pictures at most. Take one out before adding another.`);
+    }
+    complain('');
+    try {
+      insertCard(await hold(file));
+    } catch (error) {
+      complain(error instanceof Error ? error.message : NOT_HERE);
+    }
+  };
+  // Sent again under a new id, and the card and the box follow it. Only if the card is still here.
+  const sendAgain = async (card: HTMLElement) => {
+    const old = card.getAttribute('data-picture') ?? '';
+    const { file } = heldFiles.get(old)!;
+    again.add(card);
+    try {
+      const id = await hold(file);
+      heldFiles.delete(old);
+      const kept = box.contains(card);
+      if (kept) {
+        card.setAttribute('data-picture', id);
+        card.querySelector('img')?.setAttribute('src', `/admin/pictures/${id}`);
+        write();
+      }
+      // Save waited for this one: the box stops saying it's still going up, and says to press Save again.
+      if (inFlight === 0 && pictureWrong.textContent === WAIT) complain(kept ? THERE : '');
+    } catch (error) {
+      complain(error instanceof Error ? error.message : NOT_HERE);
+    } finally {
+      again.delete(card);
+    }
+  };
+  // A box with no route (a page from before this) has no button: there's nowhere to send a picture.
+  addPicture.hidden = route === '';
+  originals.hidden = route === '';
+  addPicture.addEventListener('click', () => pictureFile.click());
+  pictureFile.addEventListener('change', () => void pickPicture());
+
   const flush = () => waiting !== undefined && write();
+  // Saved while a picture is still going up, or one is held a long time and sent again first: Save is pressed again then.
+  area.form?.addEventListener('submit', (event) => {
+    const now = Date.now();
+    for (const card of box.querySelectorAll<HTMLElement>(CARD)) {
+      const was = heldFiles.get(card.getAttribute('data-picture') ?? '');
+      if (was && now - was.at >= HELD_LONG && !again.has(card)) void sendAgain(card);
+    }
+    if (inFlight > 0) {
+      event.preventDefault();
+      complain(WAIT);
+    }
+  });
   area.form?.addEventListener('submit', flush);
   addEventListener('pagehide', flush);
 
   if (marks) marks.hidden = true;
   place();
   box.before(tools);
+  box.after(originals);
   // The buttons stay on the screen, and the line that's typed in mustn't end up behind them.
   new ResizeObserver(() => {
     const heights = [...document.querySelectorAll<HTMLElement>('.tools')].map((bar) => bar.offsetHeight);

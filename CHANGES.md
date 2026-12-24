@@ -16,7 +16,9 @@ File layout: 15. Nothing changes from 0.12.0: the file opens as it did.
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
 - In the admin, a picture in formatted text is a card in the box: its caption and what's in it are typed in the card, and
-  **Remove picture** takes it out. A picture can't be added in the box yet, so for now it's still a line typed or sent by a script.
+  **Remove picture** takes it out. **Add picture** in the box puts one in where the cursor is. It's sent when it's picked and
+  held until Save; Save waits while it's still going up, and a picture held for 20 hours is sent again. A text has 200
+  pictures at most, and a picture is 25 MB at most.
 - If somebody else throws away changes you saved without publishing, the entry says who did, with the way to get them back.
 - If a script fixed what apps get in a box while a change waited there, typing on in that box and pressing **Publish** put the old
   text back without a word. Now Publish asks which one to keep.
