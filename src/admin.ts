@@ -55,6 +55,7 @@ import {
   pastePage,
   pastePreviewPage,
   findingIn,
+  type Finding,
   handedBack,
   pickersOf,
   scriptsOf,
@@ -121,7 +122,9 @@ import {
 } from './people.ts';
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
-import { searchEntries, wordsOf } from './search.ts';
+import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
+import { notYet } from './admin-narrow.ts';
+import { askedIn, narrowable, narrowingIn } from './narrow.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
 import type { WordIndex } from './word-index.ts';
@@ -760,7 +763,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; q?: string; waiting?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string } }>(
     '/types/:key/entries',
     EDITOR,
     async (request, reply) => {
@@ -770,19 +773,31 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const before = /^\d+$/.test(request.query.before ?? '') ? Number(request.query.before) : undefined;
       const safe = before !== undefined && Number.isSafeInteger(before) ? before : undefined;
       if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe));
-      // An address with two of them comes in as a list, and nobody typed that into the box.
-      const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
-      const options = { limit: LIST_SHOWN, before: safe };
-      if (words.length > 0) cutOffAtStop(reply.raw);
+      // The form over the list says what to look for in its own names. That's an address to keep, once nothing's left to pick.
+      let sent = new URLSearchParams(request.url.split('?').slice(1).join('?'));
+      let finding: Finding | undefined;
+      if (sent.has('narrow')) {
+        const asked = askedIn(type, sent);
+        if (!handedBack(sent)) return reply.redirect(`/admin/types/${type.key}/entries${asked.size === 0 ? '' : `?${asked}`}`, 303);
+        finding = findingIn(sent);
+        sent = asked;
+      }
+      // An address with two of them, nobody typed that into the box.
+      const words = sent.getAll('q').length === 1 ? wordsOf(sent.get('q')!) : [];
+      const on = narrowingIn(store, type, sent);
+      if (words.length > 0 || finding) cutOffAtStop(reply.raw);
       const gone = () => reply.raw.destroyed;
-      const page =
-        words.length > 0
-          ? await searchEntries(store, type, words, { ...options, gone, index })
+      const options = { limit: LIST_SHOWN, before: safe };
+      const page: SearchPage | undefined = on.wrong
+        ? { entries: [], next: null }
+        : words.length > 0 || on.where.length > 0
+          ? await searchEntries(store, type, words, { ...options, at: typeof request.query.at === 'string' ? request.query.at : undefined, gone, index, where: on.where, by: on.by?.key })
           : type.publishing
             ? store.listWithNew(type.key, options)
             : store.listEntries(type.key, options);
+      const pickers = page && narrowable(type).length > 0 ? await pickersOf(store, type, { values: on.picked, finding, gone, unpublished: type.publishing }) : new Map();
       // Whoever asked has left, or we're stopping.
-      if (!page) return reply.hijack();
+      if (!page || !pickers) return reply.hijack();
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
       const notes = {
         deleted: request.query.deleted === '1',
@@ -793,14 +808,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         first: safe === undefined,
       };
       const names = listNames(store, type, page.entries, 'every');
-      const details = rowDetails(store, type, page.entries);
-      const waiting = type.publishing
-        ? {
-            total: store.countWaiting(type.key),
-            here: new Set(page.entries.flatMap(({ id }) => (store.getWaiting(type.key, id) ? [id] : []))),
-          }
-        : undefined;
-      return sendHtml(reply, 200, entryListPage(type, page, names, details, countAll(type), notes, waiting));
+      const details = rowDetails(store, type, page.entries, on.by);
+      const changes = type.publishing ? page.entries.flatMap((entry) => (entry.version === 0 ? [] : [[entry, store.getWaiting(type.key, entry.id)] as const])) : [];
+      const waiting = {
+        total: type.publishing ? store.countWaiting(type.key) : 0,
+        here: new Set(changes.flatMap(([entry, one]) => (one ? [entry.id] : []))),
+        lines: new Map(changes.flatMap(([entry, one]) => (one ? [[entry.id, notYet(store, type, entry, one.data, words, on)] as const] : [])).filter((line): line is [string, string] => line[1] !== undefined)),
+      };
+      const undated = on.by && words.length === 0 ? countWithout(store, type, on.by.key, on.where.filter(({ key }) => key !== on.by!.key)) : 0;
+      const narrowed = narrowable(type).length === 0 ? undefined : { on, pickers, finding, total: words.length > 0 || on.where.length > 0 ? page.total : countAll(type), undated };
+      return sendHtml(reply, 200, entryListPage(type, page, names, details, countAll(type), notes, waiting, narrowed));
     },
   );
 

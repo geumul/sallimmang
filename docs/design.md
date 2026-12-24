@@ -23,8 +23,10 @@ and that's a plain box without it.
 - **A red border** (`role="alert"`) is a refusal. **A green one** (`role="status"`) says something happened.
 - **What a person fills in or reads through** sits on a sheet (`class="sheet"`). In a form there, the label is bold, how
   to write something is muted, and what's wrong with a box is under it in the refusal's colour.
-- **Finding an entry** is one box over the list (`class="find"`), there once the entries take more than one page. No
-  filters. What it came to is a line under it that takes the keyboard, without a ring.
+- **Finding an entry** is one box over the list (`class="find"`), there once the entries take more than one page. What it
+  came to is a line under it that takes the keyboard, without a ring.
+- **Narrowing a list** (`admin-narrow.ts`) is one form with that box and one `Find`. What it can be narrowed by is in a closed fold under
+  the box. What's on is under the line, each a link that takes it off (`class="on"`), and all of it is in the address.
 - **Words** are for somebody who doesn't code. What only a program needs (a key) goes in a closed `<details>` whose
   summary shows the value, open when a refusal is about it (`keyBox`).
 - **Check a change** at 375px wide, in light and dark, and with the keyboard alone.
