@@ -20,7 +20,8 @@ and nobody gets in with the old one meanwhile. If they knew the server password,
 
 **What did they do?** The same page, and their page under **People**, lists everything they saved in the last 30 days, newest
 first, also what somebody else has saved since or deleted. Before you take them out it says what they saved last that isn't
-published yet. Open each entry's **Earlier saves** to put back what it was.
+published yet. Open each entry's **Earlier saves** to put back what it was. What they
+deleted is under each type's **Deleted entries**, with who did it.
 
 ## Bring in a spreadsheet
 
