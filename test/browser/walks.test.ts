@@ -109,6 +109,14 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const leaving = await leaver(`y${LONG.slice(0, 59)}`);
   const left = await leaver(`z${LONG.slice(0, 59)}`);
   seeded.takeOut(left);
+  // Both saved things, one saved over since and one never published, for the lists on their pages.
+  for (const id of [leaving, left]) {
+    const by = { person: id, name: '' };
+    const over = must(createEntry(seeded, 'recipe', { title: LONG }, undefined, by)).entry;
+    must(updateEntry(seeded, 'recipe', over.id, over.version, { title: `${LONG}x` }, { person: person.id, name: person.name }));
+    must(addWaiting(seeded, 'recipe', { title: LONG }, undefined, by));
+  }
+  seeded.updateType('recipe', { ...seeded.getType('recipe')!, previewAddress: `https://example.com/${LONG}?id={id}` });
   seeded.close();
   const { page, output } = await open(t, path);
 

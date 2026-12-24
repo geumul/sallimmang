@@ -613,6 +613,10 @@ lists the tokens they made, and everybody whose password they may know because o
 unless you tick them. If one of them should stay, tick them too and let them back in from their page: they choose a new password,
 and nobody gets in with the old one meanwhile. If they knew the server password, change that too.
 
+**What did they do?** The same page, and their page under **People**, lists everything they saved in the last 30 days, newest
+first, also what somebody else has saved since or deleted. Before you take them out it says what they saved last that isn't
+published yet. Open each entry's **Earlier saves** to put back what it was.
+
 ## Bring in a spreadsheet
 
 Make the type first, with a field for each column you want. Then open its entries, choose **Paste from a
