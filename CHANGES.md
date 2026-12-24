@@ -8,7 +8,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 10. It's changed to when the new version first opens your file, with a copy made first as always. 0.8.0 won't open it after.
 
 - A new kind of token, **Preview**, for your site's server: by an entry's id it reads what's saved and not published, pictures too. See
-  [API](README.md#api). It's there once a type lets people save without publishing.
+  [API](README.md#api). It's there once a type lets people save without publishing. The README has
+  [a preview page](README.md#a-preview-page) to start from, with a login.
 
 ## 0.8.0
 
