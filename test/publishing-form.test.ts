@@ -268,3 +268,46 @@ test('what apps get of a reference is said by name, also where there are too man
   assert.equal((await send('POST', url, { ...boxesOf(await open()), f_chef: ben!.id })).status, 303);
   assert.match(await open(), /Apps still get Ana\. Changed by the admin\./);
 });
+
+const words = (page: string) => unquoted(page.replace(/<[^>]+>/g, ''));
+
+test('apps get something else than when a box began to wait: the line says who changed it, and that Publish will ask', async (t) => {
+  const { open, press, script } = await shop(t);
+  await press(await open(), 'save', { f_price: '15', f_story: 'Red lentils.' });
+
+  script({ price: 13 });
+  // Saving another box afterwards doesn't take the credit.
+  script({ name: 'Daal' });
+  const page = words(await open());
+  assert.match(page, /Apps now get 13\. The token website changed that on \d+ \w+ \d{4}, \d\d:\d\d UTC, after the admin's change here was started\. Publish will ask which one to keep\./);
+  assert.match(page, /Apps still get Lentils\. Changed by the admin\./);
+
+  script({ story: 'Yellow\nlentils.' });
+  assert.match(words(await open()), /The token website changed the published text on [^.]+, after the admin's change here was started\. Publish will ask/);
+
+  script({ story: null, price: 12 });
+  const after = words(await open());
+  assert.match(after, /Apps now get nothing here\. The token website changed that on /);
+  // Back to what it was when the change began: nothing to ask about.
+  assert.match(after, /Apps still get 12\. Changed by the admin\./);
+
+  // Publish asks, so the line doesn't say it will.
+  const asked = words((await press(await open(), 'publish')).page);
+  assert.match(asked, /after the admin's change here was started\./);
+  assert.doesNotMatch(asked, /Publish will ask/);
+});
+
+test('apps get what is waiting by another way: nothing to ask, and the line stays as it was', async (t) => {
+  const { open, press, script } = await shop(t);
+  await press(await open(), 'save', { f_price: '15' });
+  script({ price: 15 });
+  assert.match(words(await open()), /Apps still get 15\. Changed by the admin\./);
+});
+
+test('the save that changed it is not kept any more: the line names nobody', async (t) => {
+  const { open, press, script } = await shop(t);
+  await press(await open(), 'save', { f_price: '15' });
+  script({ price: 13 });
+  for (let i = 0; i < 25; i++) script({ name: `Dal ${i}` });
+  assert.match(words(await open()), /Apps now get 13\. That changed after the admin's change here was started\. Publish will ask/);
+});

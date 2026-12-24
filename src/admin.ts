@@ -76,6 +76,7 @@ import {
   visibleFieldsOf,
   type EntryFailure,
   type EntryForm,
+  type Moved,
   type Lost,
   type Picker,
   alsoLine,
@@ -96,7 +97,7 @@ import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePi
 import { PICTURE_MAX_BYTES } from './shrink.ts';
 import { notPut, removeSavesPage, saveGonePage, savePage, savesListPage, type Apps, type Change, type NotPut } from './admin-saves.ts';
 import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type Merged, type SentBox } from './entries.ts';
-import { markOf } from './marks.ts';
+import { markOf, valueMark } from './marks.ts';
 import { addPublished, addWaiting, bringBack, fixPublished, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish, type Seen as SeenEntry } from './publishing.ts';
 import { emptiedBy, publishAgainPage, unpublishPage, type Off } from './admin-unpublish.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
@@ -1555,6 +1556,22 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return { name: name.charAt(0).toUpperCase() + name.slice(1), at: found.thrown!.at };
   }
 
+  // `hasOwn`, because `constructor` is a legal key.
+  const boxIn = (data: Entry['data'], key: string): unknown => (Object.hasOwn(data, key) ? data[key] : null);
+
+  // Who last changed what apps get in a box, from the kept saves: the oldest one in the run that says what it says now. Not
+  // known once the one before that run isn't kept.
+  function movedSince(type: TypeRecord, entry: Entry, saves: ReturnType<Store['listSaves']>, key: string, you: number | undefined): Moved {
+    const value = valueMark(boxIn(entry.data, key));
+    let since = { version: entry.version, at: entry.updatedAt, by: store.savedBy(type.key, entry.id) };
+    for (const older of saves) {
+      if (older.version !== since.version - 1) break;
+      if (valueMark(boxIn(older.data, key)) !== value) return since.by === null ? {} : { last: { by: writtenBy(since.by, you), at: since.at } };
+      since = older;
+    }
+    return {};
+  }
+
   // What the form says about publishing, as things are now.
   function publishingOf(request: FastifyRequest, type: TypeRecord, id: string): Publishing | undefined {
     if (!type.publishing) return undefined;
@@ -1569,13 +1586,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const you = youOf(request);
     // With nobody added yet, the server password is one person: what it changed is the reader's own.
     const alone = loginOf(request) === 'server password' && !store.hasPeople();
-    const boxes = visibleFieldsOf(type).flatMap(({ key }): [string, { by: Saver; own: boolean }][] => {
-      if (!waiting || !Object.hasOwn(waiting.data, key)) return [];
-      const writer = waiting.was[key]!.by;
-      const by = writtenBy(writer, you);
-      return [[key, { by, own: by === 'you' || (alone && writer === 'admin') }]];
-    });
     const off = offOf(request, id);
+    // All the kept saves, read once for the page, and only if a box has moved.
+    let saves: ReturnType<Store['listSaves']> | undefined;
+    const boxes = visibleFieldsOf(type).flatMap(({ key }): [string, { by: Saver; own: boolean; moved?: Moved }][] => {
+      if (!waiting || !Object.hasOwn(waiting.data, key)) return [];
+      const { by: writer, mark } = waiting.was[key]!;
+      const by = writtenBy(writer, you);
+      // The same question Publish asks. Nothing gets an unpublished entry, so there's nothing to say about one.
+      const now = valueMark(boxIn(apps.data, key));
+      const moved = off || now === mark || now === valueMark(boxIn(waiting.data, key)) ? undefined : movedSince(type, apps, (saves ??= store.listSaves(type.key, id)), key, you);
+      return [[key, { by, own: by === 'you' || (alone && writer === 'admin'), moved }]];
+    });
     return { waiting: waiting?.version ?? 0, apps: apps.data, boxes: new Map(boxes), off, saw: off && String(off.n) };
   }
 

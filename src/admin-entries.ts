@@ -81,6 +81,10 @@ export type ClashShown = {
   kept?: ReadonlyMap<string, string>;
 };
 
+// What apps get in a waiting box is something else than when it began to wait (#356). Who changed it and when, not there
+// if the save that did isn't kept.
+export type Moved = { last?: { by: Saver; at: string } };
+
 // The form of an entry that's out, on a type with publishing on (#160).
 export type Publishing = {
   // The version of what's waiting when the page was made, 0 for nothing. Sent back as `w`.
@@ -88,7 +92,7 @@ export type Publishing = {
   // What apps get, all of it.
   apps: Data;
   // By key, the boxes that are waiting, and who changed each.
-  boxes: ReadonlyMap<string, { by: Saver; own: boolean }>;
+  boxes: ReadonlyMap<string, { by: Saver; own: boolean; moved?: Moved }>;
   // Set for an entry that's saved and was never published: apps get nothing of it (#201). Who changed it last.
   neverOut?: { by: string };
   // Set while it's unpublished (#295): apps get nothing of it, and `apps` is what they got last.
@@ -1048,7 +1052,8 @@ ${
         const who = form.clash?.by;
         const changed = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
         const waits = publishing?.boxes.get(field.key);
-        const still = waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by, off !== undefined);
+        const still =
+          waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by, off !== undefined, waits.moved, clashed !== undefined);
         const waiter = goesOut ? form.under?.get(field.key) : undefined;
         const lines = [changed, still?.line, waiter && underLine(waiter), pickOff(field, value.trim())].filter((one) => one !== undefined);
         const note = lines.length === 0 ? undefined : html`${lines.map((one, j) => html`${j > 0 ? ' ' : ''}${one}`)}`;
@@ -1322,22 +1327,44 @@ export function alsoLine(fields: readonly FieldDef[], publishing: Publishing | u
 }
 
 // Under a box that's waiting: what apps get instead, or got last from one that's unpublished (`off`). A long text is too much for one line, so it's closed under the box.
-function appsStill(store: Store, pickers: EntryForm['pickers'], field: FieldDef, apps: Data, by: Saver, off: boolean): { line: Html; more?: Html } {
+function appsStill(
+  store: Store,
+  pickers: EntryForm['pickers'],
+  field: FieldDef,
+  apps: Data,
+  by: Saver,
+  off: boolean,
+  moved: Moved | undefined,
+  // Publish is asking about this box on this page, so there's no need to say it will.
+  asking: boolean,
+): { line: Html; more?: Html } {
   const who = by === 'you' ? 'you' : by.name;
   // To apps a pick that's unpublished is an empty box.
   const pick = field.kind === 'reference' && !off && store.getUnpublished(textIn(apps, field.key)) !== undefined;
   const said = pick ? 'empty' : savedText(store, pickers, field, apps);
   const changed = `Changed by ${who}.`;
   const stop = /[.!?…]$/.test(String(said)) ? '' : '.';
+  const long = field.kind === 'rich_text' || (typeof said === 'string' && (said.length > 80 || said.includes('\n')));
+  const closed = (): Html => {
+    const text = formattedIn(field, apps) ?? linesOf(String(said));
+    return html`<details><summary>Show the ${field.label} ${off ? 'last published' : 'apps get'}</summary><div class="formatted">${text}</div></details>`;
+  };
+  if (moved) {
+    const since = `after ${by === 'you' ? 'your' : `${by.name}'s`} change here was started.`;
+    const what = long && said !== 'empty' ? 'the published text' : 'that';
+    const { last } = moved;
+    const who = last === undefined ? '' : last.by === 'you' ? 'You' : `${last.by.name.charAt(0).toUpperCase()}${last.by.name.slice(1)}`;
+    const when = last === undefined ? '' : html`${who} changed ${what} on <time datetime="${last.at}">${personTime(last.at)}</time>, ${since}`;
+    const told = last === undefined ? `${what === 'that' ? 'That' : 'The published text'} changed ${since}` : when;
+    const ask = asking ? '' : ' Publish will ask which one to keep.';
+    if (said === 'empty') return { line: html`Apps now get nothing here. ${told}${ask}` };
+    if (field.kind === 'picture') return { line: html`${told}${ask} Apps get this now:<br>${said}` };
+    if (long) return { line: html`${told}${ask}`, more: closed() };
+    return { line: html`Apps now get ${said}${stop} ${told}${ask}` };
+  }
   if (said === 'empty') return { line: html`${off ? 'Last published empty.' : 'Apps still get nothing here.'} ${changed}` };
   if (field.kind === 'picture') return { line: html`${changed} ${off ? 'Last published as this:' : 'Apps still get this:'}<br>${said}` };
-  if (field.kind === 'rich_text' || (typeof said === 'string' && (said.length > 80 || said.includes('\n')))) {
-    const text = formattedIn(field, apps) ?? linesOf(String(said));
-    return {
-      line: html`${off ? '' : 'Apps still get the published text. '}${changed}`,
-      more: html`<details><summary>Show the ${field.label} ${off ? 'last published' : 'apps get'}</summary><div class="formatted">${text}</div></details>`,
-    };
-  }
+  if (long) return { line: html`${off ? '' : 'Apps still get the published text. '}${changed}`, more: closed() };
   return { line: html`${off ? 'Last published as' : 'Apps still get'} ${said}${stop} ${changed}` };
 }
 
