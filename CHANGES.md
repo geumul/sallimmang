@@ -3,7 +3,7 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.7.0
 
 File layout: 9, the same as 0.6.0.
 
@@ -21,7 +21,7 @@ File layout: 9, the same as 0.6.0.
 - A text field can have an example, on its type's page. It's shown in the box while the box is empty, and is never saved as the answer.
 - A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is
   refused, and told which entry. Ticking it takes spaces off the ends of the values that are there, and is refused if two are the same.
-- A type file with either of those in it doesn't load in 0.6.0.
+- A type file with a note, an example or a **No two the same** field in it doesn't load in 0.6.0.
 
 ## 0.6.0
 

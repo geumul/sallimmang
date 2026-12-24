@@ -25,13 +25,13 @@ assert.ok(!existsSync(file), `${file} is there already, and a release's file is 
 
 const store = openStore(file);
 const made = (result: { ok: boolean }): void => assert.ok(result.ok, JSON.stringify(result));
-made(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }, { label: 'Boss', kind: 'reference', target: 'person', required: false }] }));
+made(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true, unique: true }, { label: 'Boss', kind: 'reference', target: 'person', required: false }] }));
 made(
   createType(store, {
     label: 'Recipe',
     fields: [
-      { label: 'Title', kind: 'text', required: true },
-      { label: 'Method', kind: 'long_text', required: false },
+      { label: 'Title', kind: 'text', required: true, note: 'As you say it at home.' },
+      { label: 'Method', kind: 'long_text', required: false, example: 'Rinse, then boil.' },
       { label: 'Story', kind: 'rich_text', required: false },
       { label: 'Cook time', kind: 'number', required: false },
       { label: 'Vegan', kind: 'yes_no', required: false },
