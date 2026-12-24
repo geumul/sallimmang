@@ -153,7 +153,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 input[type=text], input:not([type]), input[type=password], input[type=file], select, textarea { box-sizing: border-box; width: 100%; min-height: 2.75rem; padding: 0.4rem 0.6rem; background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
 ::placeholder { color: var(--muted); }
 [aria-invalid=true] { outline: 2px solid var(--danger); }
-button, .button { display: inline-flex; align-items: center; box-sizing: border-box; min-height: 2.75rem; padding: 0.25rem 1rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer; }
+button, .button { display: inline-flex; align-items: center; gap: 0.35rem; box-sizing: border-box; min-height: 2.75rem; padding: 0.25rem 1rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none; cursor: pointer; }
 button.main, .button.main { background: var(--accent); color: var(--on-accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 dt { color: var(--muted); }
@@ -257,6 +257,8 @@ dl.sheet { padding-top: 0.75rem; }
 .rows a { display: block; text-decoration: none; }
 /* A phone's tap target is 44px tall. Padding makes it, not the line, so the words stay one item for NVDA. */
 .rows a.new { position: relative; display: inline-block; margin-top: 0.25rem; padding: 0.6rem 0; min-height: 44px; box-sizing: border-box; }
+.rows a.new .icon { margin-right: 0.35rem; vertical-align: -0.2em; }
+.types li > a.new:last-child { margin-left: auto; }
 .types li > .fields { flex-basis: 100%; }
 .rows li > a:first-child::after { content: ""; position: absolute; inset: 0; }
 .rows li > a:first-child:focus-visible { outline: none; }
