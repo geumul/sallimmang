@@ -372,7 +372,8 @@ function pointingAt(store: Store, target: Entry, opens: Opens, unpublished: bool
     const says = field.hidden
       ? `${found}. Remove the values of "${field.label}", then delete. ` +
         `That takes "${field.label}" out of every ${type.label} entry, not only ${one ? 'this one' : 'these'}, and can't be undone.`
-      : `${found}. Change ${one ? 'it' : 'them'} first, then delete.`;
+      : // An app only writes what's published, so it can't do this by itself.
+        `${found}. Change ${one ? 'it' : 'them'} ${waiting && !unpublished ? 'in the admin ' : ''}first, then delete.`;
     const lead = one ? 'It is:' : 'They are:';
     return { says, lead, more, type: typeKey, field: fieldKey, waiting, removed: field.hidden, count, entries };
   });
