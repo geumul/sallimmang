@@ -37,6 +37,9 @@ const WITHOUT_WHO = ['0.1.0', '0.2.0', '0.2.1', '0.3.0'];
 // of those was deleted. `by` is the person who threw away. `photo` is on the one never published, and nothing else holds it.
 // These were made before there was any of that.
 type Waits = Record<'changed' | 'thrown' | 'fresh' | 'binned' | 'by', string> & { photo: { url: string; sha256: string } };
+// By id, entries of a type with publishing on that were unpublished (#295): `off` by the person `by`, holding `photo`, with
+// `after` picking it, and `admins` by the admin, with a change waiting. There are none before layout 15.
+type Unpublished = Record<'off' | 'admins' | 'after' | 'by', string> & { photo: { url: string; sha256: string } };
 // What a script did with its token: saved over, deleted, and changed a box that waits.
 type Scripted = { savedOver: string; deleted: string; by: Writer };
 const WITHOUT_WAITS = [...WITHOUT_WHO, '0.3.0-who', '0.4.0', '0.5.0'];
@@ -64,7 +67,7 @@ test('there is a file from the first release', () => assert.ok(releases.includes
 
 for (const release of releases) {
   test(`a file from ${release} opens, and a script that read it reads the same`, async (t) => {
-    const { dal, gone, picture, person, out, invited, who, scripted, waits, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; who?: Who; scripted?: Scripted; waits?: Waits; said: Said[] };
+    const { dal, gone, picture, person, out, invited, who, scripted, waits, unpublished, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; who?: Who; scripted?: Scripted; waits?: Waits; unpublished?: Unpublished; said: Said[] };
     const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-release-')), 'data.sqlite');
     copyFileSync(join(FIXTURES, `${release}.db`), path);
     // What was deleted is kept for 30 days, and this file gets older than that.
@@ -163,6 +166,28 @@ for (const release of releases) {
       assert.ok(store.bringBackNewEntry('story', waits.binned, store.getDeleted('story', waits.binned)!.entry.version));
       assert.ok(out(waits.binned));
       for (const id of [waits.changed, waits.thrown, waits.fresh, waits.binned]) assert.equal(store.getEntry('story', id)!.data.body, '2\\*3\\*4\n\n\\# not a heading');
+    }
+
+    // What was unpublished says who took it off, and publishing is what puts it back.
+    assert.ok(unpublished || before < 15);
+    if (unpublished) {
+      const { off, admins, after } = unpublished;
+      const mark = (id: string) => store.getUnpublished(id)!;
+      const by = mark(off).by;
+      assert.equal(by && typeof by === 'object' && 'person' in by && by.name, unpublished.by, 'it still says who unpublished');
+      assert.equal(mark(admins).by, null, 'or that the admin did');
+      assert.match(mark(off).at, /^\d{4}-\d\d-\d\dT/, 'and when');
+      const picked = async () => (await app.inject({ url: `/api/types/story/entries/${after}`, headers: { authorization: 'Bearer slm_release_every' } })).json().data.follows as unknown;
+      assert.equal((await app.inject({ url: unpublished.photo.url })).statusCode, 404, 'a picture of what was unpublished');
+      assert.equal(await picked(), null);
+      for (const id of [off, admins]) {
+        assert.ok(publish(store, 'story', id, { waiting: store.getWaiting('story', id)?.version ?? 0, entry: store.getEntry('story', id)!.version, unpublished: mark(id).n }).ok);
+        assert.equal(store.getUnpublished(id), undefined);
+      }
+      assert.equal(await picked(), off);
+      assert.equal(store.getEntry('story', admins)!.data.title, 'Down too, fixed');
+      const photo = await app.inject({ url: unpublished.photo.url });
+      assert.equal(createHash('sha256').update(photo.rawPayload).digest('hex'), unpublished.photo.sha256);
     }
 
     // The removed field's value is still under there.

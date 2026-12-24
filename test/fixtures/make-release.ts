@@ -14,7 +14,7 @@ import { buildApp } from '../../src/app.ts';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
 import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { markOf } from '../../src/marks.ts';
-import { addPublished, addWaiting, saveWaiting, throwAway } from '../../src/publishing.ts';
+import { addPublished, addWaiting, saveWaiting, throwAway, unpublish } from '../../src/publishing.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Data, type Writer } from '../../src/store.ts';
 import { changeType, createType, turnFormatted } from '../../src/types.ts';
@@ -104,7 +104,7 @@ const who = { savedOver: { id: dee.id, by: bo.person.name }, deleted: { id: eve.
 store.takeOut(bo.person.id);
 // A type where saving isn't publishing (#160), and a long text that was turned into formatted text (#212): something waiting on
 // an entry that's out, a new one that isn't, a new one that was deleted, and a change that was thrown away.
-made(createType(store, { label: 'Story', publishing: true, fields: [{ label: 'Title', kind: 'text', required: true }, { label: 'Body', kind: 'long_text', required: false }, { label: 'Photo', kind: 'picture', required: false }] }));
+made(createType(store, { label: 'Story', publishing: true, fields: [{ label: 'Title', kind: 'text', required: true }, { label: 'Body', kind: 'long_text', required: false }, { label: 'Photo', kind: 'picture', required: false }, { label: 'Follows', kind: 'reference', target: 'story', required: false }] }));
 // With the address of its preview page (#248).
 const story = store.getType('story')!;
 made(
@@ -133,6 +133,17 @@ assert.ok(shot.ok);
 const shotId = store.holdPicture('story', 'photo', shot);
 const fresh = kept(addWaiting(store, 'story', { title: 'Not out', body: stars, photo: { id: shotId, description: 'Blue' } }));
 const binned = kept(addWaiting(store, 'story', { title: 'Never out', body: stars }));
+// Two that were taken off the site (#295). One by a person, with a picture and another entry that picks it. One by the
+// admin, with a change waiting on it.
+const flyer = await shrink(await sharp({ create: { width: 20, height: 30, channels: 3, background: '#4a6' } }).jpeg().toBuffer());
+assert.ok(flyer.ok);
+const flyerId = store.holdPicture('story', 'photo', flyer);
+const off = kept(addPublished(store, 'story', { title: 'Taken down', body: stars, photo: { id: flyerId, description: 'Green' } }));
+const after = kept(addPublished(store, 'story', { title: 'Picks it', follows: off.id }));
+const admins = kept(addPublished(store, 'story', { title: 'Down too', body: stars }));
+made(unpublish(store, 'story', off.id, by(lee.person)));
+made(unpublish(store, 'story', admins.id));
+wait(admins.id, 'Down too, fixed');
 // The secrets are written out in release.test.ts. They open nothing but these files.
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 store.createToken({ name: 'every', hash: hash('slm_release_every'), access: 'read+write', types: 'every', by: { person: lee.person.id, name: lee.person.name } });
@@ -170,6 +181,9 @@ for (const url of [
   '/api/types/recipe/entries?data.course=soup',
   '/api/types/recipe/entries?data.cook_time.from=0&sort=data.cook_time',
   '/api/types/story/entries',
+  `/api/types/story/entries/${off.id}`,
+  `/api/types/story/entries/${after.id}`,
+  `/api/types/story/entries?data.follows=${off.id}`,
 ]) {
   for (const token of ['slm_release_every', 'slm_release_people']) {
     const res = await app.inject({ url, headers: { authorization: `Bearer ${token}` } });
@@ -177,7 +191,7 @@ for (const url of [
   }
 }
 // A preview token reads what waits, by id. Lists aren't asked: they're refused today and may not always be (rule 13).
-for (const id of [changed.id, thrown.id, fresh.id, binned.id]) {
+for (const id of [changed.id, thrown.id, fresh.id, binned.id, off.id, admins.id, after.id]) {
   const url = `/api/types/story/entries/${id}`;
   const res = await app.inject({ url, headers: { authorization: 'Bearer slm_release_preview' } });
   said.push({ url, token: 'slm_release_preview', status: res.statusCode, body: res.json() as unknown });
@@ -186,8 +200,11 @@ for (const id of [changed.id, thrown.id, fresh.id, binned.id]) {
 const res = await app.inject({ url: `/pictures/${photoId}` });
 assert.equal(res.statusCode, 200);
 const picture = { url: `/pictures/${photoId}`, type: res.headers['content-type'], sha256: createHash('sha256').update(res.rawPayload).digest('hex') };
+// Nobody gets the picture of what's unpublished.
+assert.equal((await app.inject({ url: `/pictures/${flyerId}` })).statusCode, 404);
+const unpublished = { off: off.id, admins: admins.id, after: after.id, by: lee.person.name, photo: { url: `/pictures/${flyerId}`, sha256: createHash('sha256').update(flyer.bytes).digest('hex') } };
 await app.close();
 store.close();
-writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, who, scripted, waits, said }, null, 1)}\n`);
+writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, who, scripted, waits, unpublished, said }, null, 1)}\n`);
 const were = JSON.parse(readFileSync(at('changes.json'), 'utf8')) as Record<string, number>;
 writeFileSync(at('changes.json'), `${JSON.stringify({ [VERSION]: newest[1], ...were }, null, 1)}\n`);
