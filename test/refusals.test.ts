@@ -407,7 +407,7 @@ async function collect(t: TestContext): Promise<string> {
       }).ok,
     );
     assert.ok(createEntry(later, 'article', { title: 'Budget', web_address: 'budget' }).ok);
-    const held = doubledRefusal(later, later.getType('article')!, { title: 'Back', web_address: 'budget' }, undefined, true);
+    const held = doubledRefusal(later, later.getType('article')!, { title: 'Back', web_address: 'budget' }, undefined, { title: 'Back', web_address: 'budget' });
     say('Bringing back an entry whose web address another one holds now', held?.ok === false && 'fields' in held ? held.fields[0]!.message : '');
   }
 

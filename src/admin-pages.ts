@@ -1166,13 +1166,13 @@ function groupsLinked(n: Pick<Notice, 'groups' | 'moreGroups'>, typeKey: string 
   const groups = n.groups ?? [];
   if (groups.length === 0) return html``;
   const more = n.moreGroups ?? 0;
-  return html`<p>These values are held by more than one entry (each entry opens in a new tab):</p><ul>${groups.map(
+  return html`<p>Held by more than one entry (each opens in a new tab):</p><ul>${groups.map(
     (group) =>
-      html`<li>"${group.value}": ${group.entries.map(
-        (entry, i) =>
-          html`${i === 0 ? '' : ', '}<a href="/admin/types/${typeKey ?? ''}/entries/${entry.id}" target="_blank" rel="noopener">${entry.name}</a>`,
-      )}${group.moreEntries === 0 ? '' : html`, and ${group.moreEntries} more`}</li>`,
-  )}</ul>${more === 0 ? '' : html`<p>and ${more} more values.</p>`}`;
+      html`<li>"${group.value}"<ul>${group.entries.map(
+        (entry) =>
+          html`<li><a href="/admin/types/${typeKey ?? ''}/entries/${entry.id}" target="_blank" rel="noopener">${entry.name}</a></li>`,
+      )}${group.moreEntries === 0 ? '' : html`<li>and ${group.moreEntries} more</li>`}</ul></li>`,
+  )}</ul>${more === 0 ? '' : html`<p>and ${more} more ${more === 1 ? 'value' : 'values'}.</p>`}`;
 }
 
 // The keyboard starts on it: a page that loads with a status in it is not announced, a focused one is read (#36).

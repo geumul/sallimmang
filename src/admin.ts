@@ -76,6 +76,7 @@ import {
   type Lost,
   type Picker,
   movedLines,
+  pickerOptions,
   writtenBy,
 } from './admin-entries.ts';
 import {
@@ -679,7 +680,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         refused.map((type) => ({
           typeKey: type.key,
           label: type.label,
-          notice: { message: type.message, ...namedEntries(store, store.getType(type.key), type.entries) },
+          notice: {
+            message: type.message,
+            ...namedEntries(store, store.getType(type.key), type.entries),
+            ...namedGroups(store, store.getType(type.key), type.groups, type.moreGroups),
+          },
         })),
       ),
     );
@@ -2261,7 +2266,8 @@ function namedGroups(
   const type = current ? store.getType(current.key) : undefined;
   if (!groups || !type) return {};
   const found = groups.flatMap((group) => group.entries.flatMap((id) => store.getEntry(type.key, id) ?? []));
-  const names = new Map(listNames(store, type, found, 'every').map((name, i) => [found[i]!.id, name]));
+  // The same names the reference picker shows, so two entries with one title can be told apart.
+  const names = new Map(pickerOptions(store, type, found).map((option) => [option.id, option.name]));
   return {
     groups: groups.map((group) => ({
       value: group.value,
