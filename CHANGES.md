@@ -22,8 +22,8 @@ won't open it after.
 - A type's list of entries says how many are unpublished, and **Show them** lists those, the longest unpublished first.
 - On a new entry's page, going Back after saving, changing something and saving again made a second entry without a word. Now it
   says which entry the page already made and saves nothing. Pressing the button once more adds the second one.
-- While a picture goes up in formatted text, what's typed goes on into the text and isn't lost, and Save's "still being added" line
-  is brought into view when Save is pressed.
+- While a picture goes up in formatted text, what's typed goes on into the text and isn't lost. The picture goes after the
+  paragraph the caret was in when it was picked, and Save's "still being added" line is brought into view when Save is pressed.
 
 ## 0.13.0
 

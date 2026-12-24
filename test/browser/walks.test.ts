@@ -1664,7 +1664,7 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
   assert.equal(await page.locator('.picture-adding').evaluate((el) => el.textContent), 'boat.jpg added.');
   await page.unroute('**/admin/types/article/fields/body/picture');
   // Save waited for it, so the box says nothing's saved yet.
-  await page.getByRole('alert').filter({ hasText: 'press Save again' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'press the button again' }).waitFor();
 
   await press(page, 'Save entry');
   const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
@@ -1716,6 +1716,41 @@ test('words typed while a picture goes up stay in the box, and Save\'s wait is b
   await page.unroute('**/admin/types/article/fields/body/picture');
 });
 
+test('a picture that goes up while words are typed in its paragraph lands after that paragraph, and the words are whole (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'What they fo' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  // Half a word, then the picture is picked. The rest of the word is typed while it goes up, in the same paragraph.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.picture-adding').filter({ hasText: 'Adding boat.jpg…' }).waitFor();
+  await page.keyboard.type('und there.');
+  release();
+  await page.locator('.box figure[data-picture]').waitFor();
+  await page.unroute('**/admin/types/article/fields/body/picture');
+  assert.equal(await page.locator('.box p').first().textContent(), 'What they found there.');
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /^What they found there\.\n\n!\[[^\]]*\]\(picture:[\w-]+\)$/);
+});
+
 test('a picture held for 20 hours is sent again when Save is pressed, and the card and the saved text get the new one (#180)', async (t) => {
   const path = newPath();
   const made = withStore(path, (store) => {
@@ -1752,8 +1787,8 @@ test('a picture held for 20 hours is sent again when Save is pressed, and the ca
     return now !== undefined && now !== old;
   }, first);
   await page.unroute('**/admin/types/article/fields/body/picture');
-  // Save waited for it, so the box now says to press Save again, not that it's still going up.
-  await page.getByRole('alert').filter({ hasText: 'Press Save again' }).waitFor();
+  // Save waited for it, so the box now says to press the button again, not that it's still going up.
+  await page.getByRole('alert').filter({ hasText: 'press the button again' }).waitFor();
   const second = await card.getAttribute('data-picture');
   assert.notEqual(second, first);
 

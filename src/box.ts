@@ -334,9 +334,10 @@ const PICTURE_MAX = 25 * 1024 * 1024;
 const PICTURES_IN_TEXT = 200;
 // A held picture is dropped a day after it was picked, so one held this long is sent again when Save is pressed.
 const HELD_LONG = 20 * 60 * 60 * 1000;
-const WAIT = "A picture is still being added. Press Save when it's there.";
+// Said where Save or Publish is pressed while a picture goes up. Yusra's words: on a publishing type there's no Save.
+const WAIT = "A picture is still being added. Press the button again when it's there.";
 // Once the last one is there after Save waited for it, Save is pressed again. Said in place of WAIT.
-const THERE = 'The picture is there now. Nothing\'s saved yet: press Save again.';
+const THERE = "The picture is there now. Nothing's saved yet: press the button again.";
 // Copy for when the answer isn't the server's: a page from nginx, or none while it restarts. Yusra's line.
 const NOT_HERE = "That picture wasn't added. It didn't get through. Check you're online and pick it again. If it keeps happening, tell whoever runs sallimmang.";
 
@@ -995,44 +996,30 @@ function boxFor(area: HTMLTextAreaElement): void {
       }
     }
   };
-  const insertCard = (id: string) => {
-    if (!last || !box.contains(last.startContainer)) {
-      const end = document.createRange();
-      end.selectNodeContents(box);
-      end.collapse(false);
-      last = end;
-    }
-    // The keyboard is only taken if it's still in this box or on its buttons: typed in the title meanwhile, it stays there.
-    const here = box.contains(document.activeElement) || tools.contains(document.activeElement);
-    if (here) note();
-    // Over a selection, the card goes after it, never over it. In a caption or a description, after the card, never inside.
-    const spot = last.cloneRange();
+  // Where a picture goes is where the caret was when it was picked, and it's kept as a live range: what's typed meanwhile in
+  // that paragraph moves it along (#372, Anouk's and Pavlo's case). None if the caret wasn't in this box.
+  const pickSpot = (): Range | undefined => {
+    note();
+    return last && box.contains(last.startContainer) ? last.cloneRange() : undefined;
+  };
+  const insertCard = (id: string, from: Range | undefined) => {
+    // Where it was picked, or the end of the box when that paragraph has gone. The keyboard and the caret stay where they are.
+    let spot: Range;
+    if (from && box.contains(from.startContainer)) spot = from.cloneRange();
+    else (spot = document.createRange()).selectNodeContents(box);
     spot.collapse(false);
+    // Over a selection, the card goes after it, never over it. In a caption, after the card, never inside it.
     const card = cardAt(spot.startContainer);
-    if (card) {
-      spot.setStartAfter(card);
-      spot.collapse(true);
-    }
+    // The paragraph it's in is finished first: the card goes after that whole block, never inside it.
+    let block: Node | null = spot.startContainer;
+    while (block && block !== box && block.parentNode !== box) block = block.parentNode;
+    if (block === box) block = box.childNodes[spot.startOffset - 1] ?? null;
     // After a card there's an empty line first, as there is when a text is opened: between two cards there's nowhere to type.
     const gap = '<p><br></p>';
     const piece = (card ? gap : '') + shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + gap;
-    if (here) {
-      box.focus();
-      const selection = getSelection()!;
-      selection.removeAllRanges();
-      selection.addRange(spot);
-      run('insertHTML', piece);
-    }
-    // The keyboard's somewhere else, so there was no command to run. Or there was, and it did nothing: Chrome's does that between
-    // two cards with no line there.
-    if (!box.querySelector(`[data-picture="${id}"]`)) {
-      // After the whole paragraph the caret was left in. Inside a <p>, a second Backspace would take the card out without asking.
-      let part: Node = spot.startContainer;
-      while (part !== box && part.parentNode !== box) part = part.parentNode!;
-      if (part !== box) spot.setStartAfter(part);
-      spot.collapse(true);
-      spot.insertNode(spot.createContextualFragment(piece));
-    }
+    const made = document.createRange().createContextualFragment(piece);
+    if (block) (block as ChildNode).after(made);
+    else box.prepend(made);
     // Save waited for this one, so say it isn't saved yet. Anything else in the line is about another picture, and stays.
     if (inFlight === 0 && pictureWrong.textContent === WAIT) complain(THERE);
     schedule();
@@ -1048,8 +1035,9 @@ function boxFor(area: HTMLTextAreaElement): void {
       return complain(`A text has ${PICTURES_IN_TEXT} pictures at most. Take one out before adding another.`);
     }
     complain('');
+    const from = pickSpot();
     try {
-      insertCard(await hold(file));
+      insertCard(await hold(file), from);
     } catch (error) {
       complain(error instanceof Error ? error.message : NOT_HERE);
     }
