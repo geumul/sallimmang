@@ -11,6 +11,7 @@ File layout: 9, the same as 0.7.1.
   quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
   order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
   nowhere.
+- On a type with publishing on, the page for a deleted entry that was published says apps get it as soon as you bring it back.
 
 ## 0.7.1
 
