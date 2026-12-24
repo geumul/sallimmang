@@ -54,6 +54,7 @@ const DOORS = {
     'GET /types/:key/names',
   ],
   owner: [
+    'GET /setup',
     'GET /new-type',
     'POST /types',
     'GET /types/:key',
@@ -225,7 +226,7 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
   assert.deepEqual([...editor].filter(([, page]) => page.status !== 200 && page.status !== 303).map(([url]) => url), []);
   const words = [...editor.values()].map((page) => page.html).join('\n');
   assert.doesNotMatch(words, /Make a type|Load types|Tokens|People|Change this type|Change Tool|to a file|for good<\/a>|Delete earlier saves|Remove its values|Turn into/);
-  assert.match(words, /This type has no fields to fill in\. An owner adds them\./);
+  assert.match(words, /There(&#39;|')s nothing to fill in for .* yet\. An owner adds it\./);
   // The buttons too. They aren't pressed: where a form goes says enough.
   const at = (route: string) => new RegExp(`^/admin${route.split(' ')[1]!.replace(/^\/$/, '').replace(/:\w+/g, '[^/?]+')}(\\?.*)?$`);
   const posts = (routes: string[]) => routes.filter((route) => route.startsWith('POST ')).map(at);
@@ -236,7 +237,7 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
     assert.ok(!posts(DOORS.owner).some((door) => door.test(to)), to);
   }
   // No link goes there, only an address from before the fields went.
-  assert.match((await bo.send('GET', '/admin/types/empty/entries/paste?id=3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d')).html, /This type has no fields yet\. An owner adds them\./);
+  assert.match((await bo.send('GET', '/admin/types/empty/entries/paste?id=3f2b8c1a-9d4e-4b7a-8c11-2e5f6a7b8c9d')).html, /There(&#39;|')s nothing to fill in for [^<]+ yet\. An owner adds it\./);
 
   // Only after pressing: a removed field that still points at it.
   const refused = await bo.send('POST', `/admin/types/tool/entries/${saw.id}/delete`, { version: '2' });
@@ -251,8 +252,8 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
 
 test('with no types yet an editor hears who makes them', async (t) => {
   const { somebody } = await setUp(t);
-  assert.match((await (await somebody('Bo', 'editor')).send('GET', '/admin')).html, /<p>No types yet\. An owner makes them\.<\/p>/);
-  assert.match((await (await somebody('Ana', 'owner')).send('GET', '/admin')).html, /Make a type/);
+  assert.match((await (await somebody('Bo', 'editor')).send('GET', '/admin')).html, /<p>Nothing to write yet\. An owner sets it up\.<\/p>/);
+  assert.match((await (await somebody('Ana', 'owner')).send('GET', '/admin/setup')).html, /Make a type/);
 });
 
 test('made an editor halfway: the next click counts, and so does a kind nobody knows', async (t) => {

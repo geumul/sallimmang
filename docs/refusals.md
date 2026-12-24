@@ -71,7 +71,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Only an owner can do this
 >
-> Nothing was changed. Back to types
+> Nothing was changed. Back to Writing
 
 ## Admin: people
 

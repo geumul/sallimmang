@@ -49,6 +49,6 @@ test('five of each type that has it, in the order of the home page, and a way to
   for (const empty of ['/admin/search', '/admin/search?q=+', '/admin/search?q=a&q=b']) assert.equal((await send('GET', empty)).to, '/admin');
   // The other way round, for who looked in the wrong type.
   const recipes = (await send('GET', '/admin/types/recipe/entries?q=storm')).page;
-  assert.match(recipes, /<a href="\/admin\/search\?q=storm">Look in every type<\/a>/);
-  assert.match((await send('GET', `/admin/types/recipe/entries?q=storm&data.cook=${ana}`)).page, /<a href="\/admin\/search\?q=storm">Look in every type<\/a>/);
+  assert.match(recipes, /<a href="\/admin\/search\?q=storm">Look in everything<\/a>/);
+  assert.match((await send('GET', `/admin/types/recipe/entries?q=storm&data.cook=${ana}`)).page, /<a href="\/admin\/search\?q=storm">Look in everything<\/a>/);
 });

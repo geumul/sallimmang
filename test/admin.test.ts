@@ -697,7 +697,7 @@ test('the keyboard starts on the message after a save and after a refusal', asyn
   await logIn();
   const saved = await send('GET', '/admin/types/recipe?saved=1');
   assert.match(saved.body, /<div role="status" tabindex="-1" autofocus><p>Saved\.<\/p>/);
-  const loaded = await send('GET', '/admin?loaded=1');
+  const loaded = await send('GET', '/admin/setup?loaded=1');
   assert.match(loaded.body, /<div role="status" tabindex="-1" autofocus><p>Loaded\.<\/p>/);
   const token = await send('POST', '/admin/tokens', { form: { name: 'website', access: 'read', types: 'recipe' } });
   assert.match(token.body, /<div role="status" tabindex="-1" autofocus>\n<p>Token "website" is made/);

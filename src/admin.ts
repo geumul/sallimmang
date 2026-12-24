@@ -11,7 +11,8 @@ import { Readable } from 'node:stream';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   brokenPage,
-  homePage,
+  setupPage,
+  writingPage,
   loadTypesPage,
   loadTypesPreviewPage,
   loadTypesRefusedPage,
@@ -488,7 +489,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Home and types
 
   app.get<{ Querystring: { loaded?: string; password?: string } }>('/', EDITOR, async (request, reply) =>
-    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '')),
+    sendHtml(reply, 200, writingPage(store.listTypes(), { passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '')),
+  );
+
+  app.get<{ Querystring: { loaded?: string } }>('/setup', OWNER, async (request, reply) =>
+    sendHtml(reply, 200, setupPage(store.listTypes(), { loaded: request.query.loaded === '1' })),
   );
 
   app.get('/new-type', OWNER, async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
@@ -659,7 +664,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const file = readTypeFile(text);
     if (!file.ok) return sendHtml(reply, 422, loadTypesPage(file.message));
     const result = loadTypes(store, file.types, seenIn(sent.get('seen')));
-    if (result.ok) return reply.redirect('/admin?loaded=1', 303);
+    if (result.ok) return reply.redirect('/admin/setup?loaded=1', 303);
     if (result.reason === 'stale') return showLoad(reply, text, tryTypes(store, file.types), true);
     return showLoad(reply, text, result);
   });

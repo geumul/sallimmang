@@ -22,7 +22,7 @@ test('deleted in the admin, found from the list, and back as the same entry', as
   const gone = await send('POST', `${RECIPES}/${soup.id}/delete`, { version: '1' });
   const list = (await send('GET', gone.to)).page;
   assert.ok(list.includes(`<div role="status" tabindex="-1" autofocus><p>Deleted. It's kept for 30 days under ${link}.</p>`), list);
-  assert.ok(list.includes(`<a href="/admin">Back to types</a> ${link}`), list);
+  assert.ok(list.includes(`<a href="/admin">Back to Writing</a> ${link}`), list);
 
   const deleted = (await send('GET', DELETED)).page;
   assert.match(deleted, /<b>Soup<\/b><span class="hush">, <\/span><span class="when">deleted <time datetime="[^"]+">[^<]+<\/time> in the admin<\/span>/);

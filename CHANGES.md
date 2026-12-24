@@ -12,6 +12,8 @@ File layout: 9, the same as 0.7.1.
   order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
   nowhere.
 
+The admin's first page is **Writing**: what you write, with a New button for each kind. Setup (owners) is where types are made, changed and loaded, and who gets in. Nothing in the file changed.
+
 ## 0.7.1
 
 File layout: 9, the same as 0.7.0.

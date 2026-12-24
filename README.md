@@ -59,7 +59,7 @@ $env:SALLIMMANG_PASSWORD='pick-one'; npm start
 It's up when it says `Server listening at http://127.0.0.1:3000`. Leave it running. If it stops instead, the last lines say
 what to change. Same place if a page ever says something went wrong on the server: the last lines there say what it was.
 
-**4. Make a type.** Open <http://127.0.0.1:3000/admin>, log in, and choose **Make a type**. Name it `Recipe` and give it
+**4. Make a type.** Open <http://127.0.0.1:3000/admin>, log in, go to **Setup**, and choose **Make a type**. Name it `Recipe` and give it
 these fields. Leave the Key lines closed.
 
 | Label | Kind | Required |
@@ -69,13 +69,13 @@ these fields. Leave the Key lines closed.
 | Method | Long text | |
 
 Press **Make type**. Each field now has a key: `title`, `cook_time`, `method`. Scripts use the keys, people see the labels.
-To see a key later, as you will for a type of your own, go to **Types**, choose **Change Recipe** (or whatever yours is
+To see a key later, as you will for a type of your own, go to **Setup**, choose **Recipe** (or whatever yours is
 called) and open the field.
 
 **5. Add a recipe.** On the page you're on, choose **Entries of this type**, then **Add an entry**. Fill in the title and
 the cook time, in minutes, just the number. Press **Add entry**.
 
-**6. Make a token.** Choose **Tokens**, name it `my script`, keep **Read**, tick **Recipe**, press **Make token**. Copy it
+**6. Make a token.** Go to **Setup**, then **Tokens**, name it `my script`, keep **Read**, tick **Recipe**, press **Make token**. Copy it
 now, it's shown once.
 
 **7. Read it.** In a second terminal, in any folder, save this as `recipes.mjs` with your token pasted in:

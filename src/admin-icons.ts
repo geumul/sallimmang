@@ -18,6 +18,8 @@ const icon = (shape: Html): Html =>
 
 export const ICONS = {
   types: icon(html`<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>`),
+  writing: icon(html`<path d="M4 20l4-1L19 8l-3-3L5 16z"/><path d="M14 7l3 3"/>`),
+  setup: icon(html`<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>`),
   tokens: icon(html`<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>`),
   people: icon(html`<circle cx="12" cy="8" r="4"/><path d="M4 20c1-5 15-5 16 0"/>`),
   out: icon(html`<path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9"/>`),
