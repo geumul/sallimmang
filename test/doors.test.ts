@@ -226,7 +226,7 @@ test('nothing an editor can see leads to a page they may not open, and an owner 
   assert.deepEqual([...editor].filter(([, page]) => page.status !== 200 && page.status !== 303).map(([url]) => url), []);
   const words = [...editor.values()].map((page) => page.html).join('\n');
   assert.doesNotMatch(words, /Make a type|Load types|Tokens|People|Change this type|Change Tool|to a file|for good<\/a>|Delete earlier saves|Remove its values|Turn into/);
-  assert.match(words, /This type has no fields to fill in\. An owner adds them\./);
+  assert.match(words, /There(&#39;|')s nothing to fill in for .* yet\. An owner adds it\./);
   // The buttons too. They aren't pressed: where a form goes says enough.
   const at = (route: string) => new RegExp(`^/admin${route.split(' ')[1]!.replace(/^\/$/, '').replace(/:\w+/g, '[^/?]+')}(\\?.*)?$`);
   const posts = (routes: string[]) => routes.filter((route) => route.startsWith('POST ')).map(at);

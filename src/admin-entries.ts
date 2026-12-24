@@ -961,7 +961,7 @@ ${
 }
 ${
   fields.length === 0
-    ? html`<p>This type has no fields to fill in. ${owner ? 'Add one to the type first.' : 'An owner adds them.'}</p>`
+    ? html`<p>${owner ? 'This type has no fields to fill in. Add one to the type first.' : `There's nothing to fill in for ${type.label} yet. An owner adds it.`}</p>`
     : fields.map((field, i) => {
         const value = form.values.get(field.key) ?? '';
         const error = errorOf.get(field.key);
