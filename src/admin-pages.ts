@@ -955,6 +955,8 @@ export function tokensPage(
   const { sent } = options;
   const labels = new Map(types.map((type) => [type.key, type.label]));
   const named = (opens: Opens): string => typesOpened(opens, labels);
+  const publishing = types.some((type) => type.publishing);
+  const previewing = publishing && sent?.access === 'preview';
   return layout(
     'Tokens',
     html`<h1>Tokens</h1>
@@ -970,8 +972,13 @@ ${
 <div class="sheet"><p><label for="token_name">Name</label><br><input id="token_name" name="name" type="text" value="${sent?.name ?? ''}" required></p></div>
 <fieldset>
 <legend>Access</legend>
-<p><input type="radio" id="access_read" name="access" value="read"${sent?.access === 'read+write' ? '' : html` checked`}> <label for="access_read">Read: see entries</label></p>
+<p><input type="radio" id="access_read" name="access" value="read"${sent?.access === 'read+write' || previewing ? '' : html` checked`}> <label for="access_read">Read: see entries</label></p>
 <p><input type="radio" id="access_write" name="access" value="read+write"${sent?.access === 'read+write' ? html` checked` : ''}> <label for="access_write">Read and write: see, add, change and delete entries</label></p>
+${
+  publishing
+    ? html`<p><input type="radio" id="access_preview" name="access" value="preview"${previewing ? html` checked` : ''}> <label for="access_preview">Preview: see entries as they'd be if everything saved were published</label><br><span class="quiet">For your preview page's server. Never put it in a web page.</span></p>`
+    : ''
+}
 </fieldset>
 <fieldset>
 <legend>Types</legend>
@@ -989,7 +996,7 @@ ${
     : html`<p>A token's types can't be changed. For other types, make a new token, give it to the program, then delete the old one.</p>
 <ul class="rows" role="list">${tokens.map(
         (token) => html`<li>
-<b>${token.name}</b> <span class="when">${token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</span>
+<b>${token.name}</b> <span class="when">${token.preview ? 'Preview' : token.access === 'read' ? 'read only' : 'read and write'}, made <time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</span>
 <p>Types: ${named(token.types)}</p>
 <form method="get" action="/admin/tokens/${token.id}/revoke"><button>Delete ${token.name}</button></form>
 </li>`,
@@ -1013,7 +1020,7 @@ export function tokenDeletePage(token: Token, types: TypeRecord[]): Html {
     'Delete this token?',
     html`<h1>Delete this token?</h1>
 <p>"${token.name}" will be gone for good. A program that uses it stops working. This can't be undone.</p>
-<dl class="sheet"><dt>Access</dt><dd>${token.access === 'read' ? 'Read only' : 'Read and write'}</dd><dt>Types</dt><dd>${typesOpened(token.types, labels)}</dd><dt>Made</dt><dd><time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</dd></dl>
+<dl class="sheet"><dt>Access</dt><dd>${token.preview ? 'Preview' : token.access === 'read' ? 'Read only' : 'Read and write'}</dd><dt>Types</dt><dd>${typesOpened(token.types, labels)}</dd><dt>Made</dt><dd><time datetime="${token.created}">${personTime(token.created)}</time>${madeBy(token)}</dd></dl>
 <form method="post" action="/admin/tokens/${token.id}/revoke">
 <input type="hidden" name="made" value="${token.created}">
 <p><button>Delete token</button></p>

@@ -12,6 +12,7 @@ import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { pictureUrl } from './pictures.ts';
 import { htmlOfRich } from './rich-text.ts';
+import { previewOf } from './preview.ts';
 import { findToken } from './tokens.ts';
 import { isPicture, type FieldError } from './validate.ts';
 
@@ -71,6 +72,8 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   // What each request's token opens. A request that somehow got no answer here opens nothing.
   const opened = new WeakMap<FastifyRequest, Opens>();
   const opensOf = (request: FastifyRequest): Opens => opened.get(request) ?? [];
+  // The requests whose token reads what isn't published (#248).
+  const previews = new WeakSet<FastifyRequest>();
   // And who it writes as, for what's kept of an entry.
   const writers = new WeakMap<FastifyRequest, Writer>();
 
@@ -109,6 +112,18 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
           'In the page, use a read token. To change things, send them through a server of your own that keeps the read+write token. ' +
           'If it was your server that sent this, have it leave out the Origin header.',
       );
+    }
+    if (token.preview) {
+      if (fromPage) {
+        throw new ApiError(
+          403,
+          "A preview token doesn't work in a web page, because anyone who opens the page can copy it and read what isn't published. " +
+            'Have your preview page\'s server read with it. If it was your server that sent this, have it leave out the Origin header.',
+        );
+      }
+      // Nobody may keep what isn't published and hand it on.
+      reply.header('cache-control', 'no-store');
+      previews.add(request);
     }
     if (token.access !== 'read+write' && request.method !== 'GET' && request.method !== 'HEAD') {
       throw new ApiError(
@@ -177,6 +192,10 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
   }));
 
   app.get<{ Params: TypeParams }>('/types/:type/entries', { config: { query: 'its own' } }, async (request) => {
+    // Refused rather than answered with only what's published, which a list could never stop doing (rule 13).
+    if (previews.has(request)) {
+      throw new ApiError(403, "A preview token reads one entry at a time, by its id. It can't list yet: for lists, use a read token.");
+    }
     const { limit, cursor } = pageOf(request);
     const type = typeNamed(store, request.params.type);
     const query = request.query as Record<string, unknown>;
@@ -208,9 +227,12 @@ export async function api(app: FastifyInstance, { store }: { store: Store }): Pr
 
   app.get<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
     const type = typeNamed(store, request.params.type);
-    const entry = store.getEntry(type.key, request.params.id);
+    const { id } = request.params;
+    const preview = previews.has(request) ? previewOf(store, type, id) : undefined;
+    const entry = previews.has(request) ? preview?.entry : store.getEntry(type.key, id);
     if (!entry) throw refused({ ok: false, reason: 'no-entry' }, request.params, 'Not found');
-    return present(store, type, entry);
+    // Only a preview token is ever told, and only when it's so.
+    return { ...present(store, type, entry), ...(preview?.unpublished ? { unpublished: true } : {}) };
   });
 
   app.post<{ Params: TypeParams }>('/types/:type/entries', async (request, reply) => {

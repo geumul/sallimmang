@@ -150,6 +150,11 @@ A token gets the entries of the types you ticked when you made it, and no others
 - You can't change a token's types, and a type made later isn't added. Make a new token and delete the old one. Tokens
   made before there was a choice still open every type.
 
+A **preview** token is for showing what's saved and not published on your own site. It's offered once a type lets people save without
+publishing. It reads an entry by its id as it would be if everything saved on it were published, a new one too, with `"unpublished": true`
+next to `data` when that isn't what apps get. A required field can be `null`. A picture that isn't published is at its `url` only for a
+request that sends the token. It can't write or list, and it's refused from a web page: keep it on a server.
+
 ```
 GET    /api/types
 GET    /api/types/:type/entries                 50 at a time, ?limit= up to 200, then ?cursor=<next>

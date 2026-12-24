@@ -1746,18 +1746,24 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.post('/tokens', OWNER, async (request, reply) => {
     const form = formOf(request);
     const name = (form.get('name') ?? '').trim();
+    // The third choice reads, and no more, so it's kept apart from the two that say what may be done (#248).
     const access = form.get('access');
+    const preview = access === 'preview';
     const types = form.getAll('types');
     const refuse = (message: string) =>
       sendHtml(reply, 422, tokens({ notice: { message }, sent: { name: form.get('name') ?? '', access, types } }));
     if (name === '') return refuse('A token needs a name, so you can tell it apart later. Give it one, like recipe site.');
-    if (access !== 'read' && access !== 'read+write') return refuse('Choose read or read and write for this token.');
+    // Only offered while some type has publishing on. A page from before it was turned off still sends it.
+    if (preview && !store.listTypes().some((type) => type.publishing)) {
+      return refuse('A preview token is for types that let people save without publishing, and none does now. Choose read or read and write.');
+    }
+    if (access !== 'read' && access !== 'read+write' && !preview) return refuse('Choose read or read and write for this token.');
     // A type's key can change until it has an entry, so a box ticked on an older page may name none.
     if (!types.every((key) => store.getType(key))) {
       return refuse('The types changed after you opened this page, so no token was made. Check the ticks under Types, then press Make token again.');
     }
     if (types.length === 0) return refuse('Tick at least one type for this token.');
-    const { secret, token } = issueToken(store, { name, access, types, by: writerOf(request) });
+    const { secret, token } = issueToken(store, { name, access: preview ? 'read' : access, preview, types, by: writerOf(request) });
     return sendHtml(reply, 200, tokens({ created: { name, secret, types: token.types } }));
   });
 

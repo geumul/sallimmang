@@ -5,7 +5,10 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 9, the same as 0.7.1.
+File layout: 10. It's changed to when the new version first opens your file, with a copy made first as always. 0.7.1 won't open it after.
+
+- A new kind of token, **Preview**, for your site's server: by an entry's id it reads what's saved and not published, pictures too. See
+  [API](README.md#api). It's there once a type lets people save without publishing.
 
 - A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
   quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
