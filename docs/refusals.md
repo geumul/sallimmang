@@ -335,6 +335,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > "Web address" can't be "No two the same" yet: 2 entries have a value that another one has too. Change them, then tick it. "budget": 2 entries
 
+## Admin: the settings of a field
+
+**A note that goes on too long**
+
+> Note of "Title" can be 300 letters at most. This one is 301. Make it shorter.
+
 ## Admin: turning long text into formatted text
 
 **A field that isn't long text (only a hand-made request can do this)**

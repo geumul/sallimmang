@@ -107,6 +107,10 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 - Every admin route says who it's for, `STRANGER`, `EDITOR` or `OWNER` (#132), and the server doesn't start if one doesn't. It
   also goes on the list in `test/doors.test.ts`. A page asks `owner` before it shows something only owners can do: a test
   follows every link an editor gets and may not end up at a refusal.
+- What can be set on a field, next to its label, kind and Required, is a list: `src/field-settings.ts` (#241). A new one is an entry
+  there, and the type form, the type file, the validator and the entry form pick it up. If one of them has to know it by name, the
+  list is missing something: add that to the list. Only what asks the database lives elsewhere. `test/field-settings.test.ts` asks
+  each one the same things.
 - HTML goes through the one escaping template helper. No string concatenation into markup.
 - The admin works without a script. The one there is, `src/box.ts` (#209), makes a box with buttons out of the plain one for
   formatted text, with `rich-text.ts` itself in the browser. `src/served` is those files with their types taken off: after a
