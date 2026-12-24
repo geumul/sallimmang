@@ -5,7 +5,7 @@ import { filledAs, type Finding, type Picker } from './admin-entries.ts';
 import { cut, textIn } from './entry-name.ts';
 import { html, type Html } from './html.ts';
 import { addressOf, datedFields, narrowable, type Narrowing } from './narrow.ts';
-import { hasWord, SEARCH_LONGEST } from './search.ts';
+import { hasWord, searchEntries, SEARCH_LONGEST } from './search.ts';
 import type { Data, Entry, FieldDef, Store, TypeRecord } from './store.ts';
 
 const CHOSEN_LONGEST = 60;
@@ -187,4 +187,28 @@ export function notYet(store: Store, type: TypeRecord, entry: Entry, waiting: Da
     return differs.map((word) => `${field.label} ${hasWord(store, field, then, word) ? 'has' : "doesn't have"} “${word}”`);
   });
   return said.length === 0 ? undefined : `Not published yet: ${said.join(', ')}.`;
+}
+
+// What points at an entry, a line for each field that can, with a way to the list of it.
+export type Pointing = { type: TypeRecord; field: FieldDef; count: number };
+
+export async function pointingHere(store: Store, target: Entry): Promise<Pointing[]> {
+  const all: Pointing[] = [];
+  for (const type of store.listTypes()) {
+    for (const field of narrowable(type)) {
+      if (field.kind !== 'reference' || field.target !== target.type) continue;
+      // The number that list says, so what isn't published counts here too.
+      const page = await searchEntries(store, type, [], { limit: 1, where: [{ key: field.key, is: 'exactly', value: target.id }] });
+      if (page?.total) all.push({ type, field, count: page.total });
+    }
+  }
+  return all;
+}
+
+export function pointingLines(target: Entry, name: string, pointing: readonly Pointing[]): Html {
+  return html`${pointing.map(({ type, field, count }) => {
+    const one = count === 1;
+    const list = `/admin/types/${type.key}/entries?${addressOf('', { picked: new Map([[field.key, target.id]]) })}`;
+    return html`<p>${count} ${type.label} ${one ? 'entry has' : 'entries have'} ${name} under ${field.label}. <a href="${list}">Show ${one ? 'it' : 'them'}</a></p>`;
+  })}`;
 }

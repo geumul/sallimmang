@@ -25,7 +25,7 @@ import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
 import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, underLabel, type Shot } from './admin-picture.ts';
-import { narrowedLine, narrowedTitle, narrowForm, dayOf, type Narrowed } from './admin-narrow.ts';
+import { narrowedLine, narrowedTitle, narrowForm, dayOf, pointingLines, type Narrowed, type Pointing } from './admin-narrow.ts';
 import { addressOf, isNarrowed } from './narrow.ts';
 import type { FieldError } from './validate.ts';
 
@@ -185,6 +185,8 @@ export type EntryForm = {
   putting?: number;
   // The entry has earlier saves to look at.
   earlier?: boolean;
+  // Only on an entry's own page: what points at it.
+  pointing?: readonly Pointing[];
   // Said once, on the way back: a deleted entry came back just now, it was back already, or it was back and so wasn't
   // deleted for good; an earlier save was put back; the earlier saves were deleted.
   back?: keyof typeof BACK;
@@ -951,7 +953,7 @@ ${
     ? html`<p><a href="${action}">Cancel, leave it deleted</a></p>`
     : putting !== undefined
       ? html`<p><a href="${list}/${entry!.id}">Cancel, keep it as it is</a></p>`
-      : html`<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
+      : html`${entry && form.pointing ? pointingLines(entry, entryName(store, type, entry, 'every'), form.pointing) : ''}<p class="actions">${entry ? html`<a href="${list}/new">Add another entry</a> ` : ''}<a href="${list}">Back to entries</a>${
           entry && form.earlier ? html` <a href="${savesList(type.key, entry.id)}">Earlier saves</a>` : ''
         }${entry ? html` <a href="${list}/${entry.id}/delete">Delete this entry</a>` : ''}</p>`
 }${scriptsOf(type).map((src) => html`
