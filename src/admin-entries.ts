@@ -26,6 +26,7 @@ import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
 import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, underLabel, type Shot } from './admin-picture.ts';
 import { narrowedLine, narrowedTitle, narrowForm, dayOf, pointingLines, type Narrowed, type Pointing } from './admin-narrow.ts';
+import { everywhere } from './admin-everything.ts';
 import { addressOf, isNarrowed } from './narrow.ts';
 import type { FieldError } from './validate.ts';
 
@@ -591,20 +592,35 @@ export function versionSent(sent: URLSearchParams): number {
   return text === null || text.trim() === '' ? Number.NaN : Number(text);
 }
 
+// Some entries of a type, as a list shows them: what each is called and what's said under the name, in the same order.
+export type Listed = {
+  entries: readonly Entry[];
+  names: readonly string[];
+  details: readonly (readonly [string, string][])[];
+  // On a type with publishing on: which of these have changes that aren't published, and what's waiting where somebody looked. A new
+  // one that was never published has no version.
+  waiting: { here: ReadonlySet<string>; lines: ReadonlyMap<string, string> };
+};
+
+// `by` is the field with a day that they're in order of.
+export function entryRows(type: TypeRecord, { entries, names, details, waiting }: Listed, by?: FieldDef): Html {
+  return html`<ul class="rows" role="list">${entries.map(
+    (entry, i) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">${by ? dayOf(by, entry.data) : html`saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>`}${entry.version === 0 ? ', not published' : waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
+      details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
+    }${waiting.lines.has(entry.id) ? html`<p>${waiting.lines.get(entry.id)!}</p>` : ''}</li>`,
+  )}</ul>`;
+}
+
 // One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
 export function entryListPage(
   type: TypeRecord,
   page: SearchPage,
-  // What each of the page's entries is called, and what's said under the name, in the same order.
-  names: readonly string[],
-  details: readonly (readonly [string, string][])[],
+  { names, details, waiting }: Omit<Listed, 'entries'>,
   total: number,
   // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
-  // `kept` is whether there are deleted entries to bring back.
-  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean },
-  // On a type with publishing on: how many entries have changes that aren't published, and which of these do. A new one
-  // that was never published has no version. `lines` say what's waiting where somebody looked, by entry.
-  waiting: { total: number; here: ReadonlySet<string>; lines: ReadonlyMap<string, string> } = { total: 0, here: new Set(), lines: new Map() },
+  // `kept` is whether there are deleted entries to bring back. `waiting` is how many have changes that aren't published.
+  // `others`: there are other types to look in.
+  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; others?: boolean },
   // On a type with something to narrow by.
   narrowed?: Narrowed,
 ): Html {
@@ -614,6 +630,7 @@ export function entryListPage(
   const looked = words.join(' ');
   const on = narrowed && isNarrowed(narrowed.on) ? narrowed : undefined;
   const by = on?.on.by;
+  const elsewhere = searching && notes.others ? html` <a href="${everywhere(words)}">Look in every type</a>` : html``;
   const older = addressOf(looked, on?.on ?? { picked: new Map() });
   older.set('before', String(page.next));
   if (page.at !== undefined) older.set('at', page.at);
@@ -636,9 +653,9 @@ ${
         : html`<a href="${list}/paste">Paste from a spreadsheet</a> <a href="/admin/types/${type.key}/export.csv">Download all as CSV</a> `
     }${owner ? html`<a href="/admin/types/${type.key}">Change this type</a>` : ''}</p>
 ${
-  waiting.total === 0
+  !notes.waiting
     ? ''
-    : html`<p>${waiting.total === 1 ? '1 entry has' : `${waiting.total} entries have`} changes that aren't published. <a href="${waitingList(type.key)}">Show them</a></p>`
+    : html`<p>${notes.waiting === 1 ? '1 entry has' : `${notes.waiting} entries have`} changes that aren't published. <a href="${waitingList(type.key)}">Show them</a></p>`
 }
 ${
   // With one page of entries there is nothing to look for that isn't on it.
@@ -654,18 +671,14 @@ ${
 ${
   total === 0 && !searching && !on
     ? html`<p>${notes.kept ? 'No entries.' : 'No entries yet.'}</p>`
-    : html`${on ? narrowedLine(type, list, looked, on, page, first) : searching ? foundLine(list, words, page, first, total) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
+    : html`${on ? narrowedLine(type, list, looked, on, page, first, elsewhere) : searching ? foundLine(list, words, page, first, total, elsewhere) : html`<p class="quiet">${total} in all, newest saved first.</p>`}
 ${
   // An "Older entries" link followed after those entries were deleted.
   page.entries.length === 0
     ? searching || on
       ? ''
       : html`<p>Nothing older than this. <a href="${list}">Back to the newest</a></p>`
-    : html`<ul class="rows" role="list">${page.entries.map(
-        (entry, i) => html`<li><a href="${list}/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">${by ? dayOf(by, entry.data) : html`saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>`}${entry.version === 0 ? ', not published' : waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
-          details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
-        }${waiting.lines.has(entry.id) ? html`<p>${waiting.lines.get(entry.id)!}</p>` : ''}</li>`,
-      )}</ul>`
+    : entryRows(type, { entries: page.entries, names, details, waiting }, by)
 }
 ${page.next === null ? '' : html`<p><a href="${list}?${older}">${by ? 'Later' : 'Older'} entries</a></p>`}`
 }
@@ -678,7 +691,7 @@ ${page.next === null ? '' : html`<p><a href="${list}?${older}">${by ? 'Later' : 
 
 // What a search came to. It takes the keyboard: a line that's on the page when it loads isn't announced (#36), and Tab
 // goes on to the way back and the first entry found.
-function foundLine(list: string, words: readonly string[], page: { entries: readonly Entry[]; next: number | null }, first: boolean, total: number): Html {
+function foundLine(list: string, words: readonly string[], page: { entries: readonly Entry[]; next: number | null }, first: boolean, total: number, elsewhere: Html): Html {
   const said = words.map((word) => `"${word}"`).join(' and ');
   const count = page.entries.length;
   const line =
@@ -690,7 +703,7 @@ function foundLine(list: string, words: readonly string[], page: { entries: read
         ? `${count} of ${total} entries ${count === 1 ? 'has' : 'have'} ${said} in ${count === 1 ? 'it' : 'them'}.`
         : `${first ? 'Entries' : 'Older entries'} with ${said} in them, newest saved first.${page.next === null ? '' : ' Add a word to see fewer.'}`;
   return html`<p id="found" tabindex="-1" autofocus>${line}</p>
-<p><a href="${list}">Show all entries</a></p>`;
+<p class="actions"><a href="${list}">Show all entries</a>${elsewhere}</p>`;
 }
 
 function entries(n: number): string {

@@ -136,6 +136,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const list = '/admin/types/recipe/entries';
   const pages = [
     '/admin',
+    `/admin/search?q=${LONG}`,
     '/admin/new-type',
     '/admin/types/recipe',
     '/admin/types/recipe/fields/source/purge',
@@ -201,7 +202,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const files = ['/type-file', '/types/:key/export.csv', '/pictures/:id', '/script/:mark/:file'];
   for (const route of routes.filter((r) => !files.includes(r))) {
     const shape = new RegExp(`^/admin${route.replace(/\/$/, '').replace(/:\w+/g, '[^/]+')}$`);
-    assert.ok(['/admin/login', ...pages].some((url) => shape.test(url)), `${route} isn't looked at`);
+    assert.ok(['/admin/login', ...pages].some((url) => shape.test(url.split('?')[0]!)), `${route} isn't looked at`);
   }
   assert.ok(routes.length > 15, `only ${routes.length} routes found in admin.ts`);
   assert.deepEqual(wide, [], output());

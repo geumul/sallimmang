@@ -131,6 +131,7 @@ export function narrowedLine(
   narrowed: Narrowed,
   page: { entries: readonly Entry[]; next: number | null },
   first: boolean,
+  elsewhere: Html,
 ): Html {
   const { on, total, undated = 0, finding } = narrowed;
   const all = whatsOn(type, words, narrowed);
@@ -159,7 +160,7 @@ ${
       )}</ul>`
 }
 ${undated > 0 && on.by ? html`<p>${undated === 1 ? '1 entry has' : `${undated} entries have`} no ${on.by.label}, so ${undated === 1 ? "it isn't" : "they aren't"} here.</p>` : ''}
-<p>${nothing && !first ? html`<a href="${list}?${start}">Back to the first</a> ` : ''}<a href="${list}">Show all entries</a></p>`;
+<p class="actions">${nothing && !first ? html`<a href="${list}?${start}">Back to the first</a> ` : ''}<a href="${list}">Show all entries</a>${elsewhere}</p>`;
 }
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -173,7 +174,7 @@ export function dayOf(field: FieldDef, data: Data): string {
 
 // What an entry has waiting in what was asked for, when that's another thing than what its row says: it's in the list for the one
 // or for the other. Undefined when there's none of that.
-export function notYet(store: Store, type: TypeRecord, entry: Entry, waiting: Data, words: readonly string[], { where }: Narrowing): string | undefined {
+export function notYet(store: Store, type: TypeRecord, entry: Entry, waiting: Data, words: readonly string[], { where }: Pick<Narrowing, 'where'>): string | undefined {
   const then: Entry = { ...entry, version: 0, data: { ...entry.data, ...waiting } };
   const said = type.fields.flatMap((field): string[] => {
     if (field.hidden || !Object.hasOwn(waiting, field.key)) return [];

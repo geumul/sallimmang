@@ -28,6 +28,7 @@ const DOORS = {
   editor: [
     'GET /',
     'POST /logout',
+    'GET /search',
     'GET /types/:key/entries',
     'POST /types/:key/entries',
     'GET /types/:key/entries/new',
