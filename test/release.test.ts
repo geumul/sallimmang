@@ -74,6 +74,12 @@ for (const release of releases) {
     if (invited) raw.prepare('UPDATE invite SET made = ?').run(new Date().toISOString());
     if (waits) raw.prepare('UPDATE waiting SET thrown = ? WHERE thrown IS NOT NULL').run(new Date().toISOString());
     const before = (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    // A picture that's a line in a text (#180), and the one it was copied from. There are none before layout 14.
+    const lines = before < 14 ? [] : (raw.prepare(
+      'SELECT p.id AS id, p.type AS type, p.entry AS entry, p.field AS field, p.bytes AS bytes, c.source AS source ' +
+        'FROM entry AS e JOIN picture AS p ON p.entry = e.id AND p.type = e.type LEFT JOIN picture_copy AS c ON c.picture = p.id ' +
+        "WHERE instr(e.data, '](picture:' || p.id || ')') > 0",
+    ).all() as { id: string; type: string; entry: string; field: string; bytes: Uint8Array; source: string | null }[]);
     raw.close();
 
     const store = openStore(path);
@@ -120,6 +126,12 @@ for (const release of releases) {
       assert.deepEqual({ url: picture.url, type: res.headers['content-type'], sha256 }, picture);
     }
 
+    assert.ok(before < 14 || lines.some((line) => line.source), 'a file from layout 14 on has a picture copied into a text');
+    const served = async () => {
+      for (const { id, bytes } of lines) assert.deepEqual((await app.inject({ url: `/pictures/${id}` })).rawPayload, Buffer.from(bytes), 'a picture in a text is served');
+    };
+    await served();
+
     // None of the earlier ones have anything a script did.
     assert.ok(scripted || WITHOUT_WAITS.includes(release));
     if (scripted) {
@@ -165,6 +177,16 @@ for (const release of releases) {
     assert.ok(createEntry(store, 'recipe', { title: 'New' }).ok);
     const deleted = store.getDeleted('recipe', gone)!;
     assert.ok(restoreEntry(store, 'recipe', gone, deleted.entry.version, deleted.entry.data).ok);
+
+    // A save keeps a picture in a text, and one sent again with the id it was copied from gets the copy it has.
+    for (const { id, type, entry, field, source } of lines) {
+      const now = store.getEntry(type, entry)!;
+      const text = `${now.data[field] as string}\n\nMore.`;
+      const saved = updateEntry(store, type, entry, now.version, { ...now.data, [field]: source ? text.replace(id, source) : text });
+      assert.ok(saved.ok);
+      assert.equal(saved.entry.data[field], text);
+    }
+    await served();
   });
 }
 
