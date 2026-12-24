@@ -233,6 +233,11 @@ test('only a form with formatted text or a date on it may run a script, and only
     assert.ok(dated.page.includes(`<script type="module" src="${CALENDAR_SCRIPT}"></script>`), key);
     assert.ok(!dated.page.includes(BOX_SCRIPT), key);
   }
+  // The form over a list has From and To. The list without the form, below, has no script.
+  const narrowed = await policy('/admin/types/fair/entries?data.day.from=2026-12-01');
+  assert.equal(narrowed.script, "script-src 'self'");
+  assert.ok(narrowed.page.includes(`<script type="module" src="${CALENDAR_SCRIPT}"></script>`));
+  assert.equal([...narrowed.page.matchAll(/data-calendar="date"/g)].length, 2);
   assert.equal((await send('GET', CALENDAR_SCRIPT)).status, 200);
   const form = await policy(`${ENTRIES}/new`);
   assert.equal(form.script, "script-src 'self'");

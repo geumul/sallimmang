@@ -15,7 +15,7 @@ File layout: 9, the same as 0.6.0.
   first. With words or without. What you're looking at is in the page's address, so it can be bookmarked or sent.
 - An entry's page says how many point at it and leads to the list of them.
 - With publishing on, a search also finds what's saved and not published yet.
-- A date box has a **Pick a day** button under it, which opens a calendar. Typing works as before.
+- A date box has a **Pick a day** button under it, which opens a calendar, and so do From and To over a list. Typing works as before.
 - A field can have a note, on its type's page. It's shown under the label to whoever fills it in.
 - A text field can have an example, on its type's page. It's shown in the box while the box is empty, and is never saved as the answer.
 - A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is

@@ -621,7 +621,7 @@ export function entryListPage(
   // `kept` is whether there are deleted entries to bring back. `waiting` is how many have changes that aren't published.
   // `others`: there are other types to look in.
   notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; others?: boolean },
-  // On a type with something to narrow by.
+  // On a type with something to narrow by, when there's a form for it.
   narrowed?: Narrowed,
 ): Html {
   const list = `/admin/types/${type.key}/entries`;

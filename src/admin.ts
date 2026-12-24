@@ -125,8 +125,8 @@ import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRe
 import { files, SCRIPT_MARK } from './script.ts';
 import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
 import { everythingForm, everythingPage, OF_EACH } from './admin-everything.ts';
-import { notYet, pointingHere } from './admin-narrow.ts';
-import { askedIn, narrowable, narrowingIn, type Narrowing } from './narrow.ts';
+import { narrowScripts, notYet, pointingHere } from './admin-narrow.ts';
+import { askedIn, isNarrowed, narrowable, narrowingIn, type Narrowing } from './narrow.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
 import type { WordIndex } from './word-index.ts';
@@ -134,7 +134,8 @@ import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadRes
 import { beforeFormatting } from './before-formatting.ts';
 import { changeType, createType, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
-// What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, and then only ours.
+// What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, an entry's or the one over a list,
+// and then only ours.
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'";
 const SCRIPT_POLICY = `${POLICY}; script-src 'self'`;
 
@@ -798,7 +799,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
           : type.publishing
             ? store.listWithNew(type.key, options)
             : store.listEntries(type.key, options);
-      const pickers = page && narrowable(type).length > 0 ? await pickersOf(store, type, { values: on.picked, finding, gone, unpublished: type.publishing }) : new Map();
+      const total = countAll(type);
+      // With one page of entries there's nothing to look for that isn't on it.
+      const formed = narrowable(type).length > 0 && (total > LIST_SHOWN || words.length > 0 || isNarrowed(on));
+      const pickers = page && formed ? await pickersOf(store, type, { values: on.picked, finding, gone, unpublished: type.publishing }) : new Map();
       // Whoever asked has left, or we're stopping.
       if (!page || !pickers) return reply.hijack();
       const added = /^[1-9]\d{0,5}$/.test(request.query.added ?? '') ? Number(request.query.added) : undefined;
@@ -813,8 +817,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         others: store.listTypes().length > 1,
       };
       const undated = on.by && words.length === 0 ? countWithout(store, type, on.by.key, on.where.filter(({ key }) => key !== on.by!.key)) : 0;
-      const narrowed = narrowable(type).length === 0 ? undefined : { on, pickers, finding, total: words.length > 0 || on.where.length > 0 ? page.total : countAll(type), undated };
-      return sendHtml(reply, 200, entryListPage(type, page, listed(type, page.entries, words, on), countAll(type), notes, narrowed));
+      const narrowed = formed ? { on, pickers, finding, total: words.length > 0 || on.where.length > 0 ? page.total : total, undated } : undefined;
+      if (formed && narrowScripts(type).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
+      return sendHtml(reply, 200, entryListPage(type, page, listed(type, page.entries, words, on), total, notes, narrowed));
     },
   );
 
