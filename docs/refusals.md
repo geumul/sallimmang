@@ -1469,7 +1469,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 13); this one understands schema 12. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 14); this one understands schema 13. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
 
 ## Copying the file
 

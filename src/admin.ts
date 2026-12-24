@@ -89,6 +89,7 @@ import {
   deletedListPage,
   removeEntryPage,
   type DeletedShown,
+  who,
 } from './admin-deleted.ts';
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
@@ -102,7 +103,7 @@ import { orderPage } from './admin-order.ts';
 import { fromThisSite, ownAddress } from './from-this-site.ts';
 import type { CopyNotes } from './copies.ts';
 import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
-import { linkMadePage, peoplePage, personPage, takeOutPage, tokenMark, type Left, type PersonNotes, type PersonShown } from './admin-people.ts';
+import { linkMadePage, peoplePage, personPage, takeOutPage, tokenMark, type Left, type PersonNotes, type PersonShown, type Theirs } from './admin-people.ts';
 import { SETTINGS, settingsFor, settingsOf, type FieldSettings } from './field-settings.ts';
 import { LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
@@ -126,7 +127,7 @@ import {
   whoIs,
   type Named,
 } from './people.ts';
-import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
+import type { Data, Deleted, Entry, FieldDef, Person, PersonSave, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
 import { TAB_ICON } from './admin-icons.ts';
 import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
@@ -1942,7 +1943,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return linkMade(request, reply, added.person, secret);
   });
 
-  type PersonQuery = { saved?: string; out?: string; also?: string; still?: string };
+  type PersonQuery = { saved?: string; out?: string; also?: string; still?: string; before?: string };
   app.get<{ Params: { id: string }; Querystring: PersonQuery }>('/people/:id', OWNER, async (request, reply) => {
     const person = personAt(request.params.id);
     if (!person) return sendHtml(reply, 404, notFoundPage());
@@ -2068,8 +2069,51 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return sendHtml(reply, 200, linkMadePage(person, `${ownAddress(request)}${LINK_PATH}${secret}`));
   }
 
+  // Their entries, named as the lists name them. Only what's shown gets read.
+  function theirs(ones: readonly PersonSave[], note: (one: PersonSave, type: TypeRecord) => { note: string; deleted?: true }): Theirs[] {
+    const rows = ones.map((one) => {
+      const type = store.getType(one.type)!;
+      const state = note(one, type);
+      const entry = state.deleted ? store.getDeleted(one.type, one.id)?.entry : entryOrNew(type, one.id);
+      return { one, type, state, entry };
+    });
+    const names = new Map<string, string>();
+    for (const [type, some] of Map.groupBy(rows.filter((row) => row.entry), (row) => row.type.key)) {
+      const listed = listNames(store, store.getType(type)!, some.map((row) => row.entry!), 'every');
+      some.forEach((row, i) => names.set(row.one.id, listed[i]!));
+    }
+    return rows.flatMap(({ one, type, state }) => {
+      const name = names.get(one.id);
+      const href = `/admin/types/${type.key}/entries/${state.deleted ? 'deleted/' : ''}${one.id}`;
+      return name === undefined ? [] : [{ href, name, type: type.label, at: one.at, note: state.note }];
+    });
+  }
+
+  // A page of what they saved. `before` is the last row of the page before, as `<time> <id>`: times can tie.
+  const SAVES_SHOWN = 100;
+  function savesShown(person: Person, before: unknown): PersonShown['saves'] {
+    const all = store.savesBy(person.id);
+    const [at, id] = typeof before === 'string' ? before.split(' ') : [];
+    const from = at === undefined || id === undefined ? 0 : all.findIndex((one) => one.at < at || (one.at === at && one.id < id));
+    const page = from < 0 ? [] : all.slice(from, from + SAVES_SHOWN);
+    const last = page.at(-1);
+    const more = from >= 0 && from + SAVES_SHOWN < all.length;
+    const rows = theirs(page, (one, type) => {
+      if (one.unpublished) return entryOrNew(type, one.id) ? { note: 'not published' } : { note: 'deleted since', deleted: true };
+      if (!store.getEntry(type.key, one.id)) return { note: 'deleted since', deleted: true };
+      const by = store.savedBy(type.key, one.id);
+      if (typeof by === 'object' && by !== null && 'person' in by && by.person === person.id) return { note: '' };
+      return { note: by === null ? 'saved again since' : `saved again since ${who(by)}` };
+    });
+    const earlier = more && last ? `/admin/people/${person.id}?${new URLSearchParams({ before: `${last.at} ${last.id}` })}#saved` : undefined;
+    return { rows, total: all.length, earlier, later: from !== 0 };
+  }
+
   function personShown(request: FastifyRequest, person: Person): PersonShown {
     return {
+      unpublished: theirs(store.unpublishedBy(person.id), (one) => ({ note: store.getEntry(one.type, one.id) ? '' : 'never published' })),
+      saves: savesShown(person, (request.query as { before?: unknown }).before),
+      preview: store.listTypes().some((type) => type.previewAddress !== undefined),
       person,
       you: byWhom(request) === person.id,
       link: store.listInvites().find((invite) => invite.person === person.id),
