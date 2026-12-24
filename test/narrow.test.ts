@@ -154,3 +154,21 @@ test('saved while it reads: what fits by the end is in it once, and what no long
     assert.ok(deleteEntry(store, 'story', d.id, 1, 'every').ok);
   }
 });
+
+test('moved to a later day while it reads: nothing between is skipped', async (t) => {
+  const { store, index } = paper(t, false);
+  const made = Array.from({ length: 450 }, (_, i) => {
+    const one = createEntry(store, 'story', { title: 'Storm', day: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10) });
+    assert.ok(one.ok);
+    return one.entry;
+  });
+  while (index.work());
+  const where: Filter[] = [{ key: 'day', is: 'from', value: '2026-01-01' }];
+  const ask = (before?: number, at?: string) => searchEntries(store, store.getType('story')!, ['storm'], { limit: 399, before, at, where, by: 'day', index });
+  const search = ask();
+  assert.ok(updateEntry(store, 'story', made[399]!.id, 1, { title: 'Storm', day: '2029-01-01' }).ok);
+  assert.ok(deleteEntry(store, 'story', made[0]!.id, 1, 'every').ok);
+  const first = (await search)!;
+  const rest = (await ask(first.next!, first.at))!.entries;
+  assert.equal(new Set([...first.entries, ...rest].map(({ id }) => id)).size, 449);
+});
