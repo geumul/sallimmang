@@ -12,7 +12,7 @@ File layout: 12, the same as 0.10.0.
 ## 0.10.0
 
 File layout: 12. It's changed to when the new version first opens your file: one column is added to the table of types and an index on
-entries, and nothing else changes. A copy is made first, as always. 0.9.0 won't open it after.
+entries, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.9.0 won't open it after.
 
 - A publishing type can have the address of its preview page (**Preview page address** on its Setup page, with `{id}` where
   the entry's id goes). Its entry form then has **Preview what's saved**, which opens that entry's page in a new tab.
@@ -26,7 +26,7 @@ entries, and nothing else changes. A copy is made first, as always. 0.9.0 won't 
 
 ## 0.9.0
 
-File layout: 10. It's changed to when the new version first opens your file, with a copy made first as always. 0.8.0 won't open it after.
+File layout: 10. It's changed to when the new version first opens your file. A copy is made first only if `SALLIMMANG_COPY_TO` is set. 0.8.0 won't open it after.
 
 - A new kind of token, **Preview**, for your site's server: by an entry's id it reads what's saved and not published, pictures too. See
   [API](docs/api.md). It's there once a type lets people save without publishing. There's
@@ -87,7 +87,7 @@ File layout: 9, the same as 0.6.0.
 
 ## 0.6.0
 
-File layout: 9. It's changed to when the new version first opens your file, with a copy made first as always. 0.5.0 won't
+File layout: 9. It's changed to when the new version first opens your file. A copy is made first only if `SALLIMMANG_COPY_TO` is set. 0.5.0 won't
 open it afterwards.
 
 - Searching a type with a lot of long or formatted text is quicker.
