@@ -77,6 +77,7 @@ import {
   type Lost,
   type Picker,
   movedLines,
+  pickerOptions,
   writtenBy,
 } from './admin-entries.ts';
 import {
@@ -545,6 +546,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       fields,
       waiting: result.waiting,
       ...namedEntries(store, draft.current, result.entries),
+      ...namedGroups(store, draft.current, result.groups, result.moreGroups),
     };
     return sendHtml(reply, 422, typeFormPage(withFilled(draft), store.listTypes(), failure));
   }
@@ -681,7 +683,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         refused.map((type) => ({
           typeKey: type.key,
           label: type.label,
-          notice: { message: type.message, ...namedEntries(store, store.getType(type.key), type.entries) },
+          notice: {
+            message: type.message,
+            ...namedEntries(store, store.getType(type.key), type.entries),
+            ...namedGroups(store, store.getType(type.key), type.groups, type.moreGroups),
+          },
         })),
       ),
     );
@@ -2262,6 +2268,28 @@ function lostFailure(store: Store, sent: Lost[], button = 'Save', rest = 'save t
     message: `Not saved: ${names} was removed from this type while this form was open, ${why}`,
     fields: [],
     lost,
+  };
+}
+
+// The values several entries hold (#219), each with its entries by name. Each value's list is already at most NOTICE_ENTRIES.
+function namedGroups(
+  store: Store,
+  current: TypeRecord | undefined,
+  groups: { value: string; entries: string[]; more: number }[] | undefined,
+  moreGroups: number | undefined,
+): { groups?: { value: string; entries: { id: string; name: string }[]; moreEntries: number }[]; moreGroups?: number } {
+  const type = current ? store.getType(current.key) : undefined;
+  if (!groups || !type) return {};
+  const found = groups.flatMap((group) => group.entries.flatMap((id) => store.getEntry(type.key, id) ?? []));
+  // The same names the reference picker shows, so two entries with one title can be told apart.
+  const names = new Map(pickerOptions(store, type, found).map((option) => [option.id, option.name]));
+  return {
+    groups: groups.map((group) => ({
+      value: group.value,
+      entries: group.entries.map((id) => ({ id, name: names.get(id) ?? id })),
+      moreEntries: group.more,
+    })),
+    moreGroups,
   };
 }
 

@@ -15,6 +15,7 @@ import {
   kindName,
   referenceProblem,
   type FieldChange,
+  type Refusal,
   type RuleResult,
 } from './types.ts';
 
@@ -69,7 +70,15 @@ export type LoadedType = {
 // `entries` holds the ids of the entries that have something in a field that goes away. Empty for any other change.
 export type TypeLoadChange = { message: string; entries: string[] };
 
-export type RefusedType = { key: string; label: string; message: string; entries: string[] };
+export type RefusedType = {
+  key: string;
+  label: string;
+  message: string;
+  entries: string[];
+  // The doubled values, as `doubledValues` gives them, so the page can name them.
+  groups?: Refusal['groups'];
+  moreGroups?: number;
+};
 
 // The version each type in the file had here when the person was shown what would happen, 0 for one that wasn't there.
 export type Seen = Record<string, number>;
@@ -305,7 +314,16 @@ function load(store: Store, types: readonly FileType[]): LoadResult {
       continue;
     }
     const result = write(store, type, before);
-    if (!result.ok) refused.push({ key: type.key, label: before?.label ?? type.label, message: result.message, entries: result.entries });
+    if (!result.ok) {
+      refused.push({
+        key: type.key,
+        label: before?.label ?? type.label,
+        message: result.message,
+        entries: result.entries,
+        groups: result.groups,
+        moreGroups: result.moreGroups,
+      });
+    }
     else if (before) loaded.push({ key: type.key, label: type.label, what: 'changed', changes: changesTo(store, before, result.type) });
     else {
       const changes = visible(result.type.fields).map(newField);
