@@ -1,11 +1,12 @@
 // Makes the file a release leaves behind, and what its API said about it. Run it once, on the commit that gets the tag:
 //   node test/fixtures/make-release.ts
-// It writes test/fixtures/<version>.db and <version>.json. Both are never made again: they stand for files people have.
+// It writes test/fixtures/<version>.db and <version>.json. Both are never made again: they stand for files people have. And it
+// writes down in changes.json how many changes CHANGES.md has under this version, so none can be added there later.
 // When a new kind of field or thing to keep comes along, put one in here for the next release.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { valuesOf } from '../../src/admin-entries.ts';
@@ -18,10 +19,14 @@ import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Data, type Writer } from '../../src/store.ts';
 import { changeType, createType, turnFormatted } from '../../src/types.ts';
 import { VERSION } from '../../src/version.ts';
+import { linesByVersion } from './changes.ts';
 
 const at = (name: string): string => fileURLToPath(new URL(name, import.meta.url));
 const file = at(`${VERSION}.db`);
 assert.ok(!existsSync(file), `${file} is there already, and a release's file is never made again`);
+
+const [newest] = linesByVersion(readFileSync(at('../../CHANGES.md'), 'utf8'));
+assert.equal(newest?.[0], VERSION, `put ${VERSION} over the newest section of CHANGES.md first`);
 
 const store = openStore(file);
 const made = (result: { ok: boolean }): void => assert.ok(result.ok, JSON.stringify(result));
@@ -182,3 +187,5 @@ const picture = { url: `/pictures/${photoId}`, type: res.headers['content-type']
 await app.close();
 store.close();
 writeFileSync(at(`${VERSION}.json`), `${JSON.stringify({ dal: dal.id, gone: gone.id, picture, person, out, invited, who, scripted, waits, said }, null, 1)}\n`);
+const were = JSON.parse(readFileSync(at('changes.json'), 'utf8')) as Record<string, number>;
+writeFileSync(at('changes.json'), `${JSON.stringify({ [VERSION]: newest[1], ...were }, null, 1)}\n`);
