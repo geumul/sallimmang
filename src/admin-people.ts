@@ -5,6 +5,7 @@ import { html, type Html } from './html.ts';
 import { layout, status } from './admin-pages.ts';
 import { personDay, personTime } from './person-time.ts';
 import { DAYS_KEPT, LINK_DAYS, SAVES_KEPT, type Invite, type Person, type PersonKind, type Token } from './store.ts';
+import { clockShort } from './timed-words.ts';
 
 const KIND = { owner: 'Owner', editor: 'Editor' } as const;
 const MAY = {
@@ -92,6 +93,8 @@ export type Theirs = { href: string; name: string; type: string; at: string; not
 export type PersonShown = {
   // What isn't published and they saved last (#289), however old.
   unpublished: readonly Theirs[];
+  // What they set to go out and hasn't yet (#225), the first to go first. `at` is when.
+  timed: readonly Theirs[];
   // What they saved lately (#317), a page of it. `earlier` is the address of the next page, `later` says this isn't the first.
   saves: { rows: readonly Theirs[]; total: number; earlier: string | undefined; later: boolean };
   // A type has a preview page, and editors get its address (#248).
@@ -147,6 +150,17 @@ function unpublishedList({ person, unpublished }: PersonShown): Html | '' {
   return html`<h2>Not published yet</h2>
 <p id="unpublished">${person.name} saved ${unpublished.length === 1 ? 'this one' : `these ${unpublished.length}`} last, and ${unpublished.length === 1 ? "it isn't" : "they aren't"} published. Any editor can open and finish ${unpublished.length === 1 ? 'it' : 'them'}.</p>
 ${theirRows(unpublished, 'changed')}`;
+}
+
+// It goes out whether they're in or not: an embargoed story that quietly didn't would be worse.
+function timedList({ person, timed }: PersonShown): Html | '' {
+  if (timed.length === 0) return '';
+  const one = timed.length === 1;
+  return html`<h2>Set to go out</h2>
+<p id="timed">${person.name} set ${one ? 'this one' : `these ${timed.length}`} to go out, and ${one ? 'it still will' : 'they still will'}, unless somebody takes the time off.</p>
+<ul class="rows" role="list">${timed.map(
+    (row) => html`<li><a href="${row.href}"><b>${row.name}</b><span class="hush">, </span><span class="when">${row.type}, goes out <time datetime="${row.at}">${clockShort(row.at)}</time></span></a></li>`,
+  )}</ul>`;
 }
 
 const previewLink = (name: string, preview: boolean) =>
@@ -228,6 +242,7 @@ ${alert(notes.message, true)}
 ${notes.out ? serverPassword(name) : ''}
 ${notes.out ? previewLink(name, shown.preview) : ''}
 ${unpublishedList(shown)}
+${timedList(shown)}
 ${
   tokens.length + people.length === 0 && !left.you
     ? ''
@@ -255,7 +270,7 @@ ${savedList(shown)}`,
 
 // Asks before somebody's taken out.
 export function takeOutPage(shown: PersonShown): Html {
-  const { person, madeFor, left, unpublished, preview } = shown;
+  const { person, madeFor, left, unpublished, timed, preview } = shown;
   const { id, name } = person;
   // By Tab you go from the boxes straight to the button, so it says the lines in between.
   const about = [
@@ -264,6 +279,7 @@ export function takeOutPage(shown: PersonShown): Html {
     left.gone.length + left.made.length > 0 ? 'made-too' : '',
     left.unknown ? 'old-tokens' : '',
     unpublished.length > 0 ? 'unpublished' : '',
+    timed.length > 0 ? 'timed' : '',
     'server-password',
     preview ? 'preview-link' : '',
   ]
@@ -275,6 +291,7 @@ export function takeOutPage(shown: PersonShown): Html {
 <p>${name} is logged out on their next click and can't log in. Their name stays on what they saved.</p>
 ${madeFor.length > 0 ? html`<p id="unused-links">Their unused links stop working: ${madeFor.join(', ')}.</p>` : ''}
 ${unpublishedList(shown)}
+${timedList(shown)}
 <form method="post" action="/admin/people/${id}/out">
 <input type="hidden" name="out" value="yes">
 ${leftBoxes(name, left)}

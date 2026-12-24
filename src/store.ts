@@ -98,6 +98,9 @@ export type Timed = {
   refused?: { at: string; reason: string; keys: string[] };
 };
 
+// Where a page of what's waiting ended: how far up its kind is, and the version of the last one.
+export type WaitingPlace = { rank: number; before: number };
+
 // One save for Writing's "You saved last" (#240): an entry, or what's waiting on one. `counter` is the save counter, so newer is bigger.
 export type RecentSave = { id: string; type: string; at: string; by: Writer | null; counter: number };
 
@@ -1153,16 +1156,21 @@ export class Store {
     return row.n;
   }
 
-  // What's waiting, the last saved first. `before` is the `next` of the page before.
-  listWaiting(type: string, options: { limit: number; before?: number }): { waiting: Waiting[]; next: number | null } {
+  // What's waiting: first what couldn't go out at its time (#225), then what's set to go out, then the rest, in each the last saved
+  // first. `after` is the `next` of the page before. Only the numbers are sorted, not what's typed.
+  listWaiting(type: string, options: { limit: number; after?: WaitingPlace }): { waiting: Waiting[]; next: WaitingPlace | null } {
     const rows = this.#db
       .prepare(
-        'SELECT * FROM waiting WHERE type = ? AND thrown IS NULL AND version < ? ' +
-          'AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY version DESC LIMIT ?',
+        'SELECT waiting.*, place.rank AS rank FROM (' +
+          'SELECT w.n AS n, w.version AS version, CASE WHEN t.refused IS NOT NULL THEN 2 WHEN t.n IS NOT NULL AND t.late IS NULL THEN 1 ELSE 0 END AS rank ' +
+          'FROM waiting AS w LEFT JOIN timed AS t ON t.entry = w.entry WHERE w.type = ?1 AND w.thrown IS NULL ' +
+          'AND (w.new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = w.entry))' +
+          ') AS place JOIN waiting ON waiting.n = place.n WHERE (place.rank, place.version) < (?2, ?3) ORDER BY place.rank DESC, place.version DESC LIMIT ?4',
       )
-      .all(type, options.before ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as WaitingRow[];
+      .all(type, options.after?.rank ?? 2, options.after?.before ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as (WaitingRow & { rank: number })[];
     const shown = rows.slice(0, options.limit);
-    return { waiting: shown.map((row) => this.#toWaiting(row)), next: rows.length > options.limit ? shown.at(-1)!.version : null };
+    const last = shown.at(-1);
+    return { waiting: shown.map((row) => this.#toWaiting(row)), next: rows.length > options.limit && last ? { rank: last.rank, before: last.version } : null };
   }
 
   // The newest changes waiting, of every type that publishes, the last changed first (#240's Writing page). Same rows as
@@ -1422,6 +1430,25 @@ export class Store {
   // What should be out by then and wasn't tried yet, the one that's due first first.
   dueBy(moment: string): Timed[] {
     const rows = this.#db.prepare('SELECT * FROM timed WHERE late IS NULL AND refused IS NULL AND due <= ? ORDER BY due, n').all(moment) as TimedRow[];
+    return rows.map((row) => this.#toTimed(row));
+  }
+
+  // How many of a type are set to go out, and how many couldn't. One that's out, late, is neither.
+  countTimed(type: string): { set: number; refused: number } {
+    return this.#db
+      .prepare('SELECT count(*) FILTER (WHERE late IS NULL AND refused IS NULL) AS "set", count(refused) AS refused FROM timed WHERE type = ?')
+      .get(type) as { set: number; refused: number };
+  }
+
+  // The ones that couldn't go out, of every type, the last that was due first.
+  refusedTimed(): Timed[] {
+    const rows = this.#db.prepare('SELECT * FROM timed WHERE refused IS NOT NULL ORDER BY due DESC, n DESC').all() as TimedRow[];
+    return rows.map((row) => this.#toTimed(row));
+  }
+
+  // What this person has set to go out, the first to go first.
+  timedBy(person: number): Timed[] {
+    const rows = this.#db.prepare('SELECT * FROM timed WHERE by_person = ? AND late IS NULL AND refused IS NULL ORDER BY due, n').all(person) as TimedRow[];
     return rows.map((row) => this.#toTimed(row));
   }
 

@@ -7,7 +7,8 @@ import { SETTINGS, settingsFolded, settingsFor, type FieldSettings, type Setting
 import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
 import { who as savedBy } from './admin-deleted.ts';
-import type { FieldDef, Opens, Token, TypeRecord, Writer } from './store.ts';
+import type { FieldDef, Opens, Timed, Token, TypeRecord, Writer } from './store.ts';
+import { timedRow } from './timed-words.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
@@ -427,7 +428,28 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 
 // A change that isn't published, for the Writing page: its entry by what it's called, its type, and who changed it last and when.
 // `off`: it's unpublished (#295).
-export type WritingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null; off?: boolean };
+export type WritingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null; off?: boolean; timed?: Timed };
+
+// What was set to go out and didn't (#225), of every type, with nobody there when it happened: the first few, and how many in all.
+// `stuck` is how many should be out by now and are still tried.
+export type Undone = { refused: readonly { id: string; name: string; type: TypeRecord }[]; total: number; stuck: number };
+
+function undoneLines({ refused, total, stuck }: Undone): Html {
+  const link = ({ id, type }: { id: string; type: TypeRecord }, words: string) => html`<a href="/admin/types/${type.key}/entries/${id}">${words}</a>`;
+  return html`${
+    total === 0
+      ? ''
+      : total === 1
+        ? html`<p>${link(refused[0]!, '1 entry')} didn't go out.</p>`
+        : html`<p>${total} entries didn't go out.</p>
+<ul>${refused.map((one) => html`<li>${link(one, one.name)} (${one.type.label})</li>`)}${total > refused.length ? html`<li>and ${total - refused.length} more</li>` : ''}</ul>`
+  }${stuck === 0 ? '' : html`<p>${stuck === 1 ? '1 entry is' : `${stuck} entries are`} late going out.</p>`}`;
+}
+
+const goesLine = (timed: Timed | undefined): Html | '' => {
+  const goes = timedRow(timed);
+  return goes ? html`<p>${goes}.</p>` : '';
+};
 
 // Writing is everyone's home (#240): a New button for each kind, then the kinds to open. An owner sets them up under Setup.
 // The box that finds words in every kind is `find`. With more than four kinds there are no buttons up here: each row has its own New.
@@ -439,6 +461,7 @@ export function writingPage(
   counts: ReadonlyMap<string, number> = new Map(),
   saved: readonly WritingNote[] = [],
   savedHeading = 'You saved last',
+  undone: Undone = { refused: [], total: 0, stuck: 0 },
 ): Html {
   return layout(
     'Writing',
@@ -451,11 +474,11 @@ ${
       ? html`<div class="sheet"><p>Nothing to write yet. A type is a kind of thing you keep, like a recipe or a person. You say what gets written down about each one, then start writing.</p>
 <p class="actions"><a href="/admin/setup" class="button main">Go to setup</a></p></div>`
       : html`<p>Nothing to write yet. An owner sets it up.</p>`
-    : html`${types.length <= 4 ? html`<p class="actions">${types.map((type) => html`<a href="/admin/types/${type.key}/entries/new" class="button">${ICONS.plus}New ${type.label}</a>`)}</p>` : ''}
+    : html`${undoneLines(undone)}${types.length <= 4 ? html`<p class="actions">${types.map((type) => html`<a href="/admin/types/${type.key}/entries/new" class="button">${ICONS.plus}New ${type.label}</a>`)}</p>` : ''}
 ${find}
 ${waiting.length === 0 ? '' : html`<h2>Not published yet</h2>
 <ul class="rows" role="list">${waiting.map(
-        (one) => html`<li><a href="/admin/types/${one.type.key}/entries/${one.id}"><b>${one.name}</b><span class="hush">, </span><span class="when">${one.type.label}${one.off ? ', unpublished' : ''}, changed <time datetime="${one.at}">${personTime(one.at)}</time>${one.by === null ? '' : ` ${savedBy(one.by)}`}</span></a></li>`,
+        (one) => html`<li><a href="/admin/types/${one.type.key}/entries/${one.id}"><b>${one.name}</b><span class="hush">, </span><span class="when">${one.type.label}${one.off ? ', unpublished' : ''}, changed <time datetime="${one.at}">${personTime(one.at)}</time>${one.by === null ? '' : ` ${savedBy(one.by)}`}</span></a>${goesLine(one.timed)}</li>`,
       )}</ul>`}
 ${saved.length === 0 ? '' : html`<h2>${savedHeading}</h2>
 <ul class="rows" role="list">${saved.map(

@@ -20,7 +20,8 @@ import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
 import { formattedOf, picturesIn, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
 import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT, UNSAVED_SCRIPT } from './script.ts';
-import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
+import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type Timed, type TypeRecord, type Writer } from './store.ts';
+import { clockTime, timedLost } from './timed-words.ts';
 import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
@@ -212,6 +213,8 @@ export type EntryForm = {
   fixing?: boolean;
   // On that form, the boxes that have a change waiting.
   under?: Publishing['boxes'];
+  // And when those are set to go out (#225).
+  goes?: string;
   // The entry has earlier saves to look at.
   earlier?: boolean;
   // Somebody else threw away changes of the reader's, and they're still there to bring back (#357).
@@ -225,6 +228,8 @@ export type EntryForm = {
   // Said once, on the way back: a deleted entry came back just now, it was back already, or it was back and so wasn't
   // deleted for good; an earlier save was put back; the earlier saves were deleted.
   back?: keyof typeof BACK;
+  // Unpublishing it took a time off that the page hadn't said (#225): when it was set for, and by whom.
+  lost?: { due: string; by: Saver };
 };
 
 export async function pickersOf(
@@ -669,6 +674,13 @@ export function entryRows(type: TypeRecord, { entries, names, details, waiting }
 }
 
 // One page of the list, newest saved first. `next` is the cursor for the older entries, or null on the last page.
+// Of a type, how many go out by themselves. They're all on one of the lists above it, what waits or what's unpublished.
+function timedLine(timed: { set: number; refused: number } | undefined): Html | '' {
+  if (!timed || timed.set + timed.refused === 0) return '';
+  const many = (n: number, one: string, more: string) => (n === 0 ? [] : [n === 1 ? `1 entry ${one}.` : `${n} entries ${more}.`]);
+  return html`<p>${[...many(timed.refused, "didn't go out", "didn't go out"), ...many(timed.set, 'is set to go out', 'are set to go out')].join(' ')}</p>`;
+}
+
 export function entryListPage(
   type: TypeRecord,
   page: SearchPage,
@@ -676,8 +688,8 @@ export function entryListPage(
   total: number,
   // `words` are the ones searched for, none for the whole list. `first` is false after following "Older entries".
   // `kept` is whether there are deleted entries to bring back. `waiting` is how many have changes that aren't published.
-  // `others`: there are other types to look in.
-  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; others?: boolean },
+  // `timed` is how many are set to go out, and how many couldn't (#225). `others`: there are other types to look in.
+  notes: { deleted?: boolean; kept?: boolean; added?: number; already?: boolean; words?: readonly string[]; first?: boolean; waiting?: number; timed?: { set: number; refused: number }; others?: boolean },
   // On a type with something to narrow by, when there's a form for it.
   narrowed?: Narrowed,
 ): Html {
@@ -714,6 +726,7 @@ ${
     ? ''
     : html`<p>${notes.waiting === 1 ? '1 entry has' : `${notes.waiting} entries have`} changes that aren't published. <a href="${waitingList(type.key)}">Show them</a></p>`
 }
+${timedLine(notes.timed)}
 ${
   // With one page of entries there is nothing to look for that isn't on it.
   total <= LIST_SHOWN && !searching && !on
@@ -889,12 +902,18 @@ export function backSaid(back: string | undefined, { off, waiting }: { off: bool
   return said === 'againSaved' && !waiting ? 'again' : said;
 }
 
+function lostSaid(lost: EntryForm['lost'], way: 'out' | 'back'): string {
+  if (!lost) return '';
+  const who = lost.by === 'you' ? 'You' : `${lost.by.name.charAt(0).toUpperCase()}${lost.by.name.slice(1)}`;
+  return ` ${who} had set it to go ${way} ${clockTime(lost.due)}. It won't now.`;
+}
+
 // The one box at the top after a save, a Back or a merge. The other person's lines are inside it, after what was said,
 // so a screen reader hears them with it (#179). With nothing saved from this page, it says so first.
 function notice(form: EntryForm): Html | '' {
   if (form.moveDone) return html`<div role="status" tabindex="-1" autofocus><p>${form.moveDone}</p></div>`;
   const off = form.publishing?.off;
-  const said = form.saved ? 'Saved.' : form.back === 'offAlready' && off ? `It was already unpublished, since ${off.since}.` : form.back ? BACK[form.back] : form.moved ? 'Nothing was saved from this page.' : undefined;
+  const said = form.saved ? 'Saved.' : form.back === 'offAlready' && off ? `It was already unpublished, since ${off.since}.${lostSaid(form.lost, 'back')}` : form.back ? `${BACK[form.back]}${form.back === 'off' ? lostSaid(form.lost, 'out') : ''}` : form.moved ? 'Nothing was saved from this page.' : undefined;
   if (said === undefined) return '';
   const back =
     form.back === 'thrown' && form.entry && form.bringable !== undefined
@@ -1055,7 +1074,7 @@ ${
         const still =
           waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by, off !== undefined, waits.moved, clashed !== undefined);
         const waiter = goesOut ? form.under?.get(field.key) : undefined;
-        const lines = [changed, still?.line, waiter && underLine(waiter), pickOff(field, value.trim())].filter((one) => one !== undefined);
+        const lines = [changed, still?.line, waiter && underLine(waiter, form.goes), pickOff(field, value.trim())].filter((one) => one !== undefined);
         const note = lines.length === 0 ? undefined : html`${lines.map((one, j) => html`${j > 0 ? ' ' : ''}${one}`)}`;
         const box =
           field.kind === 'picture'
@@ -1307,10 +1326,11 @@ ${typed ? html`</div></div>` : ''}
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 // Under a box of what's published that has a change waiting on top (#356).
-function underLine({ by: saver, own }: { by: Saver; own: boolean }): Html {
+function underLine({ by: saver, own }: { by: Saver; own: boolean }, goes?: string): Html {
   const by = own ? 'you' : saver;
   const who = by === 'you' ? 'You have' : `${by.name.charAt(0).toUpperCase()}${by.name.slice(1)} has`;
   const theirs = by === 'you' ? 'yours' : `${by.name}'s`;
+  if (goes !== undefined) return html`${who} a change waiting in this box, set to go out ${clockTime(goes)}. If you change it here too, none of it goes out then, until somebody picks which to keep.`;
   return html`${who} a change waiting in this box. If you change it here too, publishing ${theirs} will ask which to keep.`;
 }
 
@@ -1458,7 +1478,7 @@ export function entryDeletePage(
   version: number,
   // What to ask about, or why nothing was deleted.
   state:
-    | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean; neverOut?: boolean }
+    | { name: string; contents: readonly [string, string | Html][]; waiting?: boolean; neverOut?: boolean; timed?: Timed }
     | { stale: true }
     | { pointed: readonly PointingGroup[]; moveLink?: string },
 ): Html {
@@ -1485,6 +1505,7 @@ ${
     ? html`<p>"${state.name}" will be kept for ${DAYS_KEPT} days under Deleted entries, then deleted for good.</p>
 ${state.waiting ? html`<p>Changes that aren't published are deleted with it, and come back if it does.</p>` : ''}
 ${state.neverOut ? html`<p>It was never published. Brought back, it still isn't.</p>` : ''}
+${timedLost(state.timed)}
 <dl class="sheet">${state.contents.map(([label, text]) => html`<dt>${label}</dt><dd>${text}</dd>`)}</dl>
 <form method="post" action="/admin/types/${type.key}/entries/${entry.id}/delete">
 <input type="hidden" name="${state.neverOut ? 'w' : 'version'}" value="${version}">

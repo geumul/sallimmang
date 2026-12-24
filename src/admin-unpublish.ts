@@ -5,7 +5,8 @@ import { html, type Html } from './html.ts';
 import { layout } from './admin-pages.ts';
 import { listNames } from './entry-name.ts';
 import type { Seen } from './publishing.ts';
-import type { Store, TypeRecord } from './store.ts';
+import type { Store, Timed, TypeRecord } from './store.ts';
+import { timedLost } from './timed-words.ts';
 
 // An unpublished entry's mark, as a page says it. `n` goes along with a form, and `since` is when and who:
 // "24 Dec 2026, 16:12 UTC (Ana)".
@@ -39,8 +40,8 @@ export function emptiedBy(store: Store, id: string): { boxes: Emptied[]; more: n
   return { boxes, more: all.length - shown.length };
 }
 
-// `failed` is why it's still published: the button was pressed and it didn't happen.
-export function unpublishPage(type: TypeRecord, id: string, name: string, { boxes, more }: { boxes: readonly Emptied[]; more: number }, failed?: string): Html {
+// `timed` is when it's set to go out (#225), which the form sends along, so that a time set since is told of after. `failed` is why it's still published: the button was pressed and it didn't happen.
+export function unpublishPage(type: TypeRecord, id: string, name: string, { boxes, more }: { boxes: readonly Emptied[]; more: number }, timed?: Timed, failed?: string): Html {
   const entry = `/admin/types/${type.key}/entries/${id}`;
   return layout(
     'Unpublish this entry?',
@@ -49,6 +50,7 @@ ${failed === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>
 <p><a href="${entry}">${name}</a></p>
 <p>Apps stop getting it, and its pictures, as soon as you do. It all stays here to edit, and goes back only on Publish.</p>
 <p>A page your site has already built or saved may still show it. Check the site.</p>
+${timedLost(timed)}
 ${
   boxes.length === 0
     ? ''
@@ -56,6 +58,7 @@ ${
 <ul>${boxes.map((box) => html`<li><a href="/admin/types/${box.type}/entries/${box.id}">${box.name}</a> (${box.field})</li>`)}${more > 0 ? html`<li>and ${more} more</li>` : ''}</ul>`
 }
 <form method="post" action="${entry}/unpublish">
+${timed ? html`<input type="hidden" name="n" value="${timed.n}">` : ''}
 <p><button>Unpublish</button></p>
 </form>
 <p><a href="${entry}">Cancel</a></p>`,
