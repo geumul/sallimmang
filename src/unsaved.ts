@@ -144,14 +144,16 @@ function landed(person: string): void {
   const here = new URL(location.href);
   const at = here.searchParams;
   const own = /\/entries\/([^/]+)$/.exec(here.pathname)?.[1];
-  const saved = at.get('added') ?? (at.has('saved') || ['unpublished', 'published', 'again', 'againSaved'].includes(at.get('back') ?? '') ? own : undefined);
+  // A fix to what's published was typed on a page of its own (#356).
+  const fixed = at.get('back') === 'fixed';
+  const saved = at.get('added') ?? (at.has('saved') || fixed || ['unpublished', 'published', 'again', 'againSaved'].includes(at.get('back') ?? '') ? own : undefined);
   if (saved === undefined) return;
   for (const key of keptKeys()) {
     const kept = readKept(key);
     if (kept?.sent !== true || ownerOf(key) !== person) continue;
     // An add's copy has the id the entry was saved under: that save landed, whatever the form shows now.
     const added = kept.words.some(([name, value]) => name === 'id' && value === saved);
-    const edited = addressOf(key).endsWith(`/entries/${saved}`) && key === lastSent();
+    const edited = addressOf(key).endsWith(`/entries/${saved}${fixed ? '/published' : ''}`) && key === lastSent();
     if (added || edited) removeKept(key);
   }
   for (const name of ['added', 'saved', 'back']) at.delete(name);

@@ -97,6 +97,10 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     gets a row in `past` like any deleted entry and its row in `waiting` is marked thrown, until it's brought back. Removing a
     field's values takes them out of `waiting` too. Publishing can't be turned off while something waits on an entry that's there or new.
 
+    What's published can be fixed under what waits, from a page of its own (#356, `fixPublished`). It goes out at once and lands by
+    marks like any save (rule 7). It leaves `waiting` and its marks alone, but for a box that says the same by then, which isn't
+    waiting any more. Not on an unpublished entry.
+
     Outside the admin one thing reads `waiting`: a preview token (#248), and only through `preview.ts`. It gets what Publish would send,
     stored nowhere, and `unpublished` when that isn't what's out. It never writes, and never from a web page.
 
@@ -113,7 +117,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     waits by then goes, as `publish()` in the name of whoever set it. Never early, and what the server was off for goes at the next
     start and says it was late. If `publish()` says no, that's kept on the row and only Publish or a new time gets it out, never a
     save or the reason going away. A busy file or a full disk isn't a no. The file takes the time off by itself (triggers) once what
-    waits is published, thrown away or deleted, or the entry is unpublished, and nothing brings one back. A time can be what puts an unpublished
+    waits is published, thrown away or deleted. Unpublishing does it in `markUnpublished`, also when the entry was off already. Nothing
+    brings one back. A time can be what puts an unpublished
     entry on the site again, if it was set from a page that said it's unpublished.
 
 ## Rules for the code

@@ -672,6 +672,13 @@ async function collect(t: TestContext): Promise<string> {
     const soup = addRecipe(store, { title: 'Soup', minutes: 10 });
     const url = `/admin/types/recipe/entries/${soup.id}`;
     const mark = store.markUnpublished.bind(store);
+    store.putWaiting({ type: 'recipe', id: soup.id, isNew: false, data: { title: 'Broth' }, was: { title: { mark: '', by: 'admin', at: '' } } }, true);
+    store.markUnpublished(soup.id, 'admin');
+    const fix = { version: '1', m_title: markOf('Soup'), f_title: 'Soop', m_minutes: markOf('10'), f_minutes: '12' };
+    say("Fixing what's published after it was unpublished", await admin('POST', `${url}/published`, { form: fix }));
+    store.removeUnpublished(soup.id);
+    say("Fixing what's published, with a required box empty", await admin('POST', `${url}/published`, { form: { ...fix, f_title: '' } }));
+    store.removeWaiting(soup.id);
     store.markUnpublished = () => {
       throw Object.assign(new Error('database is locked'), { errcode: 5 });
     };

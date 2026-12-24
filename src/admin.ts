@@ -78,6 +78,7 @@ import {
   type EntryForm,
   type Lost,
   type Picker,
+  alsoLine,
   movedLines,
   pickerOptions,
   writtenBy,
@@ -94,9 +95,9 @@ import {
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, whyNot as pictureWhyNot, type Upload } from './admin-picture.ts';
 import { PICTURE_MAX_BYTES } from './shrink.ts';
 import { notPut, removeSavesPage, saveGonePage, savePage, savesListPage, type Apps, type Change, type NotPut } from './admin-saves.ts';
-import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
+import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type Merged, type SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
-import { addPublished, addWaiting, bringBack, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish, type Seen as SeenEntry } from './publishing.ts';
+import { addPublished, addWaiting, bringBack, fixPublished, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish, type Seen as SeenEntry } from './publishing.ts';
 import { emptiedBy, publishAgainPage, unpublishPage, type Off } from './admin-unpublish.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
 import { entriesAsCsv } from './export-csv.ts';
@@ -806,11 +807,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     // The clash screen's answers come back with the form, whatever hands it back (#127 clause 7).
     const clash = form.clash ?? (sent && clashedIn(form.type, sent));
     // A form that saves to apps at once can't point at what isn't out.
-    const unpublished = form.type.publishing === true && !form.bringing && form.putting === undefined;
+    const unpublished = form.type.publishing === true && !form.bringing && form.putting === undefined && !form.fixing;
     const current = form.failure?.current ?? (clash ? form.entry : undefined);
     const putting = form.putting !== undefined;
     // Only the entry's own page leads to them.
-    const own = form.entry && !form.bringing && !putting;
+    const own = form.entry && !form.bringing && !putting && !form.fixing;
     // Without marks there's nothing to merge by, so no buttons that would.
     let publishing =
       own && form.marks
@@ -821,6 +822,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const pickers = await pickersOf(store, form.type, { values: form.values, finding, current, apps: publishing?.apps, gone, unpublished, index });
     // Whoever asked has left, or we're stopping.
     if (!pickers) return reply.hijack();
+    const under = form.fixing && form.entry ? publishingOf(reply.request, form.type, form.entry.id)?.boxes : undefined;
     const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     const earlier = own
       ? store.listSaves(form.type.key, form.entry!.id).length > 0 ||
@@ -841,7 +843,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const unsaved = sent !== undefined;
     const keep = keepOf(reply.request);
     const restored = sent?.has('restore') === true;
-    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps, unsaved, keep, restored }));
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps, under, unsaved, keep, restored }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
@@ -1196,26 +1198,28 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     },
   );
 
+  // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
+  function deletedMeanwhile(request: FastifyRequest<{ Params: { key: string; id: string } }>, reply: FastifyReply, type: TypeRecord, sent: URLSearchParams) {
+    // What's kept of the deleted one has its pictures, and Add makes copies of them.
+    const failed = withPictures(request, type, sent, store.getDeleted(type.key, request.params.id)?.entry.data);
+    const { values } = readEntryForm(type, sent);
+    const back = store.getDeleted(type.key, request.params.id)
+      ? ' To have the old one back instead, open Deleted entries at the end of the list.'
+      : '';
+    const failure: EntryFailure = {
+      message: `This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press ${type.publishing ? "Save, don't publish: it's saved as a new entry, not published" : "Add entry: it's saved as a new entry"}.${back}`,
+      fields: pictureFailure(type, failed).fields,
+    };
+    return sendForm(reply, 422, { type, values, version: 0, failure });
+  }
+
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id', PICTURE_ROUTE, async (request, reply) => {
     const type = store.getType(request.params.key);
     if (!type) return sendHtml(reply, 404, notFoundPage());
     const stored = entryOrNew(type, request.params.id);
     const sent = inMarks(type, formOf(request), stored && [stored.data, withWaiting(type, stored).data]);
     const version = versionSent(sent);
-    // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
-    if (!stored) {
-      // What's kept of the deleted one has its pictures, and Add makes copies of them.
-      const failed = withPictures(request, type, sent, store.getDeleted(type.key, request.params.id)?.entry.data);
-      const { values } = readEntryForm(type, sent);
-      const back = store.getDeleted(type.key, request.params.id)
-        ? ' To have the old one back instead, open Deleted entries at the end of the list.'
-        : '';
-      const failure: EntryFailure = {
-        message: `This entry was deleted while you were editing it, so nothing was saved. What you typed is still here. To keep it, press ${type.publishing ? "Save, don't publish: it's saved as a new entry, not published" : "Add entry: it's saved as a new entry"}.${back}`,
-        fields: pictureFailure(type, failed).fields,
-      };
-      return sendForm(reply, 422, { type, values, version: 0, failure });
-    }
+    if (!stored) return deletedMeanwhile(request, reply, type, sent);
     // With publishing on, the boxes show what's waiting on top of what apps get, and are read against that.
     const shown = withWaiting(type, stored);
     const failed = withPictures(request, type, sent, shown.data);
@@ -1242,36 +1246,14 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         ? updateEntry(store, type.key, request.params.id, version, data, writerOf(request))
         : mergeEntry(store, type.key, request.params.id, version, sentBoxes(type, sent), (entry) => valuesOf(type, entry), writerOf(request));
     if (result.ok) {
-      const after = new URLSearchParams();
-      if (!result.unchanged) after.set('saved', '1');
-      if (result.moved) {
-        after.set('moved', result.moved.keys.join(','));
-        after.set('to', String(result.entry.version));
-        if (result.moved.theirs !== undefined) after.set('theirs', String(result.moved.theirs));
-      }
+      const after = afterMerge(result, { saved: '1' });
       const query = after.size > 0 ? `?${after}` : '';
       return reply.redirect(`/admin/types/${type.key}/entries/${result.entry.id}${query}`, 303);
     }
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, request.params.id));
     if (result.reason === 'clash') {
-      // Both of us changed a box, to different things: the screen asks which one to keep (#127 clause 2). What only they
-      // changed is shown as it's saved, with a mark of that, so saving from here merges it as theirs.
-      const now = store.getEntry(type.key, request.params.id);
-      if (!now) return sendHtml(reply, 404, gone(type.key, request.params.id));
-      const saved = valuesOf(type, now);
-      // Theirs is in the box now, so that's what the box is marked with: what's typed over it from here is a change of ours.
-      for (const key of result.kept) {
-        values.set(key, saved.get(key) ?? '');
-        marks.set(key, markOf(saved.get(key) ?? ''));
-      }
-      const login = loginOf(request);
-      const you = login !== undefined && login !== 'server password' ? login.id : undefined;
-      const by = result.currentVersion === version + 1 ? store.savedBy(type.key, now.id) : null;
-      // What was answered stays on the screen with its answer, until every clash is answered (#127 clause 7).
-      const fields = new Map(clashedIn(type, sent)?.fields);
-      for (const key of result.clashes) fields.set(key, { shown: markOf(saved.get(key) ?? '') });
-      return sendForm(reply, 422, { type, entry: now, values, version, marks, clash: { fields, by: writtenBy(by, you), kept: new Map(result.kept.map((key) => [key, markOf(saved.get(key) ?? '')])) } });
+      return askWhich(request, reply, type, { sent, values, version, marks }, result);
     }
     // The entry as it is now, so a stale form can show what someone else saved.
     const entry = store.getEntry(type.key, request.params.id);
@@ -1281,6 +1263,43 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         : { message: result.message, fields: result.fields };
     return sendForm(reply, 422, { type, entry, values, version, marks, failure });
   });
+
+  // What the address says after a save: `done` if something of ours was saved, and what somebody else changed meanwhile, for `movedOn`.
+  function afterMerge({ moved, entry, unchanged }: Extract<Merged, { ok: true }>, done: Record<string, string>): URLSearchParams {
+    const after = new URLSearchParams(unchanged ? {} : done);
+    if (!moved) return after;
+    after.set('moved', moved.keys.join(','));
+    after.set('to', String(entry.version));
+    if (moved.theirs !== undefined) after.set('theirs', String(moved.theirs));
+    return after;
+  }
+
+  function askWhich(
+    request: FastifyRequest<{ Params: { key: string; id: string } }>,
+    reply: FastifyReply,
+    type: TypeRecord,
+    { sent, values, version, marks }: { sent: URLSearchParams; values: Map<string, string>; version: number; marks: Map<string, string> },
+    result: Extract<Merged, { reason: 'clash' }>,
+    more: { fixing?: boolean } = {},
+  ) {
+    // Both of us changed a box, to different things: the screen asks which one to keep (#127 clause 2). What only they
+    // changed is shown as it's saved, with a mark of that, so saving from here merges it as theirs.
+    const now = store.getEntry(type.key, request.params.id);
+    if (!now) return sendHtml(reply, 404, gone(type.key, request.params.id));
+    const saved = valuesOf(type, now);
+    // Theirs is in the box now, so that's what the box is marked with: what's typed over it from here is a change of ours.
+    for (const key of result.kept) {
+      values.set(key, saved.get(key) ?? '');
+      marks.set(key, markOf(saved.get(key) ?? ''));
+    }
+    const login = loginOf(request);
+    const you = login !== undefined && login !== 'server password' ? login.id : undefined;
+    const by = result.currentVersion === version + 1 ? store.savedBy(type.key, now.id) : null;
+    // What was answered stays on the screen with its answer, until every clash is answered (#127 clause 7).
+    const fields = new Map(clashedIn(type, sent)?.fields);
+    for (const key of result.clashes) fields.set(key, { shown: markOf(saved.get(key) ?? '') });
+    return sendForm(reply, 422, { type, entry: now, values, version, marks, ...more, clash: { fields, by: writtenBy(by, you), kept: new Map(result.kept.map((key) => [key, markOf(saved.get(key) ?? '')])) } });
+  }
 
   const sameWriter = (one: Writer | null, other: Writer) =>
     one === 'admin' || other === 'admin' ? one === other : one !== null && 'person' in one && 'person' in other && one.person === other.person;
@@ -1422,6 +1441,49 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     }
   });
 
+  // A fix to what's published while something waits (#356): the form shows what apps get, and its one button sends it out.
+  app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/published', EDITOR, async (request, reply) => {
+    const found = waitingAt(request, reply);
+    if (!found) return reply;
+    const { type, entry, own } = found;
+    // With nothing waiting, the entry's own form does this.
+    if (!store.getWaiting(type.key, entry.id) || store.getUnpublished(entry.id)) return reply.redirect(own, 303);
+    return sendForm(reply, 200, { type, entry, values: valuesOf(type, entry), version: entry.version, marks: marksOf(type, entry), fixing: true });
+  });
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/published', PICTURE_ROUTE, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const entry = store.getEntry(type.key, request.params.id);
+    const sent = inMarks(type, formOf(request), entry && [entry.data]);
+    if (!entry) return deletedMeanwhile(request, reply, type, sent);
+    const failed = withPictures(request, type, sent, entry.data);
+    const { values, lost } = readEntryForm(type, sent, entry);
+    const version = versionSent(sent);
+    const marks = marksSent(type, sent, entry);
+    const form = { type, entry, values, version, marks, fixing: true };
+    if (lost.length > 0) return sendForm(reply, 422, { ...form, failure: lostFailure(store, lost) });
+    if (failed.size > 0) return sendForm(reply, 422, { ...form, failure: pictureFailure(type, failed) });
+    if (handedBack(sent)) return sendForm(reply, 200, { ...form, updated: sent.has('lists') });
+    const result = fixPublished(store, type.key, entry.id, version, sentBoxes(type, sent), (one) => valuesOf(type, one), writerOf(request));
+    if (result.ok) {
+      const after = afterMerge(result, { back: 'fixed' });
+      return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}${after.size > 0 ? `?${after}` : ''}`, 303);
+    }
+    if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
+    if (result.reason === 'no-entry') return sendHtml(reply, 404, gone(type.key, entry.id));
+    if (result.reason === 'clash') return askWhich(request, reply, type, { sent, values, version, marks }, result, { fixing: true });
+    if (result.reason === 'unpublished') {
+      const refusal = "Not published. This entry was unpublished while you had this open, so there's nothing out to fix. What you typed is still here: copy it to the entry's own page.";
+      return sendForm(reply, 422, { ...form, refusal });
+    }
+    const failure: EntryFailure =
+      result.reason === 'stale'
+        ? { message: '', fields: [], stale: true, current: entry }
+        : { message: notPublished(result.fields), fields: result.fields };
+    return sendForm(reply, 422, { ...form, failure });
+  });
+
   // What the page asks about is in its address, as it was when Publish was pressed on the form: loaded again later, it mustn't
   // turn into a question about what somebody else saved meanwhile.
   const askAt = (own: string, seen: SeenEntry): string =>
@@ -1431,6 +1493,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return { entry: number('version'), waiting: number('w'), unpublished: number('u') };
   };
 
+  const shownAgain = (request: FastifyRequest, type: TypeRecord, entry: Entry, off: Off, seen: Required<SeenEntry>, again = false): Html => {
+    const also = alsoLine(visibleFieldsOf(type), publishingOf(request, type, entry.id));
+    return publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), { ...off, n: seen.unpublished }, seen, also, again);
+  };
+
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/publish', EDITOR, async (request, reply) => {
     const found = waitingAt(request, reply);
     if (!found) return reply;
@@ -1438,7 +1505,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const seen = askedAbout(new URLSearchParams(request.url.split('?').slice(1).join('?')));
     const off = offOf(request, entry.id);
     if (!off || Object.values(seen).some(Number.isNaN)) return reply.redirect(own, 303);
-    return sendHtml(reply, 200, publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), { ...off, n: seen.unpublished }, seen));
+    return sendHtml(reply, 200, shownAgain(request, type, entry, off, seen));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/publish', EDITOR, async (request, reply) => {
@@ -1452,7 +1519,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const result = publish(store, type.key, entry.id, seen, writerOf(request));
     if (result.ok) return reply.redirect(`${own}?back=published`, 303);
     if (result.reason === 'stale' && seen.entry === entry.version && seen.waiting === (store.getWaiting(type.key, entry.id)?.version ?? 0)) {
-      return sendHtml(reply, 422, publishAgainPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), off, { ...seen, unpublished: off.n }, true));
+      return sendHtml(reply, 422, shownAgain(request, type, entry, off, { ...seen, unpublished: off.n }, true));
     }
     if (result.reason === 'invalid') {
       return sendForm(reply, 422, { ...ownForm(type, entry), fresh: true, failure: { message: notPublished(result.fields), fields: result.fields } });

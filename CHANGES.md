@@ -6,11 +6,19 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 ## Not released yet
 
 File layout: 16. It's changed to when the new version first opens your file: a table for the times that entries are set to go out
-is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.12.0
+is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.13.0
 won't open it after. Nothing in the admin sets such a time yet.
 
+- A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
+  the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
+
+## 0.13.0
+
+File layout: 15. Nothing changes from 0.12.0: the file opens as it did.
+
 - **Unpublish**, on a type that lets people save without publishing: apps stop getting an entry and its pictures at once, and it all
-  stays in the admin to edit. Only **Publish** puts it back, and it asks first ([how](docs/using.md)). A site that keeps its own copy of
+  stays in the admin to edit. Only **Publish** puts it back, and it asks first, naming whose unfinished
+  changes would go with it ([how](docs/using.md)). A site that keeps its own copy of
   a page has to be looked at. What points at it reads as `null` meanwhile, also where it's Required, so check that your site
   can take that. A script gets the code `unpublished` ([the API's docs](docs/api.md)).
 - On such a type, **Bring back** on a deleted entry no longer puts it on the site. It's unpublished until somebody presses
@@ -19,6 +27,8 @@ won't open it after. Nothing in the admin sets such a time yet.
   **Remove picture** takes it out. **Add picture** in the box puts one in where the cursor is. It's sent when it's picked and
   held until Save; Save waits while it's still going up, and a picture held for 20 hours is sent again. A text has 200
   pictures at most, and a picture is 25 MB at most.
+  A selection with a picture in it can't be cut, deleted or typed over. Typing over it with an input method, as for Korean,
+  still replaces it, and Ctrl+Z brings it back.
 - If somebody else throws away changes you saved without publishing, the entry says who did, with the way to get them back.
 - If a script fixed what apps get in a box while a change waited there, typing on in that box and pressing **Publish** put the old
   text back without a word. Now Publish asks which one to keep.

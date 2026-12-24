@@ -836,6 +836,16 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 ## Admin: an entry taken off the site
 
+**Fixing what's published after it was unpublished**
+
+> Not published. This entry was unpublished while you had this open, so there's nothing out to fix. What you typed is still here: copy it to the entry's own page.
+
+**Fixing what's published, with a required box empty**
+
+> Not published: 1 field needs fixing.
+>
+> - Title is required. Fill it in.
+
 **Unpublishing while another program is using the file**
 
 > It's still published: another program was using the file. Press Unpublish again.
