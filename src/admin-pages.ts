@@ -183,7 +183,7 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 /* It has the keyboard only so that it's read out. There's nothing to press, and a ring makes it look like a second box. */
 #found:focus-visible { outline: none; }
 .formatted { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
-.formatted figure { margin: 1rem 0; }
+figure { margin: 1rem 0; }
 /* The box for formatted text, see box.ts. A browser writes the size and colour of a heading into words that come out of one,
    and none of that is saved: so it doesn't show either. */
 .rich { margin: 1em 0; }
