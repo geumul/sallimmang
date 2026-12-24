@@ -56,10 +56,13 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     refuse what turns out to be unsafe. The words of a refusal aren't promised, nor what's inside a `next`, which is good
     for one walk through a list. A route refuses a name after the `?` that it doesn't take, a delete refuses a body with anything in it, and an entry is sent as names
     written out in `present`: one added there is there for good.
-14. A picture's bytes are in `picture`, shrunk, and its entry holds `{ id, description }` under the field's key (#120). It
-    belongs to the first entry that saves it, and another entry that saves it gets a copy. It's gone for good when neither that entry nor anything in `past` holds it,
-    or a day after it was picked and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's
-    there, a field that isn't removed, holding that id. Nothing stores it.
+14. A picture's bytes are in `picture`, shrunk. Its entry holds it under the field's key: a picture field as
+    `{ id, description }` (#120), formatted text as a line `![description](picture:<id>) caption` (#180). The id anywhere else
+    in a text holds nothing. It belongs to one field of one entry, the first that saves it, and another that saves it gets a
+    copy, if whoever sends it can open the type it's from. `picture_copy` says what a copy was made from, so the same sent again
+    gets the same copy. It's gone for good when neither that entry nor anything in `past` or `waiting` holds it, or a day after
+    it was picked and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's there, a field
+    that isn't removed, holding that id. Nothing stores it.
 15. A person (#132) is never deleted, only taken out, and their name stays taken. What they saved holds their id, so a new
     name is new everywhere. A name is compared folded (`foldName`), and that's stored: changing how means doing every
     file again. Passwords, links and logins are in the file as hashes, passwords slow ones with their settings. A copy
@@ -78,7 +81,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 17. Formatted text (#170) is stored as our own marks (`src/rich-text.ts`), not Markdown, and only ever as `writeRich` writes it:
     the same page is always the same letters. So every way in goes through `richToKeep`, and what's stored is never checked again.
     A `*`, a `[` or a mark at the start of a line always means something, and what means nothing is refused, so it can get a meaning
-    later. The API sends the HTML next to `data`, never in it, made each time and stored nowhere.
+    later. The API sends the HTML next to `data`, never in it, made each time and stored nowhere. A picture's address in it is
+    the one the request came in on.
 18. Nothing unpublished goes into `entry` (#160). A type with `publishing` on can have changes waiting in `waiting`: only
     the boxes that were changed. Each says who changed it and when (a person by id) and has a mark of what was published when
     somebody last changed it, or was asked and picked, with that on the screen. A save that leaves a box alone leaves its

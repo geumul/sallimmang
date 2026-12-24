@@ -18,7 +18,7 @@ import { keptBy, linesUnder, placeholderBy } from './field-settings.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
-import { formattedOf, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
+import { formattedOf, picturesIn, plainAsRich, richToKeep, wordsOfRich } from './rich-text.ts';
 import { BOX_SCRIPT, CALENDAR_SCRIPT, NAMES_SCRIPT, UNSAVED_SCRIPT } from './script.ts';
 import { DAYS_KEPT, type Data, type Entry, type FieldDef, type Store, type TypeRecord, type Writer } from './store.ts';
 import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
@@ -1103,7 +1103,10 @@ ${(failure.lost ?? []).map(
 }
 
 // Kinds that are typed as text in one form only, and how to write it.
-const MARKS = 'Links and formatting in a paste are lost here. Turn on JavaScript to keep them. Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
+const WRITTEN = 'Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
+const MARKS = `Links and formatting in a paste are lost here. Turn on JavaScript to keep them. ${WRITTEN}`;
+// Under a text with a picture in it (#180), which box.ts leaves as it is, with a script or without one.
+const WITH_PICTURE = `A line starting with ![ is a picture. You can move it or delete it, but leave the rest of the line as it is. There are no buttons for a text with a picture in it yet. ${WRITTEN}`;
 const FORMATS: Record<string, string | undefined> = {
   date: 'Write it year-month-day, like 2026-12-24.',
   date_time: 'Write it year-month-day hour:minute, like 2026-12-24 19:00.',
@@ -1220,7 +1223,7 @@ ${typed ? html`</div></div>` : ''}
   if (field.kind === 'rich_text') {
     // With marks, and a line that says how they're written. box.ts puts the box with buttons in its place, and that needs a
     // <div>: there are no blocks in a <p>.
-    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br>${above}<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><input type="hidden" name="r_${field.key}" value="1"><span id="${id}-marks">${MARKS}</span>${
+    return html`<div class="rich${compared ? ' compared' : ''}"><label for="${id}">${field.label}${requiredNote}</label><br>${above}<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea><input type="hidden" name="r_${field.key}" value="1"><span id="${id}-marks">${picturesIn(value).length > 0 ? WITH_PICTURE : MARKS}</span>${
       error === undefined ? '' : html`<span id="${errorId}">${error}</span>`
     }${noteHtml}</div>`;
   }

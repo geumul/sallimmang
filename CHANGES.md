@@ -5,11 +5,14 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 13. It's changed to when the new version first opens your file: an index on earlier saves is added, and nothing else
-changes. A copy is made first, as always. 0.10.0 won't open it after.
+File layout: 14. It's changed to when the new version first opens your file: an index on earlier saves and a table for
+copied pictures are added, and nothing else changes. A copy is made first, as always. 0.10.0 won't open it after.
 
 - A person's page under **People** lists what they saved in the last 30 days, also what has been saved over or deleted since.
   **Take out** first says what they saved last that isn't published.
+- Formatted text can have pictures in it, so far only by a script, with one that's already here
+  ([how](docs/api.md)). `html` in the API then has `<figure>` and `<img>`: give your pages `img { max-width: 100%; height: auto }`.
+  Behind a proxy other than Caddy, have it send `X-Forwarded-Proto`, or the pictures' addresses start with `http://`.
 - After **Save, don't publish** on a type with a preview page, **Preview what's saved** is right there under **Saved, not published.**
 
 ## 0.10.0

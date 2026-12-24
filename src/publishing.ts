@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { doubledRefusal, lookupIn, withPictures, type SentBox } from './entries.ts';
+import { copiedBoxes, copiedData, doubledRefusal, lookupIn, withPictures, type SentBox } from './entries.ts';
 import { entryName } from './entry-name.ts';
 import { markOf, valueMark } from './marks.ts';
 import type { Box, Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
@@ -55,9 +55,9 @@ function lookupWaiting(store: Store): Lookup {
 }
 
 // Saving without publishing refuses only what can't be kept at all. An empty required box is fine until it's published.
-function checked(store: Store, type: TypeRecord, sent: Data): { ok: true; data: Data } | Refused {
+function checked(store: Store, type: TypeRecord, sent: Data, id: string | undefined): { ok: true; data: Data } | Refused {
   const lenient = type.fields.map((field) => ({ ...field, required: false }));
-  const result = withPictures(store, type, validateEntry(lenient, sent, {}, lookupWaiting(store)));
+  const result = withPictures(store, type, validateEntry(lenient, sent, {}, lookupWaiting(store)), id);
   return result.ok ? result : { ...result, reason: 'invalid' };
 }
 
@@ -67,7 +67,7 @@ export function addWaiting(store: Store, typeKey: string, sent: Data, id?: strin
   return store.transaction((): Kept => {
     const found = publishingType(store, typeKey);
     if (!found.ok) return found;
-    const valid = checked(store, found.type, sent);
+    const valid = checked(store, found.type, id === undefined ? sent : (copiedData(store, found.type, id, sent) as Data), id);
     if (!valid.ok) return valid;
     const data = Object.fromEntries(Object.entries(valid.data).filter(([, value]) => value !== null));
     const there = id === undefined ? undefined : store.getWaiting(typeKey, id);
@@ -130,7 +130,7 @@ export function saveWaiting(
     // The boxes typed back to what's published. By the box's text: a script's line endings aren't a form's.
     const back = new Set<string>();
     const clashes: string[] = [];
-    for (const box of boxes) {
+    for (const box of copiedBoxes(store, found.type, id, boxes)) {
       if (box.opened === undefined) return { ok: false, reason: 'stale' };
       const there = markOf(shown.get(box.key) ?? '');
       const typed = markOf(box.text);
@@ -159,7 +159,7 @@ export function saveWaiting(
       if ((box.live ?? box.opened) === out) saw.add(box.key);
     }
     if (clashes.length > 0) return { ok: false, reason: 'clash', keys: clashes };
-    const valid = checked(store, found.type, Object.fromEntries(mine));
+    const valid = checked(store, found.type, Object.fromEntries(mine), id);
     if (!valid.ok) return valid;
 
     const data: Data = { ...waiting?.data };
@@ -248,6 +248,7 @@ export function publish(
       validateEntry(type.fields, sent, live, (target, to) =>
         target === typeKey && to === id ? { ...lookup(target, to), found: true } : lookup(target, to),
       ),
+      id,
     );
     if (!result.ok) return { ...result, reason: 'invalid' };
     const twice = doubledRefusal(store, type, result.data, id);
