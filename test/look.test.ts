@@ -23,3 +23,10 @@ test("the tab's icon is there for somebody who isn't logged in", async (t) => {
   assert.equal(icon.statusCode, 200);
   assert.match(String(icon.headers['content-type']), /^image\/svg\+xml/);
 });
+
+// Setup lists each type with its fields under the name (#240). A type with none says so, where the fields would be (Yusra).
+test('a type with no fields says so under its name on Setup', async () => {
+  const { setupPage } = await import('../src/admin-pages.ts');
+  const type = { key: 'empty', label: 'Empty', fields: [], version: 1, hasEntries: false, created: '2026-12-24' };
+  assert.match(String(setupPage([type as never])), /<a href="\/admin\/types\/empty">Empty<\/a><p class="fields">No fields yet<\/p>/);
+});
