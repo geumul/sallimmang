@@ -1725,12 +1725,15 @@ test('Korean typed over a selection with a picture in it keeps the picture: the 
   await cdp.send('Input.insertText', { text: '한' });
   await page.locator('.box figure[data-picture]').waitFor();
   assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
+  // A word selected in the caption has no picture in it, so that one is typed over.
+  await page.locator('.box figcaption').dblclick({ position: { x: 5, y: 5 } });
+  assert.equal(await page.evaluate(() => getSelection()!.toString().trim()), 'The');
+  await cdp.send('Input.imeSetComposition', { text: '그', selectionStart: 1, selectionEnd: 1 });
+  await cdp.send('Input.insertText', { text: '그' });
 
   await press(page, 'Save entry');
   const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
-  assert.match(saved.data.body as string, /The harbour\./);
-  assert.match(saved.data.body as string, /!\[a boat\]\(picture:[\w-]+\) The boat\./);
-  assert.match(saved.data.body as string, /한/);
+  assert.match(saved.data.body as string, /^The harbour\.\n\n!\[a boat\]\(picture:[\w-]+\) 그 ?boat\.\n\n한$/);
 });
 
 test('a picture still going up does not take the keyboard from the title (#180)', async (t) => {
