@@ -1029,7 +1029,6 @@ test('Get them back keeps what someone else saved in a box the copy did not chan
   await page.getByRole('button', { name: 'Get them back' }).click();
   await page.waitForSelector('text=Your words from before are back');
   await press(page, 'Save entry');
-  await page.waitForURL(/saved=1/);
   const [saved] = storyRows(path);
   assert.equal(saved?.headline, 'Gale', 'the box Ana changed is saved');
   assert.equal(saved?.body, 'BOB REWROTE THIS', "the box Ana didn't change keeps Bob's words");
@@ -1069,7 +1068,6 @@ test('a save that never reached the server keeps the words until the form is ope
   await page.getByRole('button', { name: 'Get them back' }).click();
   await page.waitForSelector('text=Your words from before are back');
   await press(page, 'Save entry');
-  await page.waitForURL(/saved=1/);
   assert.equal(storyRows(path)[0]?.headline, 'Gale');
   await page.goto(storyPage(seeded.id));
   assert.equal(await page.locator('#kept-offer').count(), 0, 'a saved copy is not offered again');
@@ -1099,4 +1097,108 @@ test('Log out takes this login\'s words out, so the next person at the computer 
   await asPerson(page, other);
   await page.goto(NEW);
   assert.equal(await page.locator('#kept-offer').count(), 0, 'somebody else logging in is not offered it');
+});
+
+const isOffered = async (page: Page) => {
+  await until(async () => (await page.evaluate('document.readyState')) === 'complete');
+  return (await page.locator('#kept-offer').count()) === 1;
+};
+
+test('an entry that was added is not offered back on the blank form after it (#308)', async (t) => {
+  const { path, page } = await storyWithLink(t);
+  await page.goto('/admin/types/story/entries/new');
+  for (const headline of ['Gale', 'Lull']) {
+    await page.fill('[name=f_headline]', headline);
+    await press(page, 'Add entry');
+    await page.waitForSelector(`text=Added ${headline}`);
+    assert.equal(await isOffered(page), false, headline);
+    assert.equal(await keptCopies(page), 0);
+  }
+  assert.equal(storyRows(path).length, 3);
+});
+
+test('a save that never arrived is still offered when somebody else saved meanwhile (#308)', async (t) => {
+  const { path, page, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: 'Save entry' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(500);
+  await page.context().setOffline(false);
+  withStore(path, (store) => must(updateEntry(store, 'story', seeded.id, seeded.version, { headline: 'Storm warning', body: 'Bo was here' })));
+  await page.goto(storyPage(seeded.id));
+  assert.equal(await isOffered(page), true);
+  await press(page, 'Get them back');
+  await press(page, 'Save entry');
+  assert.deepEqual(storyRows(path), [{ headline: 'Gale', body: 'Bo was here' }]);
+  assert.equal(await isOffered(page), false);
+});
+
+test('a save with the offer still up leaves the kept words, and they are offered again (#308)', async (t) => {
+  const { path, page, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await page.goto('/admin');
+  await page.goto(storyPage(seeded.id));
+  assert.equal(await isOffered(page), true);
+  await page.fill('[name=f_body]', 'one letter');
+  await press(page, 'Save entry');
+  assert.equal(await isOffered(page), true);
+  await press(page, 'Get them back');
+  await press(page, 'Save entry');
+  assert.deepEqual(storyRows(path), [{ headline: 'Gale', body: 'one letter' }]);
+});
+
+// A press or a paste, and nothing typed after it: the box, the names and the calendar write their value themselves.
+test('formatted text put in in one go, a picked name and a picked day are kept without another key (#308)', async (t) => {
+  const path = newPath();
+  const link = withStore(path, (store) => {
+    must(createType(store, { label: 'Writer', fields: [field('Name', 'text', { required: true })] }));
+    // Over 20, so the name is typed.
+    for (const name of [...Array.from({ length: 21 }, (_, i) => `Wind ${i}`), 'Bo Rain']) must(createEntry(store, 'writer', { name }));
+    must(createType(store, { label: 'Story', fields: [field('Text', 'rich_text'), field('Writer', 'reference', { target: 'writer' }), field('Day', 'date')] }));
+    return makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!;
+  });
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  await page.goto('/admin/types/story/entries/new');
+  const kept = (name: string) =>
+    page.evaluate((name) => {
+      const key = Object.keys(localStorage).find((one) => one.startsWith('sallimmang-words:'));
+      const { words } = JSON.parse(localStorage.getItem(key ?? '') ?? '{"words":[]}') as { words: [string, string][] };
+      return words.find(([one]) => one === name)?.[1] ?? '';
+    }, name);
+  await page.locator('[contenteditable=true]').click();
+  await page.keyboard.insertText('A whole paragraph, dictated.');
+  await until(async () => (await kept('f_text')) === 'A whole paragraph, dictated.');
+  await page.getByPlaceholder('Type part of a name').fill('Rain');
+  await page.getByRole('button', { name: 'Bo Rain' }).click();
+  await until(async () => (await kept('f_writer')) !== '');
+  await page.getByRole('button', { name: 'Pick a day' }).click();
+  await page.keyboard.press('Enter');
+  await until(async () => (await kept('f_day')) !== '');
+});
+
+// A phone that dropped the tab opens it again at the address it had, and after a save that's the one that says so.
+test('words typed after a save are offered when the tab comes back at the same address (#308)', async (t) => {
+  const { page, seeded } = await storyWithLink(t);
+  await page.goto(storyPage(seeded.id));
+  await page.fill('[name=f_headline]', 'Gale');
+  await press(page, 'Save entry');
+  assert.equal(await isOffered(page), false);
+  await page.fill('[name=f_body]', 'twenty more minutes');
+  const address = page.url();
+  // Closing it like this asks nothing and runs no `beforeunload`, as when the phone does it.
+  const again = await page.context().newPage();
+  await page.close();
+  await again.goto(address);
+  assert.equal(await isOffered(again), true);
+  // The same with a save that didn't arrive.
+  await press(again, 'Get them back');
+  await again.context().setOffline(true);
+  await again.getByRole('button', { name: 'Save entry' }).click({ noWaitAfter: true });
+  await again.waitForTimeout(500);
+  await again.context().setOffline(false);
+  await again.goto(address);
+  assert.equal(await isOffered(again), true);
 });

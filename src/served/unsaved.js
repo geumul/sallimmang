@@ -115,6 +115,23 @@ function sweep(login        )       {
   }
 }
 
+// The address after a save says so: `added` is the new entry, `saved` and `back` are said on the entry's own page. Only that takes a
+// sent copy away. A version that moved on doesn't, it can be somebody else's save. Said once: a reload of the address isn't a save.
+function landed(login        )       {
+  const here = new URL(location.href);
+  const at = here.searchParams;
+  const own = /\/entries\/([^/]+)$/.exec(here.pathname)?.[1];
+  const saved = at.get('added') ?? (at.has('saved') || ['unpublished', 'published'].includes(at.get('back') ?? '') ? own : undefined);
+  if (saved === undefined) return;
+  for (const key of keptKeys()) {
+    const kept = readKept(key);
+    if (kept?.sent !== true || ownerOf(key) !== login) continue;
+    if (key.endsWith(`/entries/${saved}`) || kept.words.some(([name, value]) => name === 'id' && value === saved)) removeKept(key);
+  }
+  for (const name of ['added', 'saved', 'back']) at.delete(name);
+  history.replaceState(history.state, '', here);
+}
+
 if (form) {
   // Marked by the server: nothing in it is saved, so it's a change whatever it looks like.
   const unsavedFromServer = form.hasAttribute('data-unsaved');
@@ -135,7 +152,7 @@ if (form) {
 
   // The copy is what's typed, while it differs from what was loaded. A page the server drew unsaved is always kept.
   const keepCopy = () => {
-    if (where === undefined || offering) return;
+    if (where === undefined || offering || saving) return;
     if (!unsavedFromServer && JSON.stringify(wordsOf(form)) === startWords) removeKept(where);
     else writeKept(where, copyOf());
   };
@@ -207,27 +224,22 @@ if (form) {
       keepCopy();
       return;
     }
+    landed(login ?? '');
     const kept = readKept(where);
-    if (kept === undefined) return;
-    // A copy that was sent, on a form whose version has moved on, was saved: the page that came back is the saved one.
-    if (kept.sent === true && kept.stamp !== stampOf(form)) {
-      removeKept(where);
-      return;
-    }
-    offer(kept);
+    if (kept !== undefined) offer(kept);
   };
   if (document.readyState === 'complete') begin();
   else window.addEventListener('load', begin, { once: true });
 
   // Any press that sends the form is the answer, so it isn't asked again. A form that's refused comes back as a new page anyway.
   // On window, so it runs after the form's own listeners: a script that stops the send (names.ts, with a name half typed) isn't a save.
-  // A copy isn't removed here: the send may not reach the server (a dropped phone). It's marked sent, and dropped when the form
-  // comes back saved (the version moved on), or when its words are what the form holds.
+  // A copy isn't removed here: the send may not reach the server (a dropped phone). It's marked sent, and dropped when the address
+  // that comes back says it was saved (`landed`), or when its words are what the form holds. One that's still on offer isn't what was sent.
   window.addEventListener('submit', (event) => {
     if (event.target === form && !event.defaultPrevented) {
       saving = true;
       const by = (event               ).submitter?.getAttribute('name') ?? '';
-      const kept = where === undefined ? undefined : readKept(where);
+      const kept = where === undefined || offering ? undefined : readKept(where);
       if (where !== undefined && kept !== undefined && !['restore', 'lists', 'find'].includes(by)) writeKept(where, { ...kept, sent: true });
     }
   });
@@ -249,7 +261,7 @@ if (form) {
   });
 
   window.addEventListener('beforeunload', (event) => {
-    if (!saving) keepCopy();
+    keepCopy();
     if (saving || start === '') return;
     if (!unsavedFromServer && contents(form) === start) return;
     event.preventDefault();
