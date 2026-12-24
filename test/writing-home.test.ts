@@ -7,6 +7,7 @@ import { createType, type FieldChange } from '../src/types.ts';
 import { createEntry, deleteEntry, restoreEntry } from '../src/entries.ts';
 import { world } from './world.ts';
 import { addPerson, makeLink, setPassword } from '../src/people.ts';
+import { addWaiting } from '../src/publishing.ts';
 
 const unquoted = (text: string) =>
   text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&');
@@ -147,4 +148,14 @@ test('logged in as Ana, You saved last lists her saves and not Bo\'s', async (t)
   const saved = /<h2>You saved last<\/h2>\s*<ul[\s\S]*?<\/ul>/.exec(page)![0];
   assert.deepEqual([...saved.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name), ['Ana menu']);
   assert.doesNotMatch(page, /Bo menu/);
+});
+
+test('what is under Not published yet is not listed again under Saved last, which still fills', async (t) => {
+  const { open, store } = await kitchen(t);
+  for (let i = 1; i <= 5; i++) assert.ok(createEntry(store, 'menu', { title: `Saved ${i}` }).ok);
+  for (let i = 1; i <= 2; i++) assert.ok(addWaiting(store, 'dish', { name: `Draft ${i}` }).ok);
+  const page = await open(WRITING);
+  const saved = /<h2>Saved last<\/h2>\s*<ul[\s\S]*?<\/ul>/.exec(page)![0];
+  assert.deepEqual([...saved.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name), ['Saved 5', 'Saved 4', 'Saved 3', 'Saved 2', 'Saved 1']);
+  assert.equal(page.split('<b>Draft 1</b>').length, 2);
 });
