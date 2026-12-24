@@ -1018,11 +1018,12 @@ export class Store {
     return { waiting: shown.map((row) => this.#toWaiting(row)), next: rows.length > options.limit ? shown.at(-1)!.version : null };
   }
 
-  // The newest changes waiting, of every type, the last changed first (#240's Writing page). Same rows as listWaiting.
+  // The newest changes waiting, of every type that publishes, the last changed first (#240's Writing page). Same rows as
+  // listWaiting. Publishing off hides them, as the type's own list does.
   recentWaiting(limit: number): Waiting[] {
     const rows = this.#db
       .prepare(
-        'SELECT * FROM waiting WHERE thrown IS NULL ' +
+        'SELECT * FROM waiting WHERE thrown IS NULL AND type IN (SELECT key FROM type WHERE publishing = 1) ' +
           'AND (new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = waiting.entry)) ORDER BY version DESC LIMIT ?',
       )
       .all(limit) as WaitingRow[];

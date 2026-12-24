@@ -6,6 +6,7 @@ import { ICONS, MARK } from './admin-icons.ts';
 import { SETTINGS, settingsFolded, settingsFor, type FieldSettings, type SettingName } from './field-settings.ts';
 import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
+import { who as savedBy } from './admin-deleted.ts';
 import type { FieldDef, Opens, Token, TypeRecord, Writer } from './store.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
@@ -401,17 +402,11 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 </nav>`;
 }
 
-// Writing is everyone's home (#240): a New button for each kind, then the kinds to open. An owner sets them up under Setup.
-// The box that finds words in every kind is `find`. With more than four kinds there are no buttons up here: each row has its own New.
 // A change that isn't published, for the Writing page: its entry by what it's called, its type, and who changed it last and when.
-// Who, as the lists say it: "by Ana", "by the token Ben", "in the admin".
-function savedBy(by: Writer): string {
-  if (by === 'admin') return 'in the admin';
-  return 'person' in by ? `by ${by.name}` : `by the token ${by.token}`;
-}
-
 export type WaitingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null };
 
+// Writing is everyone's home (#240): a New button for each kind, then the kinds to open. An owner sets them up under Setup.
+// The box that finds words in every kind is `find`. With more than four kinds there are no buttons up here: each row has its own New.
 export function writingPage(
   types: TypeRecord[],
   notes: { passwordSet?: boolean } = {},

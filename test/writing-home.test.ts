@@ -4,6 +4,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createType, type FieldChange } from '../src/types.ts';
+import { deleteEntry, restoreEntry } from '../src/entries.ts';
 import { world } from './world.ts';
 
 const unquoted = (text: string) =>
@@ -76,4 +77,17 @@ test('the New buttons carry an icon that a screen reader skips', async (t) => {
   const { open } = await kitchen(t);
   const page = await open(WRITING);
   assert.match(page, /<a href="\/admin\/types\/person\/entries\/new" class="button main"><svg class="icon"[^>]*aria-hidden="true"[\s\S]*?<\/svg>New Person<\/a>/);
+});
+
+test('a deleted entry whose change waited is not listed once publishing is off, and it comes back without it', async (t) => {
+  const { store, add, open } = await kitchen(t);
+  const dal = add('dish', { name: 'Dal' });
+  store.putWaiting({ type: 'dish', id: dal.id, isNew: false, data: { name: 'Dal, with lentils' }, was: {} }, true);
+  assert.match(block(await open(WRITING))!, /<b>Dal<\/b>/);
+  assert.ok(deleteEntry(store, 'dish', dal.id, store.getEntry('dish', dal.id)!.version, 'every', 'admin').ok);
+  const dish = store.getType('dish')!;
+  store.updateType('dish', { label: dish.label, fields: dish.fields, publishing: false });
+  assert.ok(restoreEntry(store, 'dish', dal.id, store.getDeleted('dish', dal.id)!.entry.version, { name: 'Dal' }).ok);
+  assert.ok(store.getEntry('dish', dal.id));
+  assert.equal(block(await open(WRITING)), undefined);
 });
