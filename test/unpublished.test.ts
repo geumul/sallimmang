@@ -2,8 +2,8 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { restoreEntry, updateEntry } from '../src/entries.ts';
-import { publish, saveAndPublish, saveWaiting, unpublish, type WaitingBox } from '../src/publishing.ts';
+import { restoreEntry, updateEntry, type SentBox } from '../src/entries.ts';
+import { publish, saveAndPublish, saveWaiting, unpublish } from '../src/publishing.ts';
 import { markOf } from '../src/marks.ts';
 import { valuesOf } from '../src/admin-entries.ts';
 import { issueToken } from '../src/tokens.ts';
@@ -162,10 +162,10 @@ test('publish sends what is waiting, and only from a page that showed the mark t
   // A page from before it was taken off.
   assert.deepEqual(publish(store, 'article', story.id, before), { ok: false, reason: 'stale' });
   const shownOf = (entry: Entry) => valuesOf(store.getType('article')!, entry);
-  const boxes = (title: string): WaitingBox[] => {
+  const boxes = (title: string): SentBox[] => {
     const was = shownOf({ ...get(story.id), data: { ...get(story.id).data, ...store.getWaiting('article', story.id)?.data } });
     const opened = markOf(was.get('title')!);
-    return [{ key: 'title', text: title, value: title, opened, live: markOf(get(story.id).data.title as string) }];
+    return [{ key: 'title', text: title, value: title, opened }];
   };
   assert.ok(saveWaiting(store, 'article', story.id, boxes('Gale'), shownOf).ok);
   assert.deepEqual(publish(store, 'article', story.id, { ...before, waiting: seen(story.id).waiting }), { ok: false, reason: 'stale' });

@@ -224,7 +224,7 @@ test('publishing off: the form has none of this', async (t) => {
   const soup: Entry = add('recipe', { title: 'Soup' });
   const { page } = await send('GET', `/admin/types/recipe/entries/${soup.id}`);
   assert.match(page, element('button', 'Save entry'));
-  assert.doesNotMatch(page, /name="w"|name="publish"|name="l_|Apps still/);
+  assert.doesNotMatch(page, /name="w"|name="publish"|Apps still/);
 });
 
 test('a box typed back to what it was opened on counts, once it has been asked about or both typed the same', async (t) => {
