@@ -136,6 +136,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const list = '/admin/types/recipe/entries';
   const pages = [
     '/admin',
+    `/admin/search?q=${LONG}`,
     '/admin/new-type',
     '/admin/types/recipe',
     '/admin/types/recipe/fields/source/purge',

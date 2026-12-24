@@ -25,6 +25,8 @@ and that's a plain box without it.
   to write something is muted, and what's wrong with a box is under it in the refusal's colour.
 - **Finding an entry** is one box over the list (`class="find"`), there once the entries take more than one page. What it
   came to is a line under it that takes the keyboard, without a ring.
+- **Looking in every type** is the same box on the home page, never in the header. It shows a few of each type, and the rest is in that
+  type's own list (`admin-everything.ts`).
 - **Narrowing a list** (`admin-narrow.ts`) is one form with that box and one `Find`. What it can be narrowed by is in a closed fold under
   the box. What's on is under the line, each a link that takes it off (`class="on"`), and all of it is in the address.
 - **Words** are for somebody who doesn't code. What only a program needs (a key) goes in a closed `<details>` whose

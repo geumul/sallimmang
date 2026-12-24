@@ -57,6 +57,7 @@ import {
   pastePreviewPage,
   findingIn,
   type Finding,
+  type Listed,
   handedBack,
   pickersOf,
   marksOf,
@@ -123,6 +124,7 @@ import {
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
 import { searchEntries, wordsOf, type SearchPage } from './search.ts';
+import { everythingForm, everythingPage, OF_EACH } from './admin-everything.ts';
 import { notYet, pointingHere } from './admin-narrow.ts';
 import { askedIn, narrowable, narrowingIn, type Narrowing } from './narrow.ts';
 import { issueToken } from './tokens.ts';
@@ -479,7 +481,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Home and types
 
   app.get<{ Querystring: { loaded?: string; password?: string } }>('/', EDITOR, async (request, reply) =>
-    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' })),
+    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' }, manyEntries() ? everythingForm() : '')),
   );
 
   app.get('/new-type', OWNER, async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
@@ -807,19 +809,45 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         already: request.query.already === '1',
         words,
         first: safe === undefined,
-      };
-      const names = listNames(store, type, page.entries, 'every');
-      const details = rowDetails(store, type, page.entries, on.by);
-      const changes = type.publishing ? page.entries.flatMap((entry) => (entry.version === 0 ? [] : [[entry, store.getWaiting(type.key, entry.id)] as const])) : [];
-      const waiting = {
-        total: type.publishing ? store.countWaiting(type.key) : 0,
-        here: new Set(changes.flatMap(([entry, one]) => (one ? [entry.id] : []))),
-        lines: new Map(changes.flatMap(([entry, one]) => (one ? [[entry.id, notYet(store, type, entry, one.data, words, on)] as const] : [])).filter((line): line is [string, string] => line[1] !== undefined)),
+        waiting: type.publishing ? store.countWaiting(type.key) : 0,
+        others: store.listTypes().length > 1,
       };
       const narrowed = narrowable(type).length === 0 ? undefined : { on, pickers, finding, total: words.length > 0 || on.where.length > 0 ? page.total : countAll(type), undated: words.length === 0 ? undated(type, on) : 0 };
-      return sendHtml(reply, 200, entryListPage(type, page, names, details, countAll(type), notes, waiting, narrowed));
+      return sendHtml(reply, 200, entryListPage(type, page, listed(type, page.entries, words, on), countAll(type), notes, narrowed));
     },
   );
+
+  // What a list says about these. `words` and `on` are what somebody looked for.
+  function listed(type: TypeRecord, entries: readonly Entry[], words: readonly string[], on: Pick<Narrowing, 'where' | 'by'> = { where: [] }): Listed {
+    const changes = type.publishing ? entries.flatMap((entry) => (entry.version === 0 ? [] : [[entry, store.getWaiting(type.key, entry.id)] as const])) : [];
+    const lines = changes.map(([entry, one]) => [entry.id, one && notYet(store, type, entry, one.data, words, on)] as const);
+    return {
+      entries,
+      names: listNames(store, type, entries, 'every'),
+      details: rowDetails(store, type, entries, on.by),
+      waiting: {
+        here: new Set(changes.flatMap(([entry, one]) => (one ? [entry.id] : []))),
+        lines: new Map(lines.filter((line): line is [string, string] => line[1] !== undefined)),
+      },
+    };
+  }
+
+  // Too many to see on one page, all types together: from there on it's worth looking for one.
+  const manyEntries = (): boolean => store.listTypes().reduce((total, type) => total + countAll(type), 0) > LIST_SHOWN;
+
+  app.get<{ Querystring: { q?: string } }>('/search', EDITOR, async (request, reply) => {
+    const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
+    if (words.length === 0) return reply.redirect('/admin', 303);
+    cutOffAtStop(reply.raw);
+    const found = [];
+    for (const type of store.listTypes()) {
+      const page = await searchEntries(store, type, words, { limit: OF_EACH, gone: () => reply.raw.destroyed, index });
+      // Whoever asked has left, or we're stopping.
+      if (!page) return reply.hijack();
+      found.push({ type, listed: listed(type, page.entries, words), more: page.next !== null });
+    }
+    return sendHtml(reply, 200, everythingPage(words, found));
+  });
 
   // How many that fit the rest have nothing in the field the list is in order of, so they aren't in it.
   function undated(type: TypeRecord, { where, by }: Narrowing): number {
