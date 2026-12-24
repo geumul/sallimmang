@@ -910,8 +910,8 @@ test('a half-typed name stopped by the box is not a save, so leaving still asks'
   assert.deepEqual(bookings(), []);
 });
 
-// Words typed and left unsaved are kept in this browser for the login that typed them (#308, part 2). Copies are per person and
-// per login, gone on save and Log out, and offered back when the form is opened again. A person logs in through their link.
+// Words typed and left unsaved are kept in this browser for the person who typed them (#308, part 2). The copy is per person, not
+// per login: gone on save and Log out, and offered back when the form is opened again. A person logs in through their link.
 const keptCopies = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sallimmang-words:')).length);
 
 async function asPerson(page: Page, link: string): Promise<void> {
@@ -1097,6 +1097,49 @@ test('Log out takes this login\'s words out, so the next person at the computer 
   await asPerson(page, other);
   await page.goto(NEW);
   assert.equal(await page.locator('#kept-offer').count(), 0, 'somebody else logging in is not offered it');
+});
+
+test('a new login of the same person is offered the copy, and nobody else is (#315)', async (t) => {
+  const path = recipes();
+  const { link, id } = withStore(path, (store) => {
+    const ana = must(addPerson(store, { name: 'Ana', kind: 'editor' })).person;
+    return { link: makeLink(store, ana.id, null)!, id: ana.id };
+  });
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  const dialogs = asked(page);
+
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+
+  const again = withStore(path, (store) => makeLink(store, id, null)!);
+  await asPerson(page, again);
+  await page.goto(NEW);
+  await page.waitForSelector('#kept-offer');
+  assert.equal(await keptCopies(page), 1, 'the copy is still there');
+});
+
+test('a tab that never typed in the form leaves the kept words of another tab alone (#315)', async (t) => {
+  const path = recipes();
+  const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  const dialogs = asked(page);
+
+  await page.goto(NEW);
+  const quiet = await page.context().newPage();
+  await quiet.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+  assert.equal(await keptCopies(page), 1, 'the words are kept');
+
+  await quiet.reload();
+  await quiet.waitForSelector('#kept-offer');
+  assert.equal(await keptCopies(page), 1, 'reloading the untouched tab did not remove them');
+  assert.deepEqual(titles(path), []);
 });
 
 const isOffered = async (page: Page) => {

@@ -957,7 +957,7 @@ ${neverOut ? html`<p>Not published: apps don't have this entry yet. Last changed
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
 ${form.updated ? updatedLine([...gone.values()], landing !== undefined) : ''}
-${form.restored ? html`<div role="status"><p>Your words from before are back. Nothing is saved yet.</p></div>` : ''}
+${form.restored ? html`<div role="status" tabindex="-1" autofocus><p>Your words from before are back. Nothing is saved yet.</p></div>` : ''}
 ${shown ? failureBox(store, type, entry, shown, form.pickers) : ''}
 ${form.clash?.by !== undefined ? clashAlert(type, form.clash) : ''}
 ${unseen.length > 0 ? notYetLine(unseen) : ''}
