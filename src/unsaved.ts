@@ -89,6 +89,8 @@ if (form) {
   let saving = false;
   let start = '';
   let startWords = '';
+  // While the offer of kept words is up, the copy stays as it is until they answer: one stray letter shouldn't replace it.
+  let offering = false;
   const snapshot = () => {
     start = contents(form);
     startWords = JSON.stringify(wordsOf(form));
@@ -96,7 +98,7 @@ if (form) {
 
   // The copy is what's typed, while it differs from what was loaded. A page the server drew unsaved is always kept.
   const keepCopy = () => {
-    if (where === undefined) return;
+    if (where === undefined || offering) return;
     const words = wordsOf(form);
     if (!unsavedFromServer && JSON.stringify(words) === startWords) removeKept(where);
     else writeKept(where, { at: Date.now(), words });
@@ -144,17 +146,21 @@ if (form) {
     back.value = '1';
     back.setAttribute('form', form.getAttribute('id') ?? '');
     back.textContent = 'Get them back';
-    back.addEventListener('click', () => fill(kept.words));
+    back.addEventListener('click', () => {
+      offering = false;
+      fill(kept.words);
+    });
     const turn = document.createElement('button');
     turn.type = 'button';
     turn.textContent = 'Throw them away';
     turn.addEventListener('click', () => {
+      offering = false;
       removeKept(where);
       line.remove();
     });
     line.append(said, back, ' ', turn);
     form.before(line);
-    form.addEventListener('input', () => line.remove(), { once: true });
+    offering = true;
   };
 
   const begin = () => {

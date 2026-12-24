@@ -955,6 +955,29 @@ test('words left unsaved are offered back, and Get them back fills the form with
   assert.deepEqual(await accessibilityProblems(page), []);
 });
 
+test('typing after the offer leaves the kept words as they were until they are answered (#308)', async (t) => {
+  const path = recipes();
+  const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
+  const { page } = await open(t, path);
+  await asPerson(page, link);
+  const dialogs = asked(page);
+
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => dialogs.seen.length === 1);
+
+  await page.goto(NEW);
+  await page.waitForSelector('#kept-offer');
+  await page.fill('[name=f_title]', 'Dalx');
+  assert.equal(await page.locator('#kept-offer').count(), 1, 'the offer stays up until answered');
+  await page.getByRole('button', { name: 'Get them back' }).click();
+  await page.waitForSelector('text=Your words from before are back');
+  assert.equal(await page.inputValue('[name=f_title]'), 'Dal', 'the kept words, not what was typed after the offer');
+  assert.deepEqual(titles(path), []);
+  assert.deepEqual(await accessibilityProblems(page), []);
+});
+
 test('Throw them away takes the words out, and Save takes them out too (#308)', async (t) => {
   const path = recipes();
   const link = withStore(path, (store) => makeLink(store, must(addPerson(store, { name: 'Ana', kind: 'editor' })).person.id, null)!);
