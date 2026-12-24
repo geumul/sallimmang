@@ -3,6 +3,12 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 9, the same as 0.7.0.
+
+- Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
+
 ## 0.7.0
 
 File layout: 9, the same as 0.6.0.
@@ -16,7 +22,6 @@ File layout: 9, the same as 0.6.0.
   first. With words or without. What you're looking at is in the page's address, so it can be bookmarked or sent.
 - An entry's page says how many point at it and leads to the list of them.
 - With publishing on, a search also finds what's saved and not published yet.
-- Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
 - A date box has a **Pick a day** button under it, which opens a calendar, and so do From and To over a list. Typing works as before.
 - A field can have a note, on its type's page. It's shown under the label to whoever fills it in.
 - A text field can have an example, on its type's page. It's shown in the box while the box is empty, and is never saved as the answer.
