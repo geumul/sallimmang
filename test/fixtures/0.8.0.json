@@ -1,0 +1,621 @@
+{
+ "dal": "9de14b2b-1a8e-4e62-877c-7fbdeecc04de",
+ "gone": "32198dd5-d524-4f5b-8955-83273015275a",
+ "picture": {
+  "url": "/pictures/cTJEVGR65KPwa1IKufXXcc8eo25lMRTb",
+  "type": "image/jpeg",
+  "sha256": "fc5b22f2696977c2aa0ecbc6285ec0708037e5425ba205af8ae7f54fa800af78"
+ },
+ "person": {
+  "name": "Lee Émile",
+  "password": "opens only this file"
+ },
+ "out": {
+  "name": "Bo",
+  "password": "opens nothing any more"
+ },
+ "invited": {
+  "name": "Cho",
+  "link": "l_sYOnUNqXSTy71GCoc_GZc4AmUWdzH7qdw5A134CQ4"
+ },
+ "who": {
+  "savedOver": {
+   "id": "074e926c-abdf-4c0a-a5cc-28b315499cd9",
+   "by": "Bo"
+  },
+  "deleted": {
+   "id": "091f8970-edf6-47b3-b729-45a287572533",
+   "by": "Lee Émile"
+  }
+ },
+ "scripted": {
+  "savedOver": "f5fc2a38-c05a-4dd8-8507-e27c993324a9",
+  "deleted": "2e42db9e-d55b-4abc-9899-a554ffb7362e",
+  "by": {
+   "token": "every",
+   "made": "2026-12-24T06:54:12.531Z"
+  }
+ },
+ "waits": {
+  "changed": "52d1c86b-fc51-4608-9add-5dec12014ed7",
+  "thrown": "2f129401-9fdf-4662-8306-311419ef0b44",
+  "fresh": "235bbfab-e9d1-42ef-a1d8-c2b1f143a364",
+  "binned": "228f2e62-dd29-4fa0-87fc-87f50a011d78",
+  "by": "Lee Émile",
+  "photo": {
+   "url": "/pictures/kXih4lKFIr1T8ZHFWh9wJat_ZIUr4HcP",
+   "sha256": "d4a97b058fe74fb335bbd6fe09ecfd8fb85a97a033ce067d3f8b0df84a9112c2"
+  }
+ },
+ "said": [
+  {
+   "url": "/api/types",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "types": [
+     {
+      "key": "person",
+      "label": "Person",
+      "fields": [
+       {
+        "key": "name",
+        "label": "Name",
+        "kind": "text",
+        "required": true
+       },
+       {
+        "key": "boss",
+        "label": "Boss",
+        "kind": "reference",
+        "required": false,
+        "target": "person"
+       }
+      ]
+     },
+     {
+      "key": "recipe",
+      "label": "Recipe",
+      "fields": [
+       {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+       },
+       {
+        "key": "method",
+        "label": "Method",
+        "kind": "long_text",
+        "required": false
+       },
+       {
+        "key": "story",
+        "label": "Story",
+        "kind": "rich_text",
+        "required": false
+       },
+       {
+        "key": "cook_time",
+        "label": "Cook time",
+        "kind": "number",
+        "required": false
+       },
+       {
+        "key": "vegan",
+        "label": "Vegan",
+        "kind": "yes_no",
+        "required": false
+       },
+       {
+        "key": "first_made",
+        "label": "First made",
+        "kind": "date",
+        "required": false
+       },
+       {
+        "key": "served_at",
+        "label": "Served at",
+        "kind": "date_time",
+        "required": false
+       },
+       {
+        "key": "course",
+        "label": "Course",
+        "kind": "choice",
+        "required": false,
+        "choices": [
+         {
+          "key": "soup",
+          "label": "Soup"
+         },
+         {
+          "key": "side",
+          "label": "Side"
+         }
+        ]
+       },
+       {
+        "key": "cook",
+        "label": "Cook",
+        "kind": "reference",
+        "required": false,
+        "target": "person"
+       },
+       {
+        "key": "photo",
+        "label": "Photo",
+        "kind": "picture",
+        "required": false
+       }
+      ]
+     },
+     {
+      "key": "story",
+      "label": "Story",
+      "fields": [
+       {
+        "key": "title",
+        "label": "Title",
+        "kind": "text",
+        "required": true
+       },
+       {
+        "key": "body",
+        "label": "Body",
+        "kind": "rich_text",
+        "required": false
+       },
+       {
+        "key": "photo",
+        "label": "Photo",
+        "kind": "picture",
+        "required": false
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "url": "/api/types",
+   "token": "slm_release_people",
+   "status": 200,
+   "body": {
+    "types": [
+     {
+      "key": "person",
+      "label": "Person",
+      "fields": [
+       {
+        "key": "name",
+        "label": "Name",
+        "kind": "text",
+        "required": true
+       },
+       {
+        "key": "boss",
+        "label": "Boss",
+        "kind": "reference",
+        "required": false,
+        "target": "person"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "url": "/api/types/person/entries",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "f5fc2a38-c05a-4dd8-8507-e27c993324a9",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.543Z",
+      "updatedAt": "2026-12-24T06:54:12.545Z",
+      "data": {
+       "name": "Fay Wu",
+       "boss": null
+      }
+     },
+     {
+      "id": "074e926c-abdf-4c0a-a5cc-28b315499cd9",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.506Z",
+      "updatedAt": "2026-12-24T06:54:12.509Z",
+      "data": {
+       "name": "Dee Oh",
+       "boss": null
+      }
+     },
+     {
+      "id": "df112e01-f4bf-4075-8a0f-506236d0ef7d",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.004Z",
+      "updatedAt": "2026-12-24T06:54:12.274Z",
+      "data": {
+       "name": "Kim Lee",
+       "boss": "272a334f-8746-43dc-8db9-351f79452651"
+      }
+     },
+     {
+      "id": "272a334f-8746-43dc-8db9-351f79452651",
+      "type": "person",
+      "version": 1,
+      "createdAt": "2026-12-24T06:54:12.001Z",
+      "updatedAt": "2026-12-24T06:54:12.001Z",
+      "data": {
+       "name": "Ana 안나",
+       "boss": null
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/person/entries",
+   "token": "slm_release_people",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "f5fc2a38-c05a-4dd8-8507-e27c993324a9",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.543Z",
+      "updatedAt": "2026-12-24T06:54:12.545Z",
+      "data": {
+       "name": "Fay Wu",
+       "boss": null
+      }
+     },
+     {
+      "id": "074e926c-abdf-4c0a-a5cc-28b315499cd9",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.506Z",
+      "updatedAt": "2026-12-24T06:54:12.509Z",
+      "data": {
+       "name": "Dee Oh",
+       "boss": null
+      }
+     },
+     {
+      "id": "df112e01-f4bf-4075-8a0f-506236d0ef7d",
+      "type": "person",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.004Z",
+      "updatedAt": "2026-12-24T06:54:12.274Z",
+      "data": {
+       "name": "Kim Lee",
+       "boss": "272a334f-8746-43dc-8db9-351f79452651"
+      }
+     },
+     {
+      "id": "272a334f-8746-43dc-8db9-351f79452651",
+      "type": "person",
+      "version": 1,
+      "createdAt": "2026-12-24T06:54:12.001Z",
+      "updatedAt": "2026-12-24T06:54:12.001Z",
+      "data": {
+       "name": "Ana 안나",
+       "boss": null
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "de78c74c-c102-4b21-86ef-ec2ed8614c13",
+      "type": "recipe",
+      "version": 1,
+      "createdAt": "2026-12-24T06:54:12.021Z",
+      "updatedAt": "2026-12-24T06:54:12.021Z",
+      "data": {
+       "title": "Only a title",
+       "method": null,
+       "story": null,
+       "cook_time": 0,
+       "vegan": false,
+       "first_made": null,
+       "served_at": null,
+       "course": null,
+       "cook": null,
+       "photo": null
+      },
+      "html": {
+       "story": null
+      }
+     },
+     {
+      "id": "9de14b2b-1a8e-4e62-877c-7fbdeecc04de",
+      "type": "recipe",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.018Z",
+      "updatedAt": "2026-12-24T06:54:12.027Z",
+      "data": {
+       "title": "Dal \"Tadka\" & 밥",
+       "method": " Rinse.\n\nBoil.\r\n",
+       "story": "## 할머니\n\nFrom **서울(Seoul)**에서, [here](https://example.com/dal) \\*\n\n- one\n- two",
+       "cook_time": 25,
+       "vegan": true,
+       "first_made": "2024-02-29",
+       "served_at": "2024-02-29T19:30",
+       "course": "soup",
+       "cook": "df112e01-f4bf-4075-8a0f-506236d0ef7d",
+       "photo": {
+        "url": "/pictures/cTJEVGR65KPwa1IKufXXcc8eo25lMRTb",
+        "description": "Yellow dal",
+        "width": 60,
+        "height": 40
+       }
+      },
+      "html": {
+       "story": "<h2>할머니</h2><p>From <strong>서울(Seoul)</strong>에서, <a href=\"https://example.com/dal\">here</a> *</p><ul><li>one</li><li>two</li></ul>"
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/9de14b2b-1a8e-4e62-877c-7fbdeecc04de",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "id": "9de14b2b-1a8e-4e62-877c-7fbdeecc04de",
+    "type": "recipe",
+    "version": 2,
+    "createdAt": "2026-12-24T06:54:12.018Z",
+    "updatedAt": "2026-12-24T06:54:12.027Z",
+    "data": {
+     "title": "Dal \"Tadka\" & 밥",
+     "method": " Rinse.\n\nBoil.\r\n",
+     "story": "## 할머니\n\nFrom **서울(Seoul)**에서, [here](https://example.com/dal) \\*\n\n- one\n- two",
+     "cook_time": 25,
+     "vegan": true,
+     "first_made": "2024-02-29",
+     "served_at": "2024-02-29T19:30",
+     "course": "soup",
+     "cook": "df112e01-f4bf-4075-8a0f-506236d0ef7d",
+     "photo": {
+      "url": "/pictures/cTJEVGR65KPwa1IKufXXcc8eo25lMRTb",
+      "description": "Yellow dal",
+      "width": 60,
+      "height": 40
+     }
+    },
+    "html": {
+     "story": "<h2>할머니</h2><p>From <strong>서울(Seoul)</strong>에서, <a href=\"https://example.com/dal\">here</a> *</p><ul><li>one</li><li>two</li></ul>"
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/9de14b2b-1a8e-4e62-877c-7fbdeecc04de",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/32198dd5-d524-4f5b-8955-83273015275a",
+   "token": "slm_release_every",
+   "status": 404,
+   "body": {
+    "error": {
+     "message": "Not found: there is no \"recipe\" entry with id \"32198dd5-d524-4f5b-8955-83273015275a\". It may have been deleted.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries/32198dd5-d524-4f5b-8955-83273015275a",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.course=soup",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "9de14b2b-1a8e-4e62-877c-7fbdeecc04de",
+      "type": "recipe",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.018Z",
+      "updatedAt": "2026-12-24T06:54:12.027Z",
+      "data": {
+       "title": "Dal \"Tadka\" & 밥",
+       "method": " Rinse.\n\nBoil.\r\n",
+       "story": "## 할머니\n\nFrom **서울(Seoul)**에서, [here](https://example.com/dal) \\*\n\n- one\n- two",
+       "cook_time": 25,
+       "vegan": true,
+       "first_made": "2024-02-29",
+       "served_at": "2024-02-29T19:30",
+       "course": "soup",
+       "cook": "df112e01-f4bf-4075-8a0f-506236d0ef7d",
+       "photo": {
+        "url": "/pictures/cTJEVGR65KPwa1IKufXXcc8eo25lMRTb",
+        "description": "Yellow dal",
+        "width": 60,
+        "height": 40
+       }
+      },
+      "html": {
+       "story": "<h2>할머니</h2><p>From <strong>서울(Seoul)</strong>에서, <a href=\"https://example.com/dal\">here</a> *</p><ul><li>one</li><li>two</li></ul>"
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.course=soup",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.cook_time.from=0&sort=data.cook_time",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "de78c74c-c102-4b21-86ef-ec2ed8614c13",
+      "type": "recipe",
+      "version": 1,
+      "createdAt": "2026-12-24T06:54:12.021Z",
+      "updatedAt": "2026-12-24T06:54:12.021Z",
+      "data": {
+       "title": "Only a title",
+       "method": null,
+       "story": null,
+       "cook_time": 0,
+       "vegan": false,
+       "first_made": null,
+       "served_at": null,
+       "course": null,
+       "cook": null,
+       "photo": null
+      },
+      "html": {
+       "story": null
+      }
+     },
+     {
+      "id": "9de14b2b-1a8e-4e62-877c-7fbdeecc04de",
+      "type": "recipe",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.018Z",
+      "updatedAt": "2026-12-24T06:54:12.027Z",
+      "data": {
+       "title": "Dal \"Tadka\" & 밥",
+       "method": " Rinse.\n\nBoil.\r\n",
+       "story": "## 할머니\n\nFrom **서울(Seoul)**에서, [here](https://example.com/dal) \\*\n\n- one\n- two",
+       "cook_time": 25,
+       "vegan": true,
+       "first_made": "2024-02-29",
+       "served_at": "2024-02-29T19:30",
+       "course": "soup",
+       "cook": "df112e01-f4bf-4075-8a0f-506236d0ef7d",
+       "photo": {
+        "url": "/pictures/cTJEVGR65KPwa1IKufXXcc8eo25lMRTb",
+        "description": "Yellow dal",
+        "width": 60,
+        "height": 40
+       }
+      },
+      "html": {
+       "story": "<h2>할머니</h2><p>From <strong>서울(Seoul)</strong>에서, <a href=\"https://example.com/dal\">here</a> *</p><ul><li>one</li><li>two</li></ul>"
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/recipe/entries?data.cook_time.from=0&sort=data.cook_time",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"recipe\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  },
+  {
+   "url": "/api/types/story/entries",
+   "token": "slm_release_every",
+   "status": 200,
+   "body": {
+    "entries": [
+     {
+      "id": "2f129401-9fdf-4662-8306-311419ef0b44",
+      "type": "story",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.521Z",
+      "updatedAt": "2026-12-24T06:54:12.521Z",
+      "data": {
+       "title": "Out too",
+       "body": "2\\*3\\*4\n\n\\# not a heading",
+       "photo": null
+      },
+      "html": {
+       "body": "<p>2*3*4</p><p># not a heading</p>"
+      }
+     },
+     {
+      "id": "52d1c86b-fc51-4608-9add-5dec12014ed7",
+      "type": "story",
+      "version": 2,
+      "createdAt": "2026-12-24T06:54:12.519Z",
+      "updatedAt": "2026-12-24T06:54:12.519Z",
+      "data": {
+       "title": "Out",
+       "body": "2\\*3\\*4\n\n\\# not a heading",
+       "photo": null
+      },
+      "html": {
+       "body": "<p>2*3*4</p><p># not a heading</p>"
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "url": "/api/types/story/entries",
+   "token": "slm_release_people",
+   "status": 403,
+   "body": {
+    "error": {
+     "message": "This token can't open \"story\". Make a token with that type ticked.",
+     "fields": []
+    }
+   }
+  }
+ ]
+}
