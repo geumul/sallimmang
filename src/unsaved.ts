@@ -25,8 +25,9 @@ if (form) {
   else window.addEventListener('load', snapshot, { once: true });
 
   // Any press that sends the form is the answer, so it isn't asked again. A form that's refused comes back as a new page anyway.
-  form.addEventListener('submit', () => {
-    saving = true;
+  // On window, so it runs after the form's own listeners: a script that stops the send (names.ts, with a name half typed) isn't a save.
+  window.addEventListener('submit', (event) => {
+    if (event.target === form && !event.defaultPrevented) saving = true;
   });
 
   // Back to a page the browser kept (Save, then Back): it's not a submit any more. The start stays what the page first loaded

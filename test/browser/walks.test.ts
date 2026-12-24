@@ -885,3 +885,27 @@ test('logged out with a name picked, Back still has it', async (t) => {
   await press(page, 'Add entry');
   assert.deepEqual(bookings(), [{ title: null, cook: ids.get('Cook 7') }]);
 });
+
+// Half a name typed in a box with many to pick from, then Add entry: names.ts stops the send, so nothing is saved and leaving asks (#310).
+test('a half-typed name stopped by the box is not a save, so leaving still asks', async (t) => {
+  const { path, bookings } = cooks(30);
+  const { page } = await open(t, path);
+  await logIn(page);
+  const asked: string[] = [];
+  let answer: 'accept' | 'dismiss' = 'dismiss';
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    if (answer === 'accept') void dialog.accept();
+    else void dialog.dismiss();
+  });
+  await page.goto('/admin/types/booking/entries/new');
+  await page.fill('[name=f_title]', 'Supper');
+  await page.getByPlaceholder('Type part of a name').fill('Cook 2');
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(bookings(), []);
+  answer = 'accept';
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  assert.deepEqual(bookings(), []);
+});
