@@ -459,9 +459,14 @@ const SCHEMA_12 = `
 CREATE INDEX entry_saved_by_person ON entry (saved_by_person, seq);
 `;
 
+// Earlier saves by who made them, for a person's page (#317). It holds all the query reads, so no save's data is touched.
+const SCHEMA_13 = `
+CREATE INDEX past_saved_by_person ON past (saved_by_person, updated, entry, type);
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = {
