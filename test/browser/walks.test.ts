@@ -1594,6 +1594,9 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
     await route.continue();
   });
   await page.locator('.picturing input').setInputFiles(photo);
+  // While it goes up the line under the buttons says which one, and the box says the originals aren't kept.
+  await page.locator('.picture-adding').filter({ hasText: 'Adding boat.jpg…' }).waitFor();
+  assert.ok(await page.locator('.originals').isVisible());
   // Held back: the page doesn't load, so it's a click, not a press that waits for one.
   await page.getByRole('button', { name: 'Save entry', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'still being added' }).waitFor();

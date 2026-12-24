@@ -215,6 +215,10 @@ figure { margin: 1rem 0; }
 .tools .address [role=alert] { flex-basis: 100%; border: 0; padding: 0; margin: 0; color: var(--danger); }
 .rich .pasted { margin: 0; padding: 0; border: 0; }
 .rich .pasted:not(:empty) { margin-top: 0.25rem; }
+.rich .picture-wrong { display: block; margin: 0; padding: 0; border: 0; color: var(--danger); }
+.rich .picture-wrong:not(:empty) { margin-top: 0.25rem; }
+.rich .picture-adding { display: block; color: var(--muted); }
+.rich .originals { color: var(--muted); font-size: 0.9rem; }
 .sheet .rich span[id$=-error] { display: block; }
 .rich span[id$=-marks] { color: var(--muted); font-size: 0.9rem; }
 /* A date box, and the month that calendar.ts puts under it. */

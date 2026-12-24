@@ -1151,7 +1151,7 @@ ${(failure.lost ?? []).map(
 const WRITTEN = 'Write **bold**, *italic* and [words](address) for a link. At the start of a line: ## for a heading, ### for a smaller one, - for a list, 1. for a numbered list, > for a quote. To show a *, [, ] or \\ itself, put a \\ in front of it.';
 const MARKS = `Links and formatting in a paste are lost here. Turn on JavaScript to keep them. ${WRITTEN}`;
 // Under a text with a picture in it (#180), which box.ts leaves as it is, with a script or without one.
-const WITH_PICTURE = `A line starting with ![ is a picture. You can move it or delete it, but leave the rest of the line as it is. There are no buttons for a text with a picture in it yet. ${WRITTEN}`;
+const WITH_PICTURE = `A line starting with ![ is a picture. You can move it or delete it, but leave the rest of the line as it is. Adding one needs JavaScript. ${WRITTEN}`;
 const FORMATS: Record<string, string | undefined> = {
   date: 'Write it year-month-day, like 2026-12-24.',
   date_time: 'Write it year-month-day hour:minute, like 2026-12-24 19:00.',

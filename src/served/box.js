@@ -337,7 +337,7 @@ const PICTURES_IN_TEXT = 200;
 const HELD_LONG = 20 * 60 * 60 * 1000;
 const WAIT = "A picture is still being added. Press Save when it's there.";
 // Once the last one is there after Save waited for it, Save is pressed again. Said in place of WAIT.
-const THERE = 'The picture is there now. Press Save again to keep it.';
+const THERE = 'The picture is there now. Nothing\'s saved yet: press Save again.';
 // Copy for when the answer isn't the server's: a page from nginx, or none while it restarts. Yusra's line.
 const NOT_HERE = "That picture wasn't added. It didn't get through. Check you're online and pick it again. If it keeps happening, tell whoever runs sallimmang.";
 
@@ -418,7 +418,7 @@ function boxFor(area                     )       {
   tools.className = 'tools';
   tools.innerHTML = html`<div role="toolbar" aria-labelledby="${label.id}">${TOOLS.map(([tool, name]) => html`<button type="button" data-tool="${tool}" ${tool === 'link' ? html`aria-expanded` : html`aria-pressed`}="false" tabindex="${tool === 'h3' ? 0 : -1}">${name}</button>`)} <button type="button" data-do="picture" tabindex="-1">Add picture</button></div>
 <div class="address" hidden><label for="${id}-address">Address</label> <input type="text" inputmode="url" id="${id}-address" aria-describedby="${id}-wrong"> <button type="button" data-do="add">Add link</button> <button type="button" data-do="remove">Remove link</button> <span id="${id}-wrong" role="alert"></span></div>
-<div class="picturing"><input type="file" accept="image/jpeg,image/png,image/webp" hidden> <span class="picture-wrong" role="alert"></span></div>
+<div class="picturing"><input type="file" accept="image/jpeg,image/png,image/webp" hidden> <span class="picture-adding" role="status"></span> <span class="picture-wrong" role="alert"></span></div>
 <div class="pasted" role="status"></div>`.toString();
   const buttons = new Map([...tools.querySelectorAll                   ('[data-tool]')].map((button) => [button.dataset['tool']        , button]));
   const row = tools.querySelector             ('.address') ;
@@ -429,6 +429,11 @@ function boxFor(area                     )       {
   const addPicture = tools.querySelector                   ('[data-do="picture"]') ;
   const pictureFile = tools.querySelector                  ('.picturing input') ;
   const pictureWrong = tools.querySelector             ('.picture-wrong') ;
+  const pictureAdding = tools.querySelector             ('.picture-adding') ;
+  // The line under the buttons says which one is going up; a picture that's there or refused takes it away.
+  const originals = document.createElement('p');
+  originals.className = 'originals';
+  originals.textContent = 'Pictures are made smaller and where they were taken is removed. Keep your originals. Anyone with a picture\'s address can see it.';
 
   // Where the caret was last in this box: a button, or the address, takes the keyboard away from it.
   let last                   ;
@@ -960,12 +965,14 @@ function boxFor(area                     )       {
   // Counted from the moment it starts, so Save can see it's still going up.
   const hold = async (file      )                  => {
     inFlight++;
+    pictureAdding.textContent = `Adding ${file.name}…`;
     try {
       const id = await sendOne(file);
       heldFiles.set(id, { file, at: Date.now() });
       return id;
     } finally {
       inFlight--;
+      if (inFlight === 0) pictureAdding.textContent = '';
     }
   };
   const insertCard = (id        ) => {
@@ -1050,6 +1057,7 @@ function boxFor(area                     )       {
   };
   // A box with no route (a page from before this) has no button: there's nowhere to send a picture.
   addPicture.hidden = route === '';
+  originals.hidden = route === '';
   addPicture.addEventListener('click', () => pictureFile.click());
   pictureFile.addEventListener('change', () => void pickPicture());
 
@@ -1072,6 +1080,7 @@ function boxFor(area                     )       {
   if (marks) marks.hidden = true;
   place();
   box.before(tools);
+  box.after(originals);
   // The buttons stay on the screen, and the line that's typed in mustn't end up behind them.
   new ResizeObserver(() => {
     const heights = [...document.querySelectorAll             ('.tools')].map((bar) => bar.offsetHeight);
