@@ -1,4 +1,4 @@
-// The scripts the admin has, as they're sent to a browser: box.ts (#209) and what it imports, and calendar.ts (#238), with the
+// The scripts the admin has, as they're sent to a browser: box.ts (#209) and what it imports, calendar.ts and names.ts (#238), with the
 // types taken off. They're
 // made once and kept in src/served, because what Node has for it still calls itself experimental, in the log, at every start.
 // A test says when they're behind; `node src/script.ts` makes them again.
@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
-const SERVED = ['box', 'rich-text', 'html', 'calendar'] as const;
+const SERVED = ['box', 'rich-text', 'html', 'calendar', 'names'] as const;
 
 const file = (name: string) => new URL(`./served/${name}.js`, import.meta.url);
 
@@ -17,6 +17,7 @@ export const files: ReadonlyMap<string, string> = new Map(SERVED.map((name) => [
 export const SCRIPT_MARK = createHash('sha256').update([...files.values()].join('\n')).digest('hex').slice(0, 12);
 export const BOX_SCRIPT = `/admin/script/${SCRIPT_MARK}/box.js`;
 export const CALENDAR_SCRIPT = `/admin/script/${SCRIPT_MARK}/calendar.js`;
+export const NAMES_SCRIPT = `/admin/script/${SCRIPT_MARK}/names.js`;
 
 export function made(name: string): string {
   const source = readFileSync(new URL(`./${name.replace(/\.js$/, '.ts')}`, import.meta.url), 'utf8');

@@ -333,7 +333,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Ticking it where two entries have the same value, once the ends are taken off**
 
-> "Web address" can't be "No two the same" yet: 2 entries have a value that another one has too. Change them, then tick it. "budget": 2 entries
+> "Web address" can't be "No two the same" yet: 2 entries have a value that another one has too. Change them, then tick it.
+
+**Bringing back an entry whose web address another one holds now**
+
+> "Web address" was "budget", which another Article has now: Budget. Change it here, or change that one first.
 
 ## Admin: the settings of a field
 

@@ -51,6 +51,7 @@ const DOORS = {
     'GET /types/:key/export.csv',
     'GET /pictures/:id',
     'GET /script/:mark/:file',
+    'GET /types/:key/names',
   ],
   owner: [
     'GET /new-type',

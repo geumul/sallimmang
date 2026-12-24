@@ -17,7 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { buildApp } from '../src/app.ts';
-import { createEntry, deleteEntry, updateEntry } from '../src/entries.ts';
+import { createEntry, deleteEntry, doubledRefusal, updateEntry } from '../src/entries.ts';
 import { listenErrorMessage } from '../src/listen-error.ts';
 import { markOf } from '../src/marks.ts';
 import { BUSY } from '../src/store-copy.ts';
@@ -396,6 +396,19 @@ async function collect(t: TestContext): Promise<string> {
     });
     assert.ok(!tick.ok);
     say('Ticking it where two entries have the same value, once the ends are taken off', tick.ok ? '' : tick.message);
+    // Bringing back a removed entry whose value another one holds now (#219). Its own world: the ticked field has to exist.
+    const { store: later } = await world(t);
+    assert.ok(createType(later, { label: 'Article', fields }).ok);
+    assert.ok(
+      changeType(later, 'article', {
+        version: 1,
+        label: 'Article',
+        fields: [{ ...fields[0]!, from: 'title' }, { ...fields[1]!, from: 'web_address', unique: true }],
+      }).ok,
+    );
+    assert.ok(createEntry(later, 'article', { title: 'Budget', web_address: 'budget' }).ok);
+    const held = doubledRefusal(later, later.getType('article')!, { title: 'Back', web_address: 'budget' }, undefined, { title: 'Back', web_address: 'budget' });
+    say('Bringing back an entry whose web address another one holds now', held?.ok === false && 'fields' in held ? held.fields[0]!.message : '');
   }
 
   section('Admin: the settings of a field');
