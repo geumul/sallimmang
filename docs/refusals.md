@@ -822,6 +822,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Publish or throw away the newer changes first.
 
+**Unticking publishing while something is unpublished**
+
+> 1 entry of "Recipe" is unpublished. Publish it or delete it first.
+>
+> These entries are in the way (each opens in a new tab):
+>
+> \[the entries, by name, as links\]
+
 **Saving from a page opened before publishing was turned off**
 
 > Not saved. Publishing was turned off for Recipe while you had this open, so saving now goes straight to apps. Press Save entry if that's what you want.
@@ -1221,6 +1229,22 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > A choice of "Course" needs a name. Give it one, like Soup, or remove the choice.
 
+**Reading an unpublished entry**
+
+> Not read: the "recipe" entry with id "ID" is unpublished. It's still there, so don't add it again. Once somebody publishes it in the admin, a script can read and change it as before.
+
+**The same with a read token**
+
+> Not found: there is no "recipe" entry with id "ID". It may have been deleted.
+
+**Changing an unpublished entry**
+
+> Not saved: the "recipe" entry with id "ID" is unpublished. It's still there, so don't add it again. Once somebody publishes it in the admin, a script can read and change it as before.
+
+**Deleting an unpublished entry**
+
+> Not deleted: the "recipe" entry with id "ID" is unpublished. It's still there, so don't add it again. Once somebody publishes it in the admin, a script can read and change it as before.
+
 **A change without the version**
 
 > Not saved: send "version", the whole number from the entry you read, like { "version": 3, "data": { … } }.
@@ -1493,7 +1517,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 15); this one understands schema 14. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 16); this one understands schema 15. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
 
 ## Copying the file
 

@@ -644,6 +644,10 @@ async function collect(t: TestContext): Promise<string> {
     say('Bringing back over a newer change to the same box', await admin('POST', `${url}/bring-back`, { form: { v: String(thrown) } }));
     store.removeWaiting(soup.id);
     const type = store.getType('recipe')!;
+    const there2 = store.getType('recipe')!;
+    store.markUnpublished(soup.id, 'admin');
+    say('Unticking publishing while something is unpublished', await admin('POST', '/admin/types/recipe', { form: { version: String(there2.version), type_label: 'Recipe', keep_title: 'on', label_title: 'Title', kind_title: 'text', keep_minutes: 'on', label_minutes: 'Minutes', kind_minutes: 'number' } }));
+    store.removeUnpublished(soup.id);
     store.updateType('recipe', { label: type.label, fields: type.fields, publishing: false });
     say('Saving from a page opened before publishing was turned off', await admin('POST', url, { form: sent() }));
   }
@@ -878,6 +882,13 @@ async function collect(t: TestContext): Promise<string> {
     const cleared = createType(store, { label: 'Snack', fields: [{ label: 'Course', kind: 'choice', required: false, choices: [{ label: ' ' }] }] });
     assert.equal(cleared.ok, false);
     say('A choice with its name cleared', cleared.ok ? '' : cleared.message);
+    // Nothing makes an entry unpublished without publishing on, but what the API says of one doesn't ask.
+    store.markUnpublished(entry.id, 'admin');
+    say('Reading an unpublished entry', await api('GET', one));
+    say('The same with a read token', await api('GET', one, { token: reader }));
+    say('Changing an unpublished entry', await api('PATCH', one, { body: { version: 1, data: {} } }));
+    say('Deleting an unpublished entry', await api('DELETE', `${one}?version=1`));
+    store.removeUnpublished(entry.id);
     say('A change without the version', await api('PATCH', one, { body: { data: {} } }));
     say('A change with an old version', await api('PATCH', one, { body: { version: 0, data: {} } }));
     say('A delete without the version', await api('DELETE', one));
@@ -1006,7 +1017,7 @@ async function collect(t: TestContext): Promise<string> {
     holder.close();
     say(
       'The database is from a newer sallimmang',
-      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 15') }),
+      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 16') }),
     );
   }
 

@@ -61,8 +61,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     in a text holds nothing. It belongs to one field of one entry, the first that saves it, and another that saves it gets a
     copy, if whoever sends it can open the type it's from. `picture_copy` says what a copy was made from, so the same sent again
     gets the same copy. It's gone for good when neither that entry nor anything in `past` or `waiting` holds it, or a day after
-    it was picked and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's there, a field
-    that isn't removed, holding that id. Nothing stores it.
+    it was picked and never saved. Whether `/pictures/<id>` answers is looked up each time: an entry that's there and
+    not unpublished (rule 18), a field that isn't removed, holding that id. Nothing stores it.
 15. A person (#132) is never deleted, only taken out, and their name stays taken. What they saved holds their id, so a new
     name is new everywhere. A name is compared folded (`foldName`), and that's stored: changing how means doing every
     file again. Passwords, links and logins are in the file as hashes, passwords slow ones with their settings. A copy
@@ -99,6 +99,11 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 
     Outside the admin one thing reads `waiting`: a preview token (#248), and only through `preview.ts`. It gets what Publish would send,
     stored nowhere, and `unpublished` when that isn't what's out. It never writes, and never from a web page.
+
+    An entry taken off the site (#295) stays in `entry` and has a mark in `unpublished`. Nothing marked goes out, so
+    every way out asks for the mark: the API by id, in lists, in filters on a pick and in the box of a pick, where it reads
+    as `null`, and pictures. A preview token alone gets it. Only `publish()` takes a mark off, and what points at the entry
+    gets a new version then, like an entry that changes (rule 12): it reads differently, and a save of the `null` mustn't land.
 
 ## Rules for the code
 

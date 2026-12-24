@@ -193,13 +193,28 @@ export function saveWaiting(
   });
 }
 
-// `seen` is what the page showed: the version of what's waiting, and of the entry if it's been published before. Stricter
-// than a Save on purpose: if either has moved, somebody would send out what they haven't looked at.
+// Takes an entry off the site (#295): apps stop getting it, and it stays as it is, to edit. Nothing on it changes, and
+// what points at it doesn't stop this. Only `publish` puts it back. `already`: somebody did, and `getUnpublished` says who.
+export function unpublish(store: Store, typeKey: string, id: string, by: Writer | null = null): { ok: true; already: boolean } | Refused {
+  return store.transaction((): { ok: true; already: boolean } | Refused => {
+    const found = publishingType(store, typeKey);
+    if (!found.ok) return found;
+    if (!store.getEntry(typeKey, id)) return { ok: false, reason: 'no-entry' };
+    return { ok: true, already: !store.markUnpublished(id, by) };
+  });
+}
+
+// What the page showed: the version of what's waiting, 0 for nothing, of the entry if it's been published before, and the
+// `n` of its mark if it showed that it's unpublished.
+export type Seen = { waiting: number; entry?: number; unpublished?: number };
+
+// Stricter than a Save on purpose: if any of `seen` has moved, somebody would send out what they haven't looked at. An
+// unpublished entry goes back by this and nothing else, with or without something waiting.
 export function publish(
   store: Store,
   typeKey: string,
   id: string,
-  seen: { waiting: number; entry?: number },
+  seen: Seen,
   by: Writer | null = null,
 ): Kept {
   return store.transaction((): Kept => {
@@ -207,10 +222,13 @@ export function publish(
     if (!found.ok) return found;
     const { type } = found;
     const waiting = store.getWaiting(typeKey, id);
-    if (!waiting) return { ok: false, reason: 'nothing-waiting' };
     const entry = store.getEntry(typeKey, id);
-    if (!entry && !waiting.isNew) return { ok: false, reason: 'no-entry' };
-    if (waiting.version !== seen.waiting || entry?.version !== seen.entry) return { ok: false, reason: 'stale' };
+    const mark = store.getUnpublished(id);
+    if (!waiting && !(entry && mark)) return { ok: false, reason: 'nothing-waiting' };
+    if (!entry && !waiting?.isNew) return { ok: false, reason: 'no-entry' };
+    if ((waiting?.version ?? 0) !== seen.waiting || entry?.version !== seen.entry || mark?.n !== seen.unpublished) {
+      return { ok: false, reason: 'stale' };
+    }
 
     const live = entry?.data ?? {};
     const sent: Data = {};
@@ -218,10 +236,10 @@ export function publish(
     // published stays.
     const carried: Data = {};
     const clashes: string[] = [];
-    for (const [key, value] of Object.entries(waiting.data)) {
+    for (const [key, value] of Object.entries(waiting?.data ?? {})) {
       if (same(value, at(live, key))) continue;
       const field = type.fields.find((one) => one.key === key)!;
-      if (valueMark(at(live, key)) !== waiting.was[key]!.mark) {
+      if (valueMark(at(live, key)) !== waiting!.was[key]!.mark) {
         if (!field.hidden) clashes.push(key);
       } else if (!field.hidden) sent[key] = value;
       else if (field.kind !== 'reference' || value === null || store.getEntry(field.target!, value as string)) carried[key] = value;
@@ -256,6 +274,7 @@ export function publish(
 
     // First, so that the id is free for a new one.
     store.removeWaiting(id);
+    store.removeUnpublished(id);
     const data = { ...result.data, ...carried };
     if (!entry) return { ok: true, id: store.createEntry(typeKey, data, id, by).id };
     const written = store.updateEntry(typeKey, id, entry.version, data, by);
@@ -280,8 +299,7 @@ class TakenBack {
   }
 }
 
-// Publish on the form is what was typed saved, and then published, or neither. `seen` is what the page came with, 0 for
-// nothing waiting. It's compared before the save moves it: publishing the version a save hands back would send out what
+// Publish on the form is what was typed saved, and then published, or neither. `seen` is what the page came with. It's compared before the save moves it: publishing the version a save hands back would send out what
 // somebody else saved while the page was open.
 export function saveAndPublish(
   store: Store,
@@ -290,7 +308,7 @@ export function saveAndPublish(
   boxes: readonly WaitingBox[],
   shownOf: (entry: Entry) => Map<string, string>,
   // No `entry` for a new one, which has never been published.
-  seen: { waiting: number; entry?: number },
+  seen: Seen,
   by: Writer | null = null,
 ): Sent {
   try {
@@ -299,9 +317,9 @@ export function saveAndPublish(
       const saved = saveWaiting(store, typeKey, id, boxes, shownOf, by);
       if (!saved.ok) return saved;
       // Published already, say by a second press: nothing to look over.
-      if (!saved.waiting) return { ok: true, already: true };
+      if (!saved.waiting && !store.getUnpublished(id)) return { ok: true, already: true };
       if (moved) throw new TakenBack({ ok: false, reason: 'stale' });
-      const done = publish(store, typeKey, id, { waiting: saved.waiting.version, entry: seen.entry }, by);
+      const done = publish(store, typeKey, id, { ...seen, waiting: saved.waiting?.version ?? 0 }, by);
       if (!done.ok) throw new TakenBack(done.reason === 'clash' ? { ...done, reason: 'apps-clash' } : done);
       return { ok: true, already: false };
     });
