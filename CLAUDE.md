@@ -100,10 +100,14 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     Outside the admin one thing reads `waiting`: a preview token (#248), and only through `preview.ts`. It gets what Publish would send,
     stored nowhere, and `unpublished` when that isn't what's out. It never writes, and never from a web page.
 
-    An entry taken off the site (#295) stays in `entry` and has a mark in `unpublished`. Nothing marked goes out, so
+    An entry taken off the site (#295) stays in `entry` and has a mark in `unpublished`. One that was deleted gets a mark when it's
+    brought back, whoever deleted it and whenever. Nothing marked goes out, so
     every way out asks for the mark: the API by id, in lists, in filters on a pick and in the box of a pick, where it reads
     as `null`, and pictures. A preview token alone gets it. Only `publish()` takes a mark off, and what points at the entry
     gets a new version then, like an entry that changes (rule 12): it reads differently, and a save of the `null` mustn't land.
+    `publish()` is only called for a marked one from the page that asks, never from the form, and what a person types or puts
+    back on it waits. A page that says apps don't get something sends the mark back (`u`), so it can't put on the site what it
+    said it wouldn't.
 
 ## Rules for the code
 

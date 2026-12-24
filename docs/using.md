@@ -47,17 +47,31 @@ The first page of the admin has a box that looks in every type at once, by words
 than 20 entries has a box on its list too. What has the words in its title comes first, then the rest. There you can also narrow the list, if the type has something to narrow by:
 to everything by one writer, say, to one choice, or from one day to another.
 
+## Take something off the site
+
+This is for a type that lets people save without publishing. On the entry's page choose **Unpublish**. Apps stop getting it and
+its pictures at once, and nothing is lost: it's all still there to edit. A page your site has already built or saved may still
+show it, so look.
+
+What points at it stays as it is, but apps get that box empty until it's back. The page that asks lists those first.
+
+What you change on it is saved and not published, like any change. **Publish** puts it back, with those changes, and asks
+first, so nobody does it by fixing a typo.
+
 ## Get a deleted entry back
 
 A deleted entry is kept for 30 days, whether a person or a script deleted it. At the end of its type's list of entries,
 choose **Deleted entries**, open it, and press **Bring back**. If the type has changed since and the entry doesn't
 fit any more, you get its form with what to put right. **Delete for good** takes it out at once.
 
+On a type that lets people save without publishing, it's not published when it's back: apps don't get it until you press
+**Publish**.
+
 ## Go back to an earlier save
 
 When a person or a script saves over an entry, what was there is kept. On the entry's page choose **Earlier saves**, open
 one to see what has changed since, and press **Put these values back**. That's a save like any other, so you can go back
-from it too.
+from it too. On an unpublished entry they wait for **Publish**.
 
 The last 20 are kept, however old they are, and for 30 days what was there at the start of each day (days are UTC), so a
 script saving in a loop doesn't push out what was there before it. It's one entry at a time: there is no button to undo
