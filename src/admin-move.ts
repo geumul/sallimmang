@@ -14,8 +14,9 @@ import type { WordIndex } from './word-index.ts';
 // A draft has none: nothing that's out points at it.
 export function moveLinkOf(store: Store, type: TypeRecord, entry: Entry): string | undefined {
   if (entry.version === 0) return undefined;
+  const off = new Set(store.unpublishedIds(type.key));
   for (const other of store.allEntries(type.key)) {
-    if (other.id !== entry.id) return `/admin/types/${type.key}/entries/${entry.id}/move`;
+    if (other.id !== entry.id && !off.has(other.id)) return `/admin/types/${type.key}/entries/${entry.id}/move`;
   }
   return undefined;
 }
@@ -28,7 +29,7 @@ export function labelsOf(store: Store, type: TypeRecord, from: Entry, to: Entry)
 
 // A user's entry is out now, so the move changes what apps get.
 function isOut(store: Store, user: User): boolean {
-  return store.getEntry(user.type, user.id) !== undefined;
+  return store.getEntry(user.type, user.id) !== undefined && store.getUnpublished(user.id) === undefined;
 }
 
 // Changes waiting on a user, whatever they are: a title nobody has published yet won't go out with the move either, and
@@ -54,13 +55,15 @@ export async function movePickPage(
   const base = `/admin/types/${type.key}/entries/${entry.id}`;
   const many = store.countEntries(type.key) > DROPDOWN_MOST;
   const find = typed?.trim() ?? '';
+  // Apps would get every box that's moved to an unpublished one empty (#295).
+  const off = new Set(store.unpublishedIds(type.key));
   let options: { id: string; name: string }[] = [];
   let more = false;
   if (!many) {
-    options = pickerOptions(store, type, store.allEntries(type.key)).filter(({ id }) => id !== entry.id);
+    options = pickerOptions(store, type, store.allEntries(type.key)).filter(({ id }) => id !== entry.id && !off.has(id));
   } else if (find !== '') {
     const result = await namesToPick(store, type, find, { unpublished: false, index });
-    options = (result?.found ?? []).filter(({ id }) => id !== entry.id);
+    options = (result?.found ?? []).filter(({ id }) => id !== entry.id && !off.has(id));
     more = result?.more ?? false;
   }
   const choose =

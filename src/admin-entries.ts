@@ -25,6 +25,7 @@ import { SEARCH_LONGEST, titlesFirst, type SearchPage } from './search.ts';
 import { deletedList } from './admin-deleted.ts';
 import { savesList, appsLine, type Apps } from './admin-saves.ts';
 import { bringBackForm, waitingList } from './admin-waiting.ts';
+import type { Off } from './admin-unpublish.ts';
 import { boxText, boxValue, pictureBox, pictureIn, pictureShown, sentBox, storedBox, underLabel, type Shot } from './admin-picture.ts';
 import { narrowedLine, narrowedTitle, narrowForm, dayOf, pointingLines, type Narrowed, type Pointing } from './admin-narrow.ts';
 import { everywhere } from './admin-everything.ts';
@@ -90,6 +91,10 @@ export type Publishing = {
   boxes: ReadonlyMap<string, { live: string; by: Saver; own: boolean }>;
   // Set for an entry that's saved and was never published: apps get nothing of it (#201). Who changed it last.
   neverOut?: { by: string };
+  // Set while it's unpublished (#295): apps get nothing of it, and `apps` is what they got last.
+  off?: Off;
+  // The mark the page was opened on, sent back as `u`. It can be another than `off`'s on a page that's handed back.
+  saw?: string;
 };
 
 // The clash screen as a form sent it back, so a pick survives whatever hands the form back (clause 7). Undefined when no
@@ -642,13 +647,14 @@ export type Listed = {
   details: readonly (readonly [string, string][])[];
   // On a type with publishing on: which of these have changes that aren't published, and what's waiting where somebody looked. A new
   // one that was never published has no version.
-  waiting: { here: ReadonlySet<string>; lines: ReadonlyMap<string, string> };
+  // `off` are the unpublished ones (#295).
+  waiting: { here: ReadonlySet<string>; lines: ReadonlyMap<string, string>; off: ReadonlySet<string> };
 };
 
 // `by` is the field with a day that they're in order of.
 export function entryRows(type: TypeRecord, { entries, names, details, waiting }: Listed, by?: FieldDef): Html {
   return html`<ul class="rows" role="list">${entries.map(
-    (entry, i) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">${by ? dayOf(by, entry.data) : html`saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>`}${entry.version === 0 ? ', not published' : waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
+    (entry, i) => html`<li><a href="/admin/types/${type.key}/entries/${entry.id}"><b>${names[i]!}</b><span class="hush">, </span><span class="when">${by ? dayOf(by, entry.data) : html`saved <time datetime="${entry.updatedAt}">${personTime(entry.updatedAt)}</time>`}${entry.version === 0 ? ', not published' : waiting.off.has(entry.id) ? ', unpublished' : waiting.here.has(entry.id) ? ', changes not published' : ''}</span></a>${
       details[i]!.length === 0 ? '' : html`<p>${details[i]!.map(([label, text], j) => html`${j > 0 ? ' · ' : ''}${label}: ${text}`)}</p>`
     }${waiting.lines.has(entry.id) ? html`<p>${waiting.lines.get(entry.id)!}</p>` : ''}</li>`,
   )}</ul>`;
@@ -850,13 +856,33 @@ export const BACK = {
   unpublished: 'Saved, not published.',
   published: 'Published.',
   same: 'Nothing to publish. Apps already get what you see.',
+  // For an unpublished entry (#295). `already` has the mark in it, and is said in notice().
+  off: "Unpublished. Apps don't get it now. Check your site, in case it kept a copy.",
+  offAlready: 'It was unpublished already.',
+  nowOff: "Brought back. Apps don't get it until you publish it.",
+  putOff: "Put back, not published. Apps don't get it until you press Publish.",
+  nothingOff: "Nothing to bring back. It's all here already.",
+  sameOff: "Nothing new to save. Apps still don't get it.",
+  again: 'It was published again after you opened this page, so apps get it now.',
+  againSaved: 'It was published again after you opened this page, so apps get it now. Your changes are saved, not published.',
 };
+
+// What's said on the way back to an entry, as it is by then: the address stays when somebody reloads the page.
+const WHILE_OFF: Partial<Record<keyof typeof BACK, keyof typeof BACK>> = { now: 'nowOff', put: 'putOff', nothing: 'nothingOff', same: 'sameOff' };
+export function backSaid(back: string | undefined, { off, waiting }: { off: boolean; waiting: boolean }): keyof typeof BACK | undefined {
+  if (back === undefined || !Object.hasOwn(BACK, back)) return undefined;
+  const said = back as keyof typeof BACK;
+  if (off) return WHILE_OFF[said] ?? (said === 'again' || said === 'againSaved' ? undefined : said);
+  if (said === 'off' || said === 'offAlready' || said === 'nowOff' || said === 'putOff' || said === 'nothingOff' || said === 'sameOff') return undefined;
+  return said === 'againSaved' && !waiting ? 'again' : said;
+}
 
 // The one box at the top after a save, a Back or a merge. The other person's lines are inside it, after what was said,
 // so a screen reader hears them with it (#179). With nothing saved from this page, it says so first.
 function notice(form: EntryForm): Html | '' {
   if (form.moveDone) return html`<div role="status" tabindex="-1" autofocus><p>${form.moveDone}</p></div>`;
-  const said = form.saved ? 'Saved.' : form.back ? BACK[form.back] : form.moved ? 'Nothing was saved from this page.' : undefined;
+  const off = form.publishing?.off;
+  const said = form.saved ? 'Saved.' : form.back === 'offAlready' && off ? `It was already unpublished, since ${off.since}.` : form.back ? BACK[form.back] : form.moved ? 'Nothing was saved from this page.' : undefined;
   if (said === undefined) return '';
   const back =
     form.back === 'thrown' && form.entry && form.bringable !== undefined
@@ -952,12 +978,26 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
     const box = publishing!.boxes.get(field.key);
     if (box && !box.own && box.by !== 'you') theirs.set(box.by.name, [...(theirs.get(box.by.name) ?? []), field.label]);
   }
+  const off = publishing?.off;
+  // Apps get the box of a pick that's unpublished empty (#295), now or once this is what they get.
+  const pickOff = (field: FieldDef, value: string): string | undefined => {
+    if (field.kind !== 'reference' || value === '' || !store.getUnpublished(value)) return undefined;
+    const out = entry && !off && !neverOut && !bringing && putting === undefined && textIn(publishing?.apps ?? entry.data, field.key) === value;
+    return `Unpublished: apps ${out ? 'get' : 'will get'} this box empty.`;
+  };
   const others = [...theirs].map(([name, labels]) => `${name}'s ${labels.length === 1 ? 'change' : 'changes'} to ${listed(labels)}`);
   return layout(
     heading,
     ({ owner }) => html`<h1>${heading}</h1>
 ${notice(form)}
 ${neverOut ? html`<p>Not published: apps don't have this entry yet. Last changed by ${neverOut.by}.</p>` : ''}
+${
+  !entry || !publishing || neverOut
+    ? ''
+    : off
+      ? html`<p>Unpublished since ${off.since}. Apps don't get it.</p>`
+      : html`<p>Published: apps get it. <a href="${list}/${entry.id}/unpublish">Unpublish</a></p>`
+}
 ${entry && form.threwYours ? html`<p>${form.threwYours.name} threw away your changes, <time datetime="${form.threwYours.at}">${personTime(form.threwYours.at)}</time>. You can bring them back from <a href="${savesList(type.key, entry.id)}">Earlier saves</a>.</p>` : ''}
 ${form.refusal === undefined ? '' : html`<div role="alert" tabindex="-1" autofocus><p>${form.refusal}</p></div>`}
 ${form.added ? addedLine(type, form.added, form.count!) : ''}
@@ -974,7 +1014,7 @@ ${
   finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">${save}</button>`
 }
 ${entry ? html`<input type="hidden" name="version" value="${form.version}">` : html`<input type="hidden" name="id" value="${form.newId ?? ''}">`}
-${publishing ? html`<input type="hidden" name="w" value="${publishing.waiting}">` : ''}
+${publishing ? html`<input type="hidden" name="w" value="${publishing.waiting}">${publishing.saw === undefined ? '' : html`<input type="hidden" name="u" value="${publishing.saw}">`}` : ''}
 ${
   entry && form.marks
     ? fields.flatMap((field) => {
@@ -996,8 +1036,9 @@ ${
         const who = form.clash?.by;
         const changed = kept && who !== undefined ? html`Changed by ${who === 'you' ? 'your own save' : who.name} while you had this open.` : undefined;
         const waits = publishing?.boxes.get(field.key);
-        const still = waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by);
-        const note = still ? html`${changed === undefined ? '' : html`${changed} `}${still.line}` : changed;
+        const still = waits && appsStill(store, form.pickers, field, publishing!.apps, waits.by, off !== undefined);
+        const lines = [changed, still?.line, pickOff(field, value.trim())].filter((one) => one !== undefined);
+        const note = lines.length === 0 ? undefined : html`${lines.map((one, j) => html`${j > 0 ? ' ' : ''}${one}`)}`;
         const box =
           field.kind === 'picture'
             ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
@@ -1010,11 +1051,12 @@ ${
         const liveMark = waits === undefined ? '' : html`<input type="hidden" name="l_${field.key}" value="${waits.live}">`;
         // What a clashed box is set beside: the entry as it's saved, or as apps get it.
         const beside = clashed?.apps ? { ...entry!, data: publishing!.apps } : entry;
-        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside)}${keptMark}${liveMark}`;
+        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined)}${keptMark}${liveMark}`;
       })
 }
 ${others.length > 0 ? html`<p id="also">Publishing also sends out ${listed(others)}.</p>` : ''}
 ${form.apps ? appsLine(form.apps) : ''}
+${bringing && type.publishing ? html`<p>Brought back, it isn't published.</p><input type="hidden" name="off" value="1">` : ''}
 ${form.sendsOut ? html`<p id="at-once">This was never published, and publishing is off for ${type.label} now, so bringing it back sends it to apps.</p><input type="hidden" name="live" value="1">` : ''}
 <p><button class="main"${form.apps || form.sendsOut ? html` aria-describedby="at-once"` : ''}>${bringing ? 'Save and bring back' : putting !== undefined ? 'Save and put back' : publishing ? save : entry ? 'Save entry' : 'Add entry'}</button>${
       publishing ? html` <button name="publish" value="1"${others.length > 0 ? html` aria-describedby="also"` : ''}>Publish</button>` : ''
@@ -1246,21 +1288,24 @@ ${typed ? html`</div></div>` : ''}
 // Steps, Meal and Photo: a comma between, and "and" before the last one.
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
-// Under a box that's waiting: what apps get instead. A long text is too much for one line, so it's closed under the box.
-function appsStill(store: Store, pickers: EntryForm['pickers'], field: FieldDef, apps: Data, by: Saver): { line: Html; more?: Html } {
+// Under a box that's waiting: what apps get instead, or got last from one that's unpublished (`off`). A long text is too much for one line, so it's closed under the box.
+function appsStill(store: Store, pickers: EntryForm['pickers'], field: FieldDef, apps: Data, by: Saver, off: boolean): { line: Html; more?: Html } {
   const who = by === 'you' ? 'you' : by.name;
-  const said = savedText(store, pickers, field, apps);
+  // To apps a pick that's unpublished is an empty box.
+  const pick = field.kind === 'reference' && !off && store.getUnpublished(textIn(apps, field.key)) !== undefined;
+  const said = pick ? 'empty' : savedText(store, pickers, field, apps);
   const changed = `Changed by ${who}.`;
-  if (said === 'empty') return { line: html`Apps still get nothing here. ${changed}` };
-  if (field.kind === 'picture') return { line: html`${changed} Apps still get this:<br>${said}` };
+  const stop = /[.!?…]$/.test(String(said)) ? '' : '.';
+  if (said === 'empty') return { line: html`${off ? 'Last published empty.' : 'Apps still get nothing here.'} ${changed}` };
+  if (field.kind === 'picture') return { line: html`${changed} ${off ? 'Last published as this:' : 'Apps still get this:'}<br>${said}` };
   if (field.kind === 'rich_text' || (typeof said === 'string' && (said.length > 80 || said.includes('\n')))) {
     const text = formattedIn(field, apps) ?? linesOf(String(said));
     return {
-      line: html`Apps still get the published text. ${changed}`,
-      more: html`<details><summary>Show the ${field.label} apps get</summary><div class="formatted">${text}</div></details>`,
+      line: html`${off ? '' : 'Apps still get the published text. '}${changed}`,
+      more: html`<details><summary>Show the ${field.label} ${off ? 'last published' : 'apps get'}</summary><div class="formatted">${text}</div></details>`,
     };
   }
-  return { line: html`Apps still get ${said}${/[.!?…]$/.test(String(said)) ? '' : '.'} ${changed}` };
+  return { line: html`${off ? 'Last published as' : 'Apps still get'} ${said}${stop} ${changed}` };
 }
 
 // What a field says as it's saved: a picture, a reference by name, a choice by its label, `empty` for nothing (as the
@@ -1277,7 +1322,7 @@ function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
 
 // The two answers under a clashed box: yours (the box, above) and theirs, as saved. Neither is picked until somebody picks.
 // Long text is read in a box above the answers, the answer says "the text above" (clause 3).
-function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: Clashed, saved: Entry | undefined): Html {
+function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: Clashed, saved: Entry | undefined, off: boolean): Html {
   const id = `field-${i}`;
   const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
   // Formatted text is sent as marks, like the box above, and box.ts makes both formatted: what's copied from it keeps its links.
@@ -1287,13 +1332,14 @@ function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef
   // Each answer's words sit in one span, so the radio stays beside them (a flex label would split a picture into columns).
   const { apps } = clashed;
   const yours = apps ? "The waiting one, what's in the box" : picture ? 'Yours' : "Yours, what's in the box";
-  const whose = apps ? 'What apps get' : 'Theirs';
+  const published = off ? 'What was last published' : 'What apps get';
+  const whose = apps ? published : 'Theirs';
   const theirsWords = long
     ? `${whose}: the text above`
     : picture && typeof theirs !== 'string'
       ? html`${whose}<br>${theirs}`
       : html`${whose}: ${theirs}`;
-  const label = apps ? 'What apps get' : "Theirs, as it's saved";
+  const label = apps ? published : "Theirs, as it's saved";
   const both = `To keep both, copy what you need into your box above, then pick ${apps ? 'the waiting one' : 'Yours'}.`;
   return html`<fieldset class="picks"><legend>Which ${field.label} should be ${apps ? 'kept' : 'saved'}?</legend>
 <input type="hidden" name="t_${field.key}" value="${clashed.shown}">${apps ? html`<input type="hidden" name="a_${field.key}" value="1">` : ''}

@@ -99,7 +99,7 @@ test("what's waiting is turned, and still publishes without a question", async (
   assert.equal(store.getEntry('story', thrown.id)!.data.body, '\\*\\*');
 
   assert.ok(restoreEntry(store, 'story', deleted.id, 1, {}).ok);
-  const seen = { waiting: store.getWaiting('story', deleted.id)!.version, entry: 2 };
+  const seen = { waiting: store.getWaiting('story', deleted.id)!.version, entry: 2, unpublished: store.getUnpublished(deleted.id)!.n };
   assert.ok(publish(store, 'story', deleted.id, seen).ok);
   assert.equal(store.getEntry('story', deleted.id)!.data.body, '\\*\\*\\*');
 });
@@ -217,7 +217,7 @@ for (const publishing of [false, true]) {
     const save = async (id: string, form: Record<string, string>): Promise<number> => {
       const first = await send('POST', at(id), { ...form, ...button });
       if (!publishing || first.status === 303) return first.status;
-      assert.match(first.page, /Look it over and press Publish again/);
+      assert.match(first.page, /press Publish again/i);
       return (await send('POST', at(id), { ...boxesOn(first.page), ...button })).status;
     };
     const body = (id: string) => store.getEntry('story', id)!.data.body;
