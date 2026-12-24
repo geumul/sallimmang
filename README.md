@@ -315,7 +315,7 @@ import { createServer } from 'node:http';
 
 const { SALLIMMANG = 'http://127.0.0.1:3000', PREVIEW_TOKEN, PREVIEW_LOGIN = '', PREVIEW_PORT = 4000 } = process.env;
 if (!PREVIEW_TOKEN || !/^[^:]+:.{12,}$/.test(PREVIEW_LOGIN)) {
-  throw new Error('Set PREVIEW_TOKEN, and PREVIEW_LOGIN as name:password with 12 or more letters in the password.');
+  throw new Error('Set PREVIEW_TOKEN, and PREVIEW_LOGIN as name:password with 12 or more characters in the password.');
 }
 
 const hash = (text) => createHash('sha256').update(text).digest();
@@ -364,25 +364,26 @@ createServer(async (request, response) => {
 }).listen(PREVIEW_PORT, '127.0.0.1', () => console.log(`Preview on http://127.0.0.1:${PREVIEW_PORT}/preview`));
 ```
 
-Start it in a second terminal, with your token and a password of your own.
+Start it in a second terminal, with your token, and a password of your own where it says `change-me`. It has to be 12
+characters or more: `change-me` is too short on purpose, so it can't be left in.
 
 Mac and Linux:
 
 ```
-PREVIEW_TOKEN=paste-it-here PREVIEW_LOGIN=editors:pick-a-long-one node preview.mjs
+PREVIEW_TOKEN=paste-it-here PREVIEW_LOGIN=editors:change-me node preview.mjs
 ```
 
 Windows, in PowerShell:
 
 ```
-$env:PREVIEW_TOKEN='paste-it-here'; $env:PREVIEW_LOGIN='editors:pick-a-long-one'; node preview.mjs
+$env:PREVIEW_TOKEN='paste-it-here'; $env:PREVIEW_LOGIN='editors:change-me'; node preview.mjs
 ```
 
 Change something on a recipe and press **Save, don't publish**. The long id in that page's address, right after
 `/entries/`, is the recipe's. Open `http://127.0.0.1:4000/preview?id=` with that id on the end, and log in as `editors`
 with your password.
 
-**For other people to open it** it has to be on `https`, like anything with a password. Behind the Caddy from
+**For other people to open it**, it has to be on `https`, like anything with a password. Behind the Caddy from
 [Put it on a server](#put-it-on-a-server), give it a name of its own that points at the server, such as
 `preview.example.com`, add this to `/etc/caddy/Caddyfile` and run `sudo systemctl reload caddy`:
 
