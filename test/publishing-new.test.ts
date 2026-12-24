@@ -49,7 +49,9 @@ async function shop(t: TestContext) {
   const add = async (type: string, typed: Record<string, string>, button: 'save' | 'publish' = 'save', page?: string) => {
     const sent = { ...boxesOf(page ?? (await form(type))), ...typed, ...(button === 'publish' && { publish: '1' }) };
     const done = await send('POST', `/admin/types/${type}/entries`, sent);
-    const added = done.status === 303 ? new URL(done.to, 'http://x').searchParams.get('added')! : '';
+    // Published goes on to a blank form that names it, not published to the entry's own page.
+    const to = new URL(done.status === 303 ? done.to : '/', 'http://x');
+    const added = done.status === 303 ? (to.searchParams.get('added') ?? to.pathname.split('/').at(-1)!) : '';
     return { ...done, id: added };
   };
   // Presses a button on an entry's own page.
@@ -81,7 +83,11 @@ test('added and not published: no app hears of it, by list or by id, and the adm
 
   const done = await add('dish', { f_name: 'Dal', f_price: '12' }, 'save', blank);
   assert.equal(done.status, 303);
-  assert.equal(said(await open(done.to)), 'Saved Dal. Not published. Dish has 1 entry now. <a href="' + `${DISHES}/${done.id}` + '">Open it</a>');
+  assert.equal(done.to, `${DISHES}/${done.id}?back=unpublished`);
+  const stayed = await open(done.to);
+  assert.equal(said(stayed), 'Saved, not published.');
+  assert.equal(boxesOf(stayed).f_name, 'Dal');
+  assert.match(stayed, new RegExp(`<a href="${DISHES}/new">Add another entry</a>`));
 
   assert.deepEqual(await listed('dish'), []);
   assert.equal((await api('GET', `/types/dish/entries/${done.id}`)).status, 404);
@@ -128,6 +134,7 @@ test('Publish on a new form sends it out at once, and twice makes one', async (t
   const again = await add('dish', { f_name: 'Dal' }, 'publish', blank);
   const saved = await add('dish', { f_name: 'Dal' }, 'save', blank);
   assert.deepEqual([again.id, saved.id], [first.id, first.id]);
+  assert.equal(saved.to, `${DISHES}/${first.id}?back=published`);
   assert.deepEqual([store.countEntries('dish'), store.countNewEntries('dish')], [1, 0]);
   assert.match(await open(first.to), /<p>Published Dal\. Dish has 1 entry now\./);
 });
