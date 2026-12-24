@@ -217,7 +217,8 @@ figure { margin: 1rem 0; }
 .rich .pasted:not(:empty) { margin-top: 0.25rem; }
 .rich .picture-wrong { display: block; margin: 0; padding: 0; border: 0; color: var(--danger); }
 .rich .picture-wrong:not(:empty) { margin-top: 0.25rem; }
-.rich .picture-adding { display: block; color: var(--muted); }
+.rich .picture-adding { display: block; margin: 0; padding: 0; border: 0; color: var(--muted); }
+.rich .picture-adding:not(:empty) { margin-top: 0.25rem; }
 .rich .originals { color: var(--muted); font-size: 0.9rem; }
 .sheet .rich span[id$=-error] { display: block; }
 .rich span[id$=-marks] { color: var(--muted); font-size: 0.9rem; }

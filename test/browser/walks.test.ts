@@ -1576,6 +1576,10 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
   await logIn(page);
   await page.goto(`/admin/types/article/entries/${made.id}`);
   await page.locator('input[name=f_title]').fill('The pier');
+  // Untouched, neither line under the buttons draws a box: their roles would by default.
+  for (const line of ['.picture-adding', '.picture-wrong']) {
+    assert.equal(await page.locator(line).evaluate((element) => getComputedStyle(element).borderLeftWidth), '0px', line);
+  }
 
   // A picture the server answers with a page of its own, not JSON: nothing is kept, and the box says so.
   await page.route('**/admin/types/article/fields/body/picture', (route) =>
@@ -1607,6 +1611,8 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
   await page.locator('.picture-adding .hush').filter({ hasText: 'boat.jpg added.' }).waitFor({ state: 'attached' });
   assert.equal(await page.locator('.picture-adding').evaluate((el) => el.textContent), 'boat.jpg added.');
   await page.unroute('**/admin/types/article/fields/body/picture');
+  // Save waited for it, so the box says nothing's saved yet.
+  await page.getByRole('alert').filter({ hasText: 'press Save again' }).waitFor();
 
   await press(page, 'Save entry');
   const saved = withStore(path, (store) => store.getEntry('article', made.id)!);

@@ -429,8 +429,8 @@ function boxFor(area                     )       {
   const addPicture = tools.querySelector                   ('[data-do="picture"]') ;
   const pictureFile = tools.querySelector                  ('.picturing input') ;
   const pictureWrong = tools.querySelector             ('.picture-wrong') ;
-  const pictureAdding = tools.querySelector             ('.picture-adding') ;
   // The line under the buttons says which one is going up; a picture that's there or refused takes it away.
+  const pictureAdding = tools.querySelector             ('.picture-adding') ;
   const originals = document.createElement('p');
   originals.className = 'originals';
   originals.textContent = 'Pictures are made smaller and where they were taken is removed. Keep your originals. Anyone with a picture\'s address can see it.';
@@ -1024,7 +1024,8 @@ function boxFor(area                     )       {
       spot.collapse(true);
       spot.insertNode(spot.createContextualFragment(piece));
     }
-    pictureWrong.textContent = '';
+    // Save waited for this one, so say it isn't saved yet. Anything else in the line is about another picture, and stays.
+    if (inFlight === 0 && pictureWrong.textContent === WAIT) complain(THERE);
     schedule();
   };
   const pickPicture = async () => {
