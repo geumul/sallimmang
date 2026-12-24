@@ -345,7 +345,19 @@ function boxFor(area: HTMLTextAreaElement): void {
   box.setAttribute('aria-labelledby', (label.id = `${id}-label`));
   for (const name of ['aria-invalid', 'aria-describedby']) if (area.hasAttribute(name)) box.setAttribute(name, area.getAttribute(name)!);
   if (area.required) box.setAttribute('aria-required', 'true');
-  const fill = (blocks: readonly Block[]) => (box.innerHTML = shown(blocks).toString() || '<p><br></p>');
+  // A picture with no text beside it on that side has an empty line there, so there's somewhere to type above a first one and
+  // between two. Nothing's in it, so it isn't saved.
+  const fill = (blocks: readonly Block[]) => {
+    const gap = '<p><br></p>';
+    const text = (block?: Block) => block !== undefined && block.kind !== 'picture';
+    let made = '';
+    blocks.forEach((block, i) => {
+      if (!text(blocks[i - 1]) && !text(block)) made += gap;
+      made += shown([block]).toString();
+    });
+    if (!text(blocks.at(-1))) made += gap;
+    box.innerHTML = made || gap;
+  };
   fill(read.blocks);
 
   // Nothing is written until something's changed, so a form that's only opened and saved sends back what came.
@@ -703,6 +715,15 @@ function boxFor(area: HTMLTextAreaElement): void {
   box.addEventListener('keydown', (event) => {
     // In a card Enter is not a line, nor saves the entry (which it does in a box of a form), and the marks don't apply.
     if (cardAt(event.target)) {
+      // Ctrl+A in a caption is the caption, not the article.
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && event.target instanceof HTMLElement && event.target.nodeName === 'FIGCAPTION') {
+        event.preventDefault();
+        const all = document.createRange();
+        all.selectNodeContents(event.target);
+        getSelection()!.removeAllRanges();
+        getSelection()!.addRange(all);
+        return;
+      }
       const mark = (event.ctrlKey || event.metaKey) && /^[biu]$/i.test(event.key);
       if ((event.key === 'Enter' && !(event.target instanceof HTMLButtonElement) && !event.isComposing) || mark) event.preventDefault();
       return;
@@ -718,12 +739,45 @@ function boxFor(area: HTMLTextAreaElement): void {
     event.preventDefault();
     press(tool);
   });
+  // A card leaves only by Remove picture. A delete that would reach one, or a typed letter over one, does nothing for now.
+  let removing = false;
+  const reachesCard = (inputType: string): boolean => {
+    if (inputType.startsWith('format')) return false;
+    const selection = getSelection();
+    if (!selection || selection.rangeCount === 0) return false;
+    const range = selection.getRangeAt(0);
+    const isCard = (node: Node | null | undefined) => node instanceof Element && node.matches(CARD);
+    if (!range.collapsed) return [...box.querySelectorAll(CARD)].some((card) => range.intersectsNode(card));
+    if (!inputType.startsWith('delete')) return false;
+    const edge = (node: Node, end: boolean) => {
+      const at = document.createRange();
+      at.selectNodeContents(node);
+      at.collapse(end);
+      return at;
+    };
+    let before: boolean;
+    let after: boolean;
+    if (range.startContainer === box) {
+      before = isCard(box.childNodes[range.startOffset - 1]);
+      after = isCard(box.childNodes[range.startOffset]);
+    } else {
+      const block = topOf(range.startContainer, range.startOffset);
+      // An empty line has its caret at both its ends.
+      const empty = block.textContent === '';
+      const atStart = empty || range.compareBoundaryPoints(Range.START_TO_START, edge(block, false)) === 0;
+      const atEnd = empty || range.compareBoundaryPoints(Range.END_TO_END, edge(block, true)) === 0;
+      before = atStart && isCard(block.previousSibling);
+      after = atEnd && isCard(block.nextSibling);
+    }
+    return inputType.includes('Forward') ? after : inputType.includes('Backward') ? before : before || after;
+  };
   box.addEventListener('beforeinput', (event) => {
     const { inputType } = event;
     if (cardAt(event.target)) {
       if (inputType.startsWith('format') || inputType.startsWith('insertParagraph') || inputType === 'insertLineBreak') event.preventDefault();
       return;
     }
+    if (!removing && reachesCard(inputType)) return event.preventDefault();
     // Ctrl+U, or what a phone's menu offers. There's no underline in this text.
     if (inputType.startsWith('format') && inputType !== 'formatBold' && inputType !== 'formatItalic') event.preventDefault();
     if (inputType === 'formatBold' && at(HEADINGS)) event.preventDefault();
@@ -768,18 +822,33 @@ function boxFor(area: HTMLTextAreaElement): void {
     clearTimeout(waiting);
     waiting = setTimeout(write, 200);
   };
-  // Remove takes the card out, and the caret goes where it was.
+  // Remove takes the card out, and the caret goes where it was. Cards are at the top of the box, so that's where it's put.
   box.addEventListener('click', (event) => {
     const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-remove]') : null;
     const card = button && cardAt(button);
-    if (!card) return;
+    if (!card || card.parentNode !== box) return;
     event.preventDefault();
-    const parent = card.parentNode!;
-    const index = [...parent.childNodes].indexOf(card);
-    card.remove();
+    const index = [...box.childNodes].indexOf(card);
+    // What's written, not the empty lines: a browser may take those away with the card, and that's fine.
+    const filled = () => [...box.children].filter((node) => node.textContent !== '').length;
+    const count = filled();
+    const was = box.innerHTML;
+    // As a delete, so Ctrl+Z brings it back. A browser may merge the lines around it instead: then it's put back as it was,
+    // and the card is taken out plainly.
+    const picked = document.createRange();
+    picked.selectNode(card);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(picked);
+    removing = true;
+    run('delete');
+    removing = false;
+    if (card.isConnected || filled() !== count - 1) {
+      box.innerHTML = was;
+      box.childNodes[index]?.remove();
+    }
     if (box.childNodes.length === 0) box.innerHTML = '<p><br></p>';
     const range = document.createRange();
-    range.setStart(parent, Math.min(index, parent.childNodes.length));
+    range.setStart(box, Math.min(index, box.childNodes.length));
     range.collapse(true);
     getSelection()!.removeAllRanges();
     getSelection()!.addRange(range);

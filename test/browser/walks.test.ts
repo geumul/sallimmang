@@ -1446,3 +1446,52 @@ test('a card is kept from the tools: Ctrl+B in a caption makes nothing bold, and
   const after = withStore(path, (store) => store.getEntry('article', made.id)!);
   assert.equal(after.data.body, 'Before.\n\nAfter.');
 });
+
+test('two pictures in a row: an empty line above the first and between, Delete next to a card does nothing, Ctrl+A in a caption, and Remove can be undone (#180)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    const one = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('one') });
+    const two = store.holdPicture('article', 'body', { mime: 'image/jpeg', width: 4, height: 3, bytes: Buffer.from('two') });
+    return must(createEntry(store, 'article', { title: 'Pier', body: `![a boat](picture:${one}) The harbour.\n\n![a gull](picture:${two}) Gull.` })).entry;
+  });
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const box = page.locator('.box');
+  // An empty line above the first picture and between the two, so there's a place to type.
+  assert.equal(await box.evaluate((el) => el.firstElementChild!.nodeName === 'P' && el.firstElementChild!.textContent === ''), true);
+  assert.equal(await box.locator('figure + p + figure').count(), 1);
+  assert.equal(await box.locator('figure[data-picture]').count(), 2);
+
+  // Delete at the end of a line above a card takes nothing.
+  await page.locator('.box figure').first().evaluate((el) => {
+    const before = el.previousElementSibling!;
+    const range = document.createRange();
+    range.selectNodeContents(before);
+    range.collapse(false);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await page.keyboard.press('Delete');
+  assert.equal(await box.locator('figure[data-picture]').count(), 2);
+
+  // Ctrl+A in a caption selects the caption, and typing replaces only that.
+  await box.locator('figure').first().locator('figcaption').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Dock');
+  assert.equal(await box.locator('figure').first().locator('figcaption').textContent(), 'Dock');
+  assert.equal(await box.locator('figure[data-picture]').count(), 2);
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /^!\[a boat\]\(picture:[\w-]+\) Dock\n\n!\[a gull\]\(picture:[\w-]+\) Gull\.$/);
+
+  // Removed, then Ctrl+Z brings it back, caption and all.
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.locator('.box figure').first().getByRole('button', { name: 'Remove picture', exact: true }).click();
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 1);
+  await page.locator('.box > p').last().click();
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 2);
+  assert.equal(await page.locator('.box figure').first().locator('figcaption').textContent(), 'Dock');
+});
