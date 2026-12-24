@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.ts';
 import { createEntry, restoreEntry, updateEntry } from '../src/entries.ts';
+import { publish, bringBack } from '../src/publishing.ts';
 import { linkFor, logIn, mayBeInAs } from '../src/people.ts';
 import { openStore, SCHEMA_VERSION, type Writer } from '../src/store.ts';
 import { VERSION } from '../src/version.ts';
@@ -30,6 +31,14 @@ type Said = { url: string; token: string; status: number; body: unknown };
 type Who = Record<'savedOver' | 'deleted', { id: string; by: string }>;
 // These were made before the script did that.
 const WITHOUT_WHO = ['0.1.0', '0.2.0', '0.2.1', '0.3.0'];
+
+// By id, entries of a type with publishing on: a change waits on one, one's was thrown away, one was never published, and one
+// of those was deleted. `by` is the person who threw away. `photo` is on the one never published, and nothing else holds it.
+// These were made before there was any of that.
+type Waits = Record<'changed' | 'thrown' | 'fresh' | 'binned' | 'by', string> & { photo: { url: string; sha256: string } };
+// What a script did with its token: saved over, deleted, and changed a box that waits.
+type Scripted = { savedOver: string; deleted: string; by: Writer };
+const WITHOUT_WAITS = [...WITHOUT_WHO, '0.3.0-who', '0.4.0', '0.5.0'];
 
 // Everything that was said is still said. There may be more: properties are what we add.
 function stillSays(now: unknown, then: unknown, where: string): void {
@@ -54,7 +63,7 @@ test('there is a file from the first release', () => assert.ok(releases.includes
 
 for (const release of releases) {
   test(`a file from ${release} opens, and a script that read it reads the same`, async (t) => {
-    const { dal, gone, picture, person, out, invited, who, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; who?: Who; said: Said[] };
+    const { dal, gone, picture, person, out, invited, who, scripted, waits, said } = JSON.parse(readFileSync(join(FIXTURES, `${release}.json`), 'utf8')) as { dal: string; gone: string; picture?: Picture; person?: Login; out?: Login; invited?: Invited; who?: Who; scripted?: Scripted; waits?: Waits; said: Said[] };
     const path = join(mkdtempSync(join(tmpdir(), 'sallimmang-release-')), 'data.sqlite');
     copyFileSync(join(FIXTURES, `${release}.db`), path);
     // What was deleted is kept for 30 days, and this file gets older than that.
@@ -62,6 +71,7 @@ for (const release of releases) {
     raw.prepare('UPDATE past SET gone = ?').run(new Date().toISOString());
     // So does a link, after 7.
     if (invited) raw.prepare('UPDATE invite SET made = ?').run(new Date().toISOString());
+    if (waits) raw.prepare('UPDATE waiting SET thrown = ? WHERE thrown IS NOT NULL').run(new Date().toISOString());
     const before = (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
     raw.close();
 
@@ -84,7 +94,7 @@ for (const release of releases) {
     if (invited) assert.equal(linkFor(store, invited.link)?.name, invited.name, 'a link sent before still works');
     if (person && invited) {
       const tokenBy = store.listTokens().find((token) => token.name === 'every')!.by;
-      const saver = store.listEntries('person').entries.map((entry) => store.savedBy('person', entry.id)).find((by) => by !== null);
+      const saver = store.listEntries('person').entries.map((entry) => store.savedBy('person', entry.id)).find((by) => by && typeof by === 'object' && 'person' in by);
       for (const by of [tokenBy, saver]) assert.equal(typeof by === 'object' && by && 'person' in by && by.name, person.name, 'it still says who');
     }
 
@@ -107,6 +117,39 @@ for (const release of releases) {
       const res = await app.inject({ url: picture.url });
       const sha256 = createHash('sha256').update(res.rawPayload).digest('hex');
       assert.deepEqual({ url: picture.url, type: res.headers['content-type'], sha256 }, picture);
+    }
+
+    // None of the earlier ones have anything a script did.
+    assert.ok(scripted || WITHOUT_WAITS.includes(release));
+    if (scripted) {
+      assert.deepEqual(store.savedBy('person', scripted.savedOver), scripted.by, 'it still says which script saved');
+      assert.deepEqual(store.listSaves('person', scripted.savedOver)[0]?.by, scripted.by, 'and what it saved over');
+      assert.deepEqual(store.getDeleted('person', scripted.deleted)?.by, scripted.by, 'and what it deleted');
+    }
+
+    // What wasn't published still isn't (above, in what was said), is still there, and can be.
+    assert.ok(waits || WITHOUT_WAITS.includes(release));
+    if (waits) {
+      const title = (id: string) => store.getEntry('story', id)?.data.title;
+      const out = (id: string) => publish(store, 'story', id, { waiting: store.getWaiting('story', id)!.version, entry: store.getEntry('story', id)?.version }).ok;
+      const named = (by: Writer | null | undefined) => (by && typeof by === 'object' && 'person' in by ? by.name : by);
+      assert.deepEqual(store.getWaiting('story', waits.changed)!.was.title!.by, scripted!.by, 'it still says who changed what waits');
+      assert.equal(named(store.listThrown('story', waits.thrown)[0]!.thrown!.by), waits.by, 'and who threw away');
+      assert.deepEqual(store.getDeleted('story', waits.binned)!.by, scripted!.by, 'and who deleted what was never published');
+      assert.equal((await app.inject({ url: waits.photo.url })).statusCode, 404, 'a picture nobody has published');
+      assert.equal(title(waits.changed), 'Out');
+      assert.ok(out(waits.changed));
+      assert.equal(title(waits.changed), 'Out, better');
+      assert.ok(bringBack(store, 'story', store.listThrown('story', waits.thrown)[0]!.version).ok);
+      assert.ok(out(waits.thrown));
+      assert.equal(title(waits.thrown), 'Out too, worse');
+      assert.equal(title(waits.fresh), undefined);
+      assert.ok(out(waits.fresh));
+      const photo = await app.inject({ url: waits.photo.url });
+      assert.equal(createHash('sha256').update(photo.rawPayload).digest('hex'), waits.photo.sha256);
+      assert.ok(store.bringBackNewEntry('story', waits.binned, store.getDeleted('story', waits.binned)!.entry.version));
+      assert.ok(out(waits.binned));
+      for (const id of [waits.changed, waits.thrown, waits.fresh, waits.binned]) assert.equal(store.getEntry('story', id)!.data.body, '2\\*3\\*4\n\n\\# not a heading');
     }
 
     // The removed field's value is still under there.
