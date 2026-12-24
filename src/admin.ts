@@ -138,7 +138,7 @@ import type { WordIndex } from './word-index.ts';
 import { SEARCH_LONGEST } from './search.ts';
 import { loadTypes, notUtf8, readTypeFile, tryTypes, writeTypeFile, type LoadResult, type Seen } from './type-file.ts';
 import { beforeFormatting } from './before-formatting.ts';
-import { changeType, createType, moveField, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
+import { changeType, createType, keyFromLabel, moveField, purgeField, turnFormatted, type FieldChange, type FieldPart, type Pointer, type RuleResult } from './types.ts';
 
 // What a page may load. No script, but on a form with formatted text (#209) or a date (#238) in it, an entry's or the one over a list,
 // and on an entry's with many to pick a name from (#238), and then only ours.
@@ -501,6 +501,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.post('/types', OWNER, async (request, reply) => {
     const sent = formOf(request);
     const draft = draftFromForm(undefined, sent);
+    const keys = makeUpKeys(store, draft);
+    if (keys) return showKeys(reply, keys);
     const result = createType(store, { key: sent.get('type_key') ?? undefined, label: draft.label, fields: changesOf(draft.rows) });
     return showOutcome(reply, result, draft);
   });
@@ -518,6 +520,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (!current) return sendHtml(reply, 404, notFoundPage());
     const sent = formOf(request);
     const draft = draftFromForm(current, sent);
+    const keys = makeUpKeys(store, draft);
+    if (keys) return showKeys(reply, keys);
     const result = changeType(store, current.key, {
       version: draft.version,
       // A frozen type's form doesn't send its key, so this is undefined and the key stays put. If the form was
@@ -554,6 +558,19 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       ...namedGroups(store, draft.current, result.groups, result.moreGroups),
     };
     return sendHtml(reply, 422, typeFormPage(withFilled(draft), store.listTypes(), failure));
+  }
+
+  // The same form, with a key filled in for every name none could be made from. Nothing's saved: the next press does that.
+  function showKeys(reply: FastifyReply, { draft, names, fields }: MadeUpKeys) {
+    const shown = names.slice(0, 6).map((name) => `"${name}"`).join(', ') + (names.length > 6 ? ` and ${names.length - 6} more` : '');
+    const one = names.length === 1;
+    const message =
+      `Not saved yet. Programs ask for things by a key, and one can't be made from ${shown}. ` +
+      `We've put one in ${one ? 'its' : 'each'} Key box: press ${draft.current ? 'Save changes' : 'Make type'} again to use ${one ? 'it' : 'them'}, or type your own first. ` +
+      (draft.current?.hasEntries
+        ? `${one ? "It can't" : "They can't"} change after that.`
+        : `${one ? 'It' : 'They'} can't change once the type has its first entry.`);
+    return sendHtml(reply, 422, typeFormPage(withFilled(draft), store.listTypes(), { message, fields }));
   }
 
   // Which removed fields still have values, so the form can offer to remove them.
@@ -2211,6 +2228,62 @@ function numbersAfter(sent: URLSearchParams, prefix: string): number[] {
     if (/^\d+$/.test(rest)) found.add(Number(rest));
   }
   return [...found].sort((a, b) => a - b);
+}
+
+type MadeUpKeys = { draft: TypeDraft; names: string[]; fields: BoxPointer[] };
+
+// A name like "살림" or "2 eggs" makes no key, and the rules refuse it (the API and type files too). On the form, one
+// is filled in for each such name at once (#304). Not saved without being shown: a key is for good after the first entry.
+// A choice that's on the list twice, or was removed earlier, is left alone, so the rules still say so.
+export function makeUpKeys(store: Store, draft: TypeDraft): MadeUpKeys | undefined {
+  const names: string[] = [];
+  const fields: BoxPointer[] = [];
+  const keyless = (label: string, key: string) => key.trim() === '' && label.trim() !== '' && keyFromLabel(label.trim()) === undefined;
+  const keyOf = (item: { key: string; label: string; from?: string }) => item.key.trim() || item.from || keyFromLabel(item.label.trim());
+  const free = (word: string, taken: Set<string | undefined>) => {
+    let n = 1;
+    while (taken.has(`${word}_${n}`)) n++;
+    taken.add(`${word}_${n}`);
+    return `${word}_${n}`;
+  };
+
+  let { typeKey } = draft;
+  if (draft.current === undefined && keyless(draft.label, typeKey)) {
+    typeKey = free('type', new Set(store.listTypes().map((type) => type.key)));
+    names.push(draft.label.trim());
+    fields.push({ part: 'key' });
+  }
+
+  const stored = draft.current?.fields ?? [];
+  const taken = new Set([...stored.map((field) => field.key), ...draft.rows.map(keyOf)]);
+  const rows = draft.rows.map((row, index) => {
+    if (!isSent(row)) return row;
+    let { key, choices } = row;
+    if (row.from === undefined && keyless(row.label, key)) {
+      key = free('field', taken);
+      names.push(row.label.trim());
+      fields.push({ part: 'key', row: index });
+    }
+    if (row.kind === 'choice' && choices) {
+      const before = stored.find((field) => field.key === row.from)?.choices ?? [];
+      const used = new Set([...before.map((choice) => choice.key), ...choices.map(keyOf)]);
+      const seen = new Set(before.filter((choice) => choice.hidden).map((choice) => choice.label.toLowerCase()));
+      let sent = -1;
+      choices = choices.map((choice) => {
+        if (!isSentChoice(choice)) return choice;
+        sent++;
+        const name = choice.label.trim().toLowerCase();
+        const again = seen.has(name);
+        seen.add(name);
+        if (choice.from !== undefined || again || !keyless(choice.label, choice.key)) return choice;
+        names.push(choice.label.trim());
+        fields.push({ part: 'choices', row: index, choice: sent, keyBox: true });
+        return { ...choice, key: free('choice', used) };
+      });
+    }
+    return { ...row, key, choices };
+  });
+  return names.length === 0 ? undefined : { draft: { ...draft, typeKey, rows }, names, fields };
 }
 
 // The field list the type rules read: kept or brought-back fields in form order, then new ones.
