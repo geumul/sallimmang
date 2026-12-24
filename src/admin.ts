@@ -1562,7 +1562,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function wentOut(type: TypeRecord, id: string, seen: SeenTime): string | undefined {
     const entry = store.getEntry(type.key, id);
     if (!entry || entry.version === seen.entry || store.getWaiting(type.key, id) || store.getUnpublished(id)) return undefined;
-    if (seen.waiting === 0 || store.getThrown(type.key, seen.waiting)) return undefined;
+    // Thrown away, that or a later one. A script that saved after it isn't it going out.
+    if (seen.waiting === 0 || store.listThrown(type.key, id).some(({ version }) => version >= seen.waiting)) return undefined;
     return `/admin/types/${type.key}/entries/${id}?went=${entry.version}`;
   }
 

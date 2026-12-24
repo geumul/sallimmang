@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { updateEntry } from '../src/entries.ts';
 import { addPerson } from '../src/people.ts';
-import { saveWaiting } from '../src/publishing.ts';
+import { saveWaiting, throwAway } from '../src/publishing.ts';
 import { sentBoxes, valuesOf } from '../src/admin-entries.ts';
 import { markOf } from '../src/marks.ts';
 import type { Writer } from '../src/store.ts';
@@ -222,6 +222,18 @@ test('what was asked is over once it went out: the entry says when', async (t) =
   await timed('Squall', '2031-01-16 07:00');
   await go(DAY(16, 7));
   assert.equal(said(await open(off.to)), '');
+});
+
+test('a change that was saved again, thrown away and followed by a script isn’t said to have gone out', async (t) => {
+  const { at, press, timed, takeOff, fix, store, story, title } = await desk(t);
+  const { page } = await timed();
+  await press(page, 'save', { f_title: 'Squall' });
+  assert.ok(throwAway(store, 'story', story.id, store.getWaiting('story', story.id)!.version).ok);
+  fix({ price: 50 });
+  const off = await takeOff(page);
+  assert.equal(off.to, `${at()}?back=timeOff`);
+  assert.equal(said(off.page), '');
+  assert.equal(title(), 'Storm');
 });
 
 test('one that can’t go is said before the time: what to fix, or which to pick', async (t) => {
