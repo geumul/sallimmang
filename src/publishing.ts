@@ -216,6 +216,8 @@ export function publish(
   id: string,
   seen: Seen,
   by: Writer | null = null,
+  // Says whether it would go, and writes nothing.
+  asking = false,
 ): Kept {
   return store.transaction((): Kept => {
     const found = publishingType(store, typeKey);
@@ -271,6 +273,7 @@ export function publish(
     if (!result.ok) return { ...result, reason: 'invalid' };
     const twice = doubledRefusal(store, type, result.data, id);
     if (twice) return twice;
+    if (asking) return { ok: true, id, waiting };
 
     // First, so that the id is free for a new one.
     store.removeWaiting(id);
@@ -336,14 +339,6 @@ class TakenBack {
   }
 }
 
-// Thrown to take back a Publish that would have worked, on an entry where it has to be asked about.
-class Asks {
-  readonly seen: Seen;
-  constructor(seen: Seen) {
-    this.seen = seen;
-  }
-}
-
 // Publish on the form is what was typed saved, and then published, or neither. `seen` is what the page came with. It's compared before the save moves it: publishing the version a save hands back would send out what
 // somebody else saved while the page was open. An unpublished entry is never put back by this, whatever the page showed.
 export function saveAndPublish(
@@ -366,17 +361,15 @@ export function saveAndPublish(
       // Published already, say by a second press: nothing to look over.
       if (!saved.waiting && !mark) return { ok: true, already: true };
       if (moved) throw new TakenBack({ ok: false, reason: 'stale' });
-      const done = publish(store, typeKey, id, { entry: seen.entry, waiting: saved.waiting?.version ?? 0, unpublished: mark?.n }, by);
+      const asks = { entry: seen.entry, waiting: saved.waiting?.version ?? 0, unpublished: mark?.n };
+      // For one that's unpublished it's only asked, so that nobody gets the question about what can't go out.
+      const done = publish(store, typeKey, id, asks, by, mark !== undefined);
       if (!done.ok) throw new TakenBack(done.reason === 'clash' ? { ...done, reason: 'apps-clash' } : done);
-      // Tried, so that nobody is asked about what can't go out, and taken back.
-      if (mark) throw new Asks({ entry: seen.entry, waiting: 0, unpublished: mark.n });
-      return { ok: true, already: false };
+      return mark ? { ok: true, asks } : { ok: true, already: false };
     });
   } catch (error) {
     if (error instanceof TakenBack) return error.refused;
-    if (!(error instanceof Asks)) throw error;
-    const saved = saveWaiting(store, typeKey, id, boxes, shownOf, by);
-    return saved.ok ? { ok: true, asks: { ...error.seen, waiting: saved.waiting?.version ?? 0 } } : saved;
+    throw error;
   }
 }
 
