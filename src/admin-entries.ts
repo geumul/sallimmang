@@ -996,10 +996,9 @@ ${
   failure.fields.length === 0
     ? ''
     : html`<ul>${failure.fields.map((error) => {
+        // The line is the whole sentence in plain words, and goes to the box. The link to the other entry is on the box (#219).
         const i = fields.findIndex((field) => field.key === error.key);
-        // A name that is a link can't sit inside the link to the box, so that line only links the other entry.
-        if (error.entry !== undefined || i < 0) return html`<li>${errorHtml(type, error)}</li>`;
-        return html`<li><a href="#field-${i}">${error.message}</a></li>`;
+        return html`<li>${i >= 0 ? html`<a href="#field-${i}">${error.message}</a>` : error.message}</li>`;
       })}</ul>`
 }
 ${(failure.lost ?? []).map(

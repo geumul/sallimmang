@@ -468,3 +468,16 @@ test('an entry is sent as six names, whatever else the store knows about it', as
     assert.deepEqual(Object.keys(entry), ['id', 'type', 'version', 'createdAt', 'updatedAt', 'data']);
   }
 });
+
+test('a "No two the same" refusal has the key and the message, and no link for our page (#219)', async (t) => {
+  const { store, call } = await serve(t);
+  store.createType({ key: 'book', label: 'Book', fields: [{ key: 'code', label: 'Code', kind: 'text', required: false, hidden: false, unique: true }] });
+  const first = await call('POST', '/api/types/book/entries', { body: { data: { code: 'B-1' } } });
+  assert.equal(first.status, 201);
+  const second = await call('POST', '/api/types/book/entries', { body: { data: { code: 'B-1' } } });
+  assert.equal(second.status, 422);
+  assert.equal(second.body.error.fields.length, 1);
+  assert.deepEqual(Object.keys(second.body.error.fields[0]).sort(), ['key', 'message']);
+  assert.equal(second.body.error.fields[0].key, 'code');
+  assert.match(second.body.error.fields[0].message, /^Another Book has the Code "B-1" already: .+\. Change yours/);
+});
