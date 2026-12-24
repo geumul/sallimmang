@@ -203,17 +203,19 @@ export type EntryForm = {
 export async function pickersOf(
   store: Store,
   type: TypeRecord,
-  // What each box holds, the words to find with, and the entry as someone else saved it. `gone` says nobody is waiting for
+  // What each box holds, the words to find with, the entry as someone else saved it, and what apps get where something's
+  // waiting. Over DROPDOWN_MOST only what's named here has a name on the page. `gone` says nobody is waiting for
   // the page any more: then there's no point in finding, and there are no pickers.
   // `unpublished`: the form can be saved without publishing, so it can point at a new entry that isn't out either (#201).
   {
     values,
     finding,
     current,
+    apps,
     gone,
     unpublished = false,
     index,
-  }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry; gone?: () => boolean; unpublished?: boolean; index?: WordIndex },
+  }: { values: ReadonlyMap<string, string>; finding?: Finding; current?: Entry; apps?: Data; gone?: () => boolean; unpublished?: boolean; index?: WordIndex },
 ): Promise<Map<string, Picker> | undefined> {
   // Two fields may point at the same type, so each type's list is made once.
   const made = new Map<string, Picker>();
@@ -238,7 +240,7 @@ export async function pickersOf(
     const result = words === undefined ? { entries: [], more: false } : await findByName(store, target, words, gone, unpublished, index);
     if (!result) return undefined;
     const found = result.entries.map((entry) => entry.id);
-    const named = [values.get(field.key)?.trim() ?? '', textIn(current?.data, field.key), ...found];
+    const named = [values.get(field.key)?.trim() ?? '', textIn(current?.data, field.key), textIn(apps, field.key), ...found];
     const shown = [...new Set(named)].flatMap((id) => store.getEntry(target.key, id) ?? (unpublished ? store.getNewEntry(target.key, id) : undefined) ?? []);
     // A page that Find made shows what it found, so it's left as it is: that's also the way when asking doesn't work.
     pickers.set(field.key, { target, options: pickerOptions(store, target, shown, notOut), names: words === undefined ? names : undefined, find: { words, found, more: result.more } });
