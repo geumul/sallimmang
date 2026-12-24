@@ -198,3 +198,23 @@ test('two fields with a day: one is picked, and what is on says which. Nothing t
   assert.doesNotMatch(people.page, /Narrow by/);
   assert.match(people.page, /class="find"/);
 });
+
+test("a writer's page says how many have them, and leads to the list of those", async (t) => {
+  const { store, story, send, read, add, ana, kim } = await desk(t, [{ label: 'Second writer', kind: 'reference', required: false, target: 'person' }]);
+  story('One', { writer: ana });
+  story('Two', { writer: ana, second_writer: ana });
+  const calm = story('Calm', { writer: kim });
+  store.putWaiting({ type: 'story', id: calm.id, isNew: false, data: { writer: ana }, was: {} }, true);
+  add('recipe', { title: 'Dal', cook: ana });
+  const lines = async (id: string) =>
+    [...(await send('GET', `/admin/types/person/entries/${id}`)).page.matchAll(/<p>([^<]* under [^<]*)<a href="([^"]*)">([^<]*)<\/a><\/p>/g)].map(([, said, to, link]) => [`${said}${link}`, to!] as const);
+  const all = await lines(ana);
+  assert.deepEqual(all.map(([said]) => said), [
+    '1 Recipe entry has Ana under Cook. Show it',
+    '3 Story entries have Ana under Writer. Show them',
+    '1 Story entry has Ana under Second writer. Show it',
+  ]);
+  const list = await read(all[1]![1]);
+  assert.deepEqual([list.rows, list.line], [['Calm', 'Two', 'One'], '3 entries, newest saved first.']);
+  assert.deepEqual(await lines(add('person', { name: 'Nobody' }).id), []);
+});

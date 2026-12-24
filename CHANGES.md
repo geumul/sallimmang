@@ -12,6 +12,7 @@ File layout: 9, the same as 0.6.0.
   file, about a fifteenth of the size of yours, and it's gone when sallimmang stops.
 - A list of entries can be narrowed: by what they point at (everything by one writer), by a choice, and from one day to another, soonest
   first. With words or without. What you're looking at is in the page's address, so it can be bookmarked or sent.
+- An entry's page says how many point at it and leads to the list of them.
 - With publishing on, a search also finds what's saved and not published yet.
 - A field can have a note, on its type's page. It's shown under the label to whoever fills it in.
 - A text field can be **No two the same**, on its type's page: a save, a paste or a script with a value that another entry has is

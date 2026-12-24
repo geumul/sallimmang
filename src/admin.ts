@@ -123,7 +123,7 @@ import {
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
 import { searchEntries, wordsOf, type SearchPage } from './search.ts';
-import { notYet } from './admin-narrow.ts';
+import { notYet, pointingHere } from './admin-narrow.ts';
 import { askedIn, narrowable, narrowingIn, type Narrowing } from './narrow.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
@@ -712,6 +712,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       ? store.listSaves(form.type.key, form.entry!.id).length > 0 ||
         (form.type.publishing === true && store.listThrown(form.type.key, form.entry!.id).length > 0)
       : false;
+    const pointing = own ? await pointingHere(store, form.entry!) : undefined;
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
     if (hasScript(form.type)) reply.header('content-security-policy', SCRIPT_POLICY);
@@ -728,7 +729,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const carried = form.fresh || !sent ? undefined : (sent.get('w') ?? '0');
     // A new entry's form has nothing waiting, whatever the page it came from had: that entry is gone.
     if (publishing && form.entry && carried !== undefined) publishing = { ...publishing, waiting: Number(carried) };
-    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, shots, publishing, apps }));
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, shots, publishing, apps }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
