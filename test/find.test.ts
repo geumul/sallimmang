@@ -42,8 +42,9 @@ test('200 entries are a dropdown, 201 are a box to find one with', async (t) => 
   assert.doesNotMatch(big, /name="lists"|was_cook| found\./);
   // Enter in a box presses a form's first button.
   assert.match(big, /<form method="post"[^>]*>\s*<button class="hush" tabindex="-1" aria-hidden="true">Save<\/button>/);
-  // 201 names would be some 12,000 more.
-  assert.ok(big.length < 22_000, String(big.length));
+  // Less the styles, which are most of the page. 201 names would be some 12,000 more.
+  const markup = big.replace(/<style>[^]*?<\/style>/g, '');
+  assert.ok(markup.length < 8_000, String(markup.length));
 });
 
 test('Find hands the form back with 20 matches and saves nothing', async (t) => {
