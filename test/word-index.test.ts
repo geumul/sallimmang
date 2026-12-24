@@ -182,6 +182,38 @@ test('with the index filled, a name is found by reading only what could be calle
   assert.deepEqual((await names('calm 7')).entries[0]!.data.headline, 'Calm 7');
 });
 
+test('a name is still found when those the index gave were all saved again meanwhile', async (t) => {
+  const { store, index } = setup(t);
+  const ids = ['storm', ...Array.from({ length: 100 }, (_, i) => `Storm ${i}`)].map((headline) => {
+    const made = createEntry(store, 'article', { headline });
+    assert.ok(made.ok);
+    return made.entry.id;
+  });
+  settle(index);
+  // Runs when the search first lets the others go.
+  setImmediate(() => {
+    for (const id of ids.slice(-60)) assert.ok(updateEntry(store, 'article', id, 1, { headline: 'Calm' }).ok);
+  });
+  const { entries, more } = (await findByName(store, store.getType('article')!, 'storm', undefined, false, index))!;
+  assert.deepEqual([entries.length, more], [20, true]);
+});
+
+test('entries with nothing that names them are asked for in one go', async (t) => {
+  const { store, index } = setup(t);
+  for (let i = 0; i < 300; i++) assert.ok(createEntry(store, 'article', { pages: i }).ok);
+  settle(index);
+  const { find } = StoreWords.prototype;
+  t.after(() => (StoreWords.prototype.find = find));
+  let asked = 0;
+  StoreWords.prototype.find = function (this: StoreWords, ...how) {
+    asked++;
+    return find.apply(this, how);
+  };
+  assert.equal((await named(store, 'article', '7', index)).ids.length, 20);
+  // Asking fifty at a time took 2.4 s with 60,000 of them: each time goes through all that came before.
+  assert.ok(asked < 8, `${asked} times`);
+});
+
 test('writing without spaces does not fill the memory with sentences, and past too many words it does without', async (t) => {
   for (const [most, works] of [[40, true], [20, false]] as const) {
     const { store, index } = setup(t, most);
