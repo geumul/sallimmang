@@ -1127,7 +1127,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   const box = multiline
     ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${shownIn}${invalid}${start}>\n${value}</textarea>`
     : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${shownIn}${invalid}${start}>`;
-  return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}${said}${box}${
+  return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }${noteHtml}</p>`;
 }

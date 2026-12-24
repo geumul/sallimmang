@@ -132,6 +132,8 @@ test('an example is the placeholder of a text box, read once', async (t) => {
   assert.match(tag, / placeholder="Example: Dal, lentils or beans"/);
   assert.doesNotMatch(tag, /-example/);
   assert.doesNotMatch(page, /class="hush">Example:/);
+  // Nothing but the line break between the label and its box: this once printed a function's own code there, on every text box.
+  assert.match(page, /<\/label><br><input id="field-\d+" name="f_title"/);
 
   const long = await save({ example_title: 'a'.repeat(201) });
   assert.equal(long.status, 422);
