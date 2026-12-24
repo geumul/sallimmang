@@ -261,6 +261,11 @@ it's `"kind": "reference"` and `"target": "person"`, the other type's key. On th
 those entries by name. When there are more than 200 of them, it's a box instead: type words from the name and press
 **Find**.
 
+To take what points at an entry and give it to another of its type, open the entry in the admin and follow **Move them to
+another** (the same link is where a delete is refused). You pick the other one, look at what it will change, and press. It
+says how many will move before anything does. Each one keeps what it was in its earlier saves, and there's no button to move
+them back. Apps get the new one as soon as you press, and what's waiting stays waiting.
+
 A **picture** field reads as an object, or `null` when there's none:
 
 ```

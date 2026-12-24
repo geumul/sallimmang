@@ -721,6 +721,21 @@ async function collect(t: TestContext): Promise<string> {
     say('A save that is not there any more', await admin('GET', `${saves}/99`));
   }
 
+  section('Admin: moving what uses an entry to another');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Person', fields: [{ label: 'Name', kind: 'text', required: true }] }).ok);
+    const cook: FieldChange = { label: 'Cook', kind: 'reference', required: false, target: 'person' };
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, cook] }).ok);
+    const kim = createEntry(store, 'person', { name: 'Kim' });
+    const ana = createEntry(store, 'person', { name: 'Ana' });
+    assert.ok(kim.ok && ana.ok);
+    addRecipe(store, { title: 'Soup', cook: kim.entry.id });
+    const move = `/admin/types/person/entries/${kim.entry.id}/move`;
+    say('Moving to the same one', await admin('POST', move, { form: { to: kim.entry.id } }));
+    say('Pressing after the number changed', await admin('POST', `${move}/yes`, { form: { to: ana.entry.id, count: '3' } }));
+  }
+
   section('Admin: pasting rows from a spreadsheet');
   {
     const { admin, store, send, statusOn } = await world(t);

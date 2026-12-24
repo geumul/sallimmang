@@ -131,6 +131,8 @@ import { TAB_ICON } from './admin-icons.ts';
 import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
 import { everythingForm, everythingPage, OF_EACH } from './admin-everything.ts';
 import { narrowScripts, notYet, pointingHere } from './admin-narrow.ts';
+import { moveLinkOf, moveLookPage, movePickPage, movedLine } from './admin-move.ts';
+import { moveUses, usersOf } from './move.ts';
 import { askedIn, isNarrowed, narrowable, narrowingIn, type Narrowing } from './narrow.ts';
 import { issueToken } from './tokens.ts';
 import { Turns, WrongGuesses } from './turns.ts';
@@ -737,6 +739,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   app.addHook('preClose', async () => {
     for (const one of underWay) one.destroy();
   });
+  // A move that's going stops between its lots once the server is stopping (#278).
+  let stopping = false;
+  app.addHook('preClose', async () => {
+    stopping = true;
+  });
   const cutOffAtStop = (one: Readable | ServerResponse) => {
     underWay.add(one);
     one.once('close', () => underWay.delete(one));
@@ -774,6 +781,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         (form.type.publishing === true && store.listThrown(form.type.key, form.entry!.id).length > 0)
       : false;
     const pointing = own ? await pointingHere(store, form.entry!) : undefined;
+    const moveLink = pointing && pointing.length > 0 && form.entry ? moveLinkOf(store, form.type, form.entry) : undefined;
     const apps = putting && form.entry ? appsOf(form.type, form.entry.id) : undefined;
     const shots = shotsOf(store, visibleFieldsOf(form.type), form.values);
     if (scriptsOf(form.type, pickers).length > 0) reply.header('content-security-policy', SCRIPT_POLICY);
@@ -783,7 +791,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const carried = form.fresh || !sent ? undefined : (sent.get('w') ?? '0');
     // A new entry's form has nothing waiting, whatever the page it came from had: that entry is gone.
     if (publishing && form.entry && carried !== undefined) publishing = { ...publishing, waiting: Number(carried) };
-    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, shots, publishing, apps }));
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about
@@ -1074,7 +1082,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return movedLines(store, type, entry, keys.split(','), writtenBy(by, you));
   }
 
-  app.get<{ Params: { key: string; id: string }; Querystring: MovedQuery & { saved?: string; back?: string; w?: string } }>(
+  app.get<{ Params: { key: string; id: string }; Querystring: MovedQuery & { saved?: string; back?: string; w?: string; moved?: string; to?: string } }>(
     '/types/:key/entries/:id',
     EDITOR,
     async (request, reply) => {
@@ -1092,7 +1100,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       if (said === 'thrown' && bringable === undefined) said = undefined;
       const notes = { saved: request.query.saved === '1', back: said, bringable };
       const moved = movedOn(request, type, entry);
-      return sendForm(reply, 200, { ...ownForm(type, entry), ...notes, moved });
+      // Back from a move: how many it moved, to whom. Asked for a target that's there, or nothing's said.
+      const target = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? store.getEntry(type.key, request.query.to!) : undefined;
+      const movedCount = /^\d{1,6}$/.test(request.query.moved ?? '') ? Number(request.query.moved) : undefined;
+      const moveDone = target && movedCount !== undefined ? movedLine(store, type, entry, target, movedCount) : undefined;
+      return sendForm(reply, 200, { ...ownForm(type, entry), ...notes, moved, moveDone });
     },
   );
 
@@ -1442,8 +1454,71 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
     if (result.reason === 'no-entry' || !entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
-    const why = result.reason === 'pointed-at' ? { pointed: result.groups } : { stale: true as const };
+    const why =
+      result.reason === 'pointed-at' ? { pointed: result.groups, moveLink: moveLinkOf(store, type, entry) } : { stale: true as const };
     return sendHtml(reply, 422, entryDeletePage(type, entry, version, why));
+  });
+
+  // Moving what uses an entry to another one of its type (#278). Pick, then look, then press: the press checks the number
+  // again, and says so when it's changed. Only published entries, for editors too.
+
+  function publishedEntry(type: TypeRecord, id: string): Entry | undefined {
+    const entry = store.getEntry(type.key, id);
+    return entry && entry.version > 0 ? entry : undefined;
+  }
+
+  app.get<{ Params: { key: string; id: string }; Querystring: { to?: string; find?: string } }>('/types/:key/entries/:id/move', EDITOR, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const entry = publishedEntry(type, request.params.id);
+    if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
+    const selected = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? request.query.to : undefined;
+    const typed = typeof request.query.find === 'string' ? request.query.find.slice(0, SEARCH_LONGEST) : undefined;
+    return sendHtml(reply, 200, await movePickPage(store, type, entry, { selected, typed, index }));
+  });
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/move', EDITOR, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const entry = publishedEntry(type, request.params.id);
+    if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
+    const to = formOf(request).get('to') ?? '';
+    const target = to === entry.id ? undefined : publishedEntry(type, to);
+    if (!target) {
+      return sendHtml(reply, 422, await movePickPage(store, type, entry, { problem: `Pick another ${type.label} from the list. Only published ones can be picked, and not this one.` }));
+    }
+    const users = usersOf(store, entry.id, target.id);
+    // Nothing to move, so no page with Move 0 on it: the entry's page says what's left, and what still uses what.
+    if (users.length === 0) return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?moved=0&to=${target.id}`, 303);
+    return sendHtml(reply, 200, moveLookPage(store, type, entry, target, users));
+  });
+
+  app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/move/yes', EDITOR, async (request, reply) => {
+    const type = store.getType(request.params.key);
+    if (!type) return sendHtml(reply, 404, notFoundPage());
+    const entry = publishedEntry(type, request.params.id);
+    if (!entry) return sendHtml(reply, 404, gone(type.key, request.params.id));
+    const sent = formOf(request);
+    const to = sent.get('to') ?? '';
+    const count = Number(sent.get('count'));
+    const target = to === entry.id ? undefined : publishedEntry(type, to);
+    if (!target) {
+      return sendHtml(reply, 422, await movePickPage(store, type, entry, { problem: `Pick another ${type.label} from the list. Only published ones can be picked, and not this one.` }));
+    }
+    const now = usersOf(store, entry.id, target.id);
+    // Nothing moves on a page that's out of date. A second press finds none left, and the entry's page says so.
+    if (now.length === 0) return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?moved=0&to=${target.id}`, 303);
+    if (now.length !== count) {
+      const problem = `It's ${now.length} ${now.length === 1 ? 'entry' : 'entries'} now, not ${count}. Press again to move them.`;
+      return sendHtml(reply, 422, moveLookPage(store, type, entry, target, now, problem));
+    }
+    const result = await moveUses(store, type.key, entry.id, target.id, writerOf(request), () => stopping);
+    if (!store.getEntry(type.key, entry.id)) return sendHtml(reply, 404, gone(type.key, entry.id));
+    // Halfway or stopped, what did move is said on the entry's page, and pressing again does the rest.
+    if (result.ok || result.moved > 0 || result.reason === 'stopped') {
+      return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?moved=${result.moved}&to=${target.id}`, 303);
+    }
+    return sendHtml(reply, 422, await movePickPage(store, type, entry, { problem: 'Nothing moved: the one you picked isn\'t there any more. Pick again.' }));
   });
 
   // Deleted entries

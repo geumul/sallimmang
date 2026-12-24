@@ -152,6 +152,7 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `${list}/${entry.id}/saves`,
     `${list}/${entry.id}/saves/${save.version}`,
     `${list}/${entry.id}/saves/remove`,
+    `${list}/${entry.id}/move`,
     `${list}?waiting=1`,
     `${list}?q=${LONG}&data.course=long&data.cook=${entry.data.cook}&data.cooked.from=2026-12-01`,
     `${list}?data.cooked.from=soon`,
