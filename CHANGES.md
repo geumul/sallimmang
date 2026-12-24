@@ -9,7 +9,7 @@ File layout: 15. Nothing changes from 0.13.0: the file opens as it did.
 
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
-- A type's list of entries says how many are unpublished, and **Show them** lists those, the one that's been down longest first.
+- A type's list of entries says how many are unpublished, and **Show them** lists those, the longest unpublished first.
 
 ## 0.13.0
 

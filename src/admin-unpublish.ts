@@ -54,14 +54,14 @@ export function unpublishedListPage(type: TypeRecord, rows: readonly Unpublished
 ${
   total === 0
     ? html`<p>Nothing is unpublished.</p>`
-    : html`<p class="quiet">${total} in all, longest down first. Apps don't get ${total === 1 ? 'it until somebody publishes it' : 'them until somebody publishes them'}.</p>
+    : html`<p class="quiet">${total} in all, the longest unpublished first. Apps don't get ${total === 1 ? 'it until somebody publishes it' : 'them until somebody publishes them'}.</p>
 ${
   // The rest of the list was published again since the page before.
   rows.length === 0
     ? html`<p>Nothing after this. <a href="${unpublishedList(type.key)}">Back to the first</a></p>`
     : html`<ul class="rows" role="list">${rows.map(
         ({ id, name, mark, waiting }) =>
-          html`<li><a href="${list}/${id}"><b>${name}</b><span class="hush">, </span><span class="when">Unpublished <time datetime="${mark.at}">${personDate(mark.at)}</time>${mark.by === null ? '' : ` ${who(mark.by)}`}${waiting ? ', changes not published' : ''}</span></a></li>`,
+          html`<li><a href="${list}/${id}"><b>${name}</b><span class="hush">, </span><span class="when">Unpublished <time datetime="${mark.at}">${personDate(mark.at)}</time>${mark.by === null ? '' : ` ${who(mark.by)}`}${waiting ? ', changes waiting' : ''}</span></a></li>`,
       )}</ul>`
 }
 ${next === null ? '' : html`<p><a href="${unpublishedList(type.key)}&after=${next}">More</a></p>`}`

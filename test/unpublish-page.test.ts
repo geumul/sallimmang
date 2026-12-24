@@ -355,7 +355,7 @@ test('the list of what is unpublished: how many, longest down first, since when 
 
   // Another type's isn't counted, and neither is a deleted one, or one that was never out.
   await off();
-  assert.match(await open(list), new RegExp(`<p>1 is unpublished\\. <a href="${list}\\?unpublished=1">Show it</a></p>`));
+  assert.match(await open(list), new RegExp(`<p>1 entry is unpublished\\. <a href="${list}\\?unpublished=1">Show it</a></p>`));
   const fog = add('article', { title: 'Fog' });
   assert.ok(unpublish(store, 'article', fog.id, ana).ok);
   const gone = add('article', { title: 'Gone' });
@@ -363,17 +363,17 @@ test('the list of what is unpublished: how many, longest down first, since when 
   assert.ok(store.deleteEntry('article', gone.id, gone.version, 'admin').ok);
   assert.ok(createType(store, { label: 'Notice', fields: [{ label: 'Title', kind: 'text', required: true }], publishing: true }).ok);
   assert.ok(unpublish(store, 'notice', add('notice', { title: 'Elsewhere' }).id, ana).ok);
-  assert.match(words(await open(list)), /2 are unpublished\. Show them/);
+  assert.match(words(await open(list)), /2 entries are unpublished\. Show them/);
   assert.match(
     words(await open(down)),
-    new RegExp(`2 in all, longest down first\\. Apps don't get them until somebody publishes them\\. Storm, Unpublished ${day} in the admin ?Fog, Unpublished ${day} by Ana Back to all`),
+    new RegExp(`2 in all, the longest unpublished first\\. Apps don't get them until somebody publishes them\\. Storm, Unpublished ${day} in the admin ?Fog, Unpublished ${day} by Ana Back to all`),
   );
 
   // Fixed and not back yet. Then back, and down again: it's the last one now.
   const asks = await press(await open(at()), 'publish', { f_title: 'Gale' });
-  assert.match(words(await open(down)), new RegExp(`Storm, Unpublished ${day} in the admin, changes not published`));
+  assert.match(words(await open(down)), new RegExp(`Storm, Unpublished ${day} in the admin, changes waiting`));
   await again(asks.page);
-  assert.match(words(await open(down)), /1 in all, longest down first\. Apps don't get it until somebody publishes it\. Fog/);
+  assert.match(words(await open(down)), /1 in all, the longest unpublished first\. Apps don't get it until somebody publishes it\. Fog/);
   await off(story.id);
   assert.match(words(await open(down)), /Fog, .*Gale, /);
 });

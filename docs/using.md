@@ -65,7 +65,7 @@ What points at it stays as it is, but apps get that box empty until it's back. T
 What you change on it is saved and not published, like any change. **Publish** puts it back, with those changes, and asks
 first, so nobody does it by fixing a typo.
 
-The type's list of entries says how many are unpublished. **Show them** lists those, the one that's been down longest first,
+The type's list of entries says how many are unpublished. **Show them** lists those, the longest unpublished first,
 with since when and who took it off.
 
 ## Get a deleted entry back

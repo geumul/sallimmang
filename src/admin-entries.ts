@@ -711,7 +711,7 @@ ${
     ? ''
     : html`<p>${notes.waiting === 1 ? '1 entry has' : `${notes.waiting} entries have`} changes that aren't published. <a href="${waitingList(type.key)}">Show them</a></p>`
 }
-${notes.unpublished ? html`<p>${notes.unpublished} ${notes.unpublished === 1 ? 'is' : 'are'} unpublished. <a href="${unpublishedList(type.key)}">Show ${notes.unpublished === 1 ? 'it' : 'them'}</a></p>` : ''}
+${notes.unpublished ? html`<p>${notes.unpublished === 1 ? '1 entry is' : `${notes.unpublished} entries are`} unpublished. <a href="${unpublishedList(type.key)}">Show ${notes.unpublished === 1 ? 'it' : 'them'}</a></p>` : ''}
 ${
   // With one page of entries there is nothing to look for that isn't on it.
   total <= LIST_SHOWN && !searching && !on
