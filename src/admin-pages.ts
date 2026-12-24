@@ -287,6 +287,8 @@ fieldset:has(> p > select.kind):not(:has(> p > select.kind > option[value=refere
 ${KIND_RULES}fieldset:has(> p > input[name^=back_]:not(:checked)) > :is(.choices, .points-at) { display: none }
 [role=alert], [role=status] { border: 2px solid var(--danger); border-left-width: 6px; border-radius: 6px; background: var(--surface); padding: 0.25rem 1rem; margin: 1rem 0; }
 [role=status] { border-color: var(--ok); }
+/* Words kept from before aren't good news: the offer is neutral, not green. */
+#kept-offer { border-color: var(--line); }
 /* A new token's secret: one click takes all of it. */
 [role=status] p > code { user-select: all; font-size: 1.1rem; }
 [role=status] details { margin: 1rem 0 0.75rem; }

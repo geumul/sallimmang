@@ -44,10 +44,13 @@ const NO_TABLE = "there's a table here, and a table can't be in this text. A lin
 const NO_PICTURE =
   "there's a picture here that can't be read. A picture in a text is one of this sallimmang's, written ![what's in it](picture:…) with " +
   'the caption after it, and a real * [ or ] in either has a \\ in front. A real ! in front of a link is written \\!.';
+// Every save looks through every line once for each picture, so the work goes up with the square (#180).
+const PICTURES_MOST = 200;
+const TOO_MANY_PICTURES = `a text can have ${PICTURES_MOST} pictures at most, and this is one more. Take some out, or put them in another field.`;
 const PICTURE_ALONE = 'a picture has to be on a line of its own, not in a list or a quote. A real ! in front of a link is written \\!.';
 
 // The line in pieces: what's before the id, the id, and the rest. Unrolled, so a line that doesn't fit is given up on at once.
-const PICTURE = /^(!\[([^\\[\]\n]*(?:\\.[^\\[\]\n]*)*)\]\(picture:)([A-Za-z0-9_-]+)\)((?:[ \t].*)?)$/;
+const PICTURE = /^(!\[([^\\[\]\n]*(?:\\.[^\\[\]\n]*)*)\]\(picture:)([A-Za-z0-9_-]+)\)((?:[ \t][^\n]*)?)$/;
 // Words with no marks in them: a real * [ ] or \ has its \ in front.
 const PLAIN = /^[^\\*[\]]*(?:\\[\\*[\]#>\-.|!][^\\*[\]]*)*$/;
 const unescaped = (words        )         => words.replace(/\\(.)/g, '$1').trim();
@@ -73,10 +76,11 @@ export function picturesIn(text        )           {
 // The same text with other ids in its picture lines, where `by` has one. Nothing else in it is touched.
 export function withPictureIds(text        , by                             )         {
   if (by.size === 0) return text;
-  return text.replace(/^([ \t]*)(!\[.*)$/gm, (all, indent        , line        ) => {
+  // Lines end where picturesIn says they do. To `.`, `^` and `$` a U+2028 pasted from a layout program ends one too.
+  return text.replace(/(^|[\r\n])([ \t]*)(!\[[^\r\n]*)/g, (all, end        , indent        , line        ) => {
     const [, before, , id] = PICTURE.exec(line.trimEnd()) ?? [];
     const other = id === undefined || !pictureOf(line.trim()) ? undefined : by.get(id);
-    return other === undefined ? all : `${indent}${before}${other}${line.slice(before .length + id .length)}`;
+    return other === undefined ? all : `${end}${indent}${before}${other}${line.slice(before .length + id .length)}`;
   });
 }
 
@@ -101,6 +105,7 @@ export function readRich(source        )       {
 
 function blocksOf(lines                   )          {
   const blocks          = [];
+  let pictures = 0;
   // The list the last line was in, how far in its items start, and whether an empty line came after it.
   let list                                                                                 ;
   for (let at = 0; at < lines.length; ) {
@@ -142,6 +147,7 @@ function blocksOf(lines                   )          {
     if (picture) {
       const read = pictureOf(text);
       if (!read) throw new Problem(line, NO_PICTURE);
+      if (++pictures > PICTURES_MOST) throw new Problem(line, TOO_MANY_PICTURES);
       blocks.push(read);
       at++;
     } else if (hashes) {

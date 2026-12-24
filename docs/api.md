@@ -64,6 +64,17 @@ today, the next five, is:
 GET /api/types/event/entries?data.day.from=2026-12-22&sort=data.day&limit=5
 ```
 
+**Only some fields.** A list of headlines doesn't need the stories. Name the keys you want, on a list or on one entry:
+
+```
+GET /api/types/article/entries?fields=title,day&limit=20
+```
+
+`data` then holds those, and `html` only the formatted ones among them. `id`, `type`, `version` and the two times always
+come. A field that's since been removed from the type is left out, so your site goes on. A name that never was a field is
+refused. Filters and `sort` can use a field you didn't name, and `next` works the same: send `fields` again with it, or you
+get every field from there on. A change still takes only the fields you send.
+
 **A date and time** is `2026-12-24T19:00`, and there's no time zone in it: it's what the clock says where the thing happens,
 and everybody reads the same. Send it like that too, without seconds. Don't give it to `new Date()` as it is. That reads it as
 the time where your script runs, so a server in another country shows another hour. In JavaScript, call it UTC on the way in and
@@ -109,7 +120,8 @@ To change it, send the text in `data`. It looks like Markdown, but it isn't, so 
 can be left out. `html` makes it `<figure>`, `<img>` and `<figcaption>`, with a whole address in `src`: the one your script
 asked at, or [`SALLIMMANG_URL`](server.md#settings) if that's set, for a site that asks at one its visitors can't reach. A new picture can't be added yet, in the admin or by a script. One that's in
 sallimmang already can be used again: send a line with its id, from another entry's text or the end of a picture field's `url`,
-and this entry gets a copy of its own, under a new id. A token can take one only from a type it opens.
+and this entry gets a copy of its own, under a new id. A token can take one only from a type it opens. A text has 200
+pictures at most.
 
 What can't be read is refused, with the line. Empty lines and spaces that do nothing are tidied, so `data` may come back spelled a
 little differently from what you sent.

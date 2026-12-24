@@ -646,6 +646,12 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > - "Body" has a picture that isn't here. Take out the line with "picture:abc" in it, or copy it again from where you got it.
 
+**Formatted text with more pictures than a text can have**
+
+> Not saved: 1 field needs fixing.
+>
+> - Body, line 201: a text can have 200 pictures at most, and this is one more. Take some out, or put them in another field.
+
 **Formatted text with a list in a list**
 
 > Not saved: 1 field needs fixing.
@@ -1233,11 +1239,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A list with a parameter it does not take**
 
-> There is no "?page=". A list takes ?limit=, ?cursor=, ?sort= and a field after "data.", like ?data.title=Soup.
+> There is no "?page=". A list takes ?limit=, ?cursor=, ?sort=, ?fields= and a field after "data.", like ?data.title=Soup.
 
 **A parameter where none is taken**
 
-> There is no "?fields=" here. Take it out of the address.
+> There is no "?only=" here. Take it out of the address.
 
 **A parameter on a new entry**
 
@@ -1262,6 +1268,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 **A cursor that is not one**
 
 > ?cursor= has to be the "next" of the page before, as it came. Leave it out to start over.
+
+**Asking for a field that is not there**
+
+> There is no field "tittle" for ?fields=. Check the spelling. The fields are: title, minutes.
+
+**Asking for fields without naming any**
+
+> ?fields= goes in the address once, with field names and commas between them, like ?fields=title,day.
 
 **A list filtered by a field that is not there**
 

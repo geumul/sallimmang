@@ -543,6 +543,7 @@ async function collect(t: TestContext): Promise<string> {
       ['a picture from somewhere else', '![The pier](https://example.com/pier.jpg)'],
       ['a picture in a list', '- ![The pier](picture:abc)'],
       ['a picture that is not here', '![The pier](picture:abc)'],
+      ['more pictures than a text can have', '![](picture:abc)\n'.repeat(201)],
       ['a list in a list', '- one\n  - two'],
       ['a heading in a list', '- one\n  ## two'],
       ['an empty item', '- one\n- '],
@@ -882,13 +883,15 @@ async function collect(t: TestContext): Promise<string> {
     say('A delete without the version', await api('DELETE', one));
     say('A delete with an old version', await api('DELETE', `${one}?version=0`));
     say('A list with a parameter it does not take', await api('GET', `${entries}?page=2`));
-    say('A parameter where none is taken', await api('GET', `${one}?fields=title`));
+    say('A parameter where none is taken', await api('GET', `${one}?only=title`));
     say('A parameter on a new entry', await api('POST', `${entries}?dry_run=true`, { body: { data: { title: 'Soup' } } }));
     say('A parameter on a change', await api('PATCH', `${one}?dry_run=true`, { body: { version: 1, data: {} } }));
     say('A parameter on a delete', await api('DELETE', `${one}?version=1&force=true`));
     say('A body on a delete', await api('DELETE', `${one}?version=1`, { body: { dry_run: true } }));
     say('A limit out of range', await api('GET', `${entries}?limit=500`));
     say('A cursor that is not one', await api('GET', `${entries}?cursor=abc`));
+    say('Asking for a field that is not there', await api('GET', `${entries}?fields=tittle`));
+    say('Asking for fields without naming any', await api('GET', `${entries}?fields=`));
     say('A list filtered by a field that is not there', await api('GET', `${entries}?data.tittle=Soup`));
     say('A list filtered by a value that can\'t be right', await api('GET', `${entries}?data.minutes=soon`));
     say('A list filtered by nothing', await api('GET', `${entries}?data.title=`));

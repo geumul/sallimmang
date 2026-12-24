@@ -118,6 +118,23 @@ test('a line that does not end is given up on at once', () => {
   assert.ok(performance.now() - started < 5000);
 });
 
+test('a line separator from a layout program ends no line, in the words or in the caption', () => {
+  const text = '![a boat](picture:x) The old harbour.';
+  assert.deepEqual(picturesIn(text), ['x']);
+  assert.equal(richToKeep(text).ok, true);
+  assert.equal(withPictureIds(`one\r${text}\r\n${text}`, new Map([['x', 'z']])), `one\r${text.replace(':x', ':z')}\r\n${text.replace(':x', ':z')}`);
+  assert.equal(titleIn(fields[1]!, { body: `${text}\n\nThe storm` }), 'The storm');
+});
+
+test('a text has 200 pictures at most', () => {
+  const many = (n: number) => Array.from({ length: n }, () => '![](picture:x)').join('\n');
+  assert.equal(richToKeep(many(200)).ok, true);
+  const over = richToKeep(many(201));
+  assert.ok(!over.ok);
+  assert.equal(over.line, 201);
+  assert.match(over.problem, /200 pictures at most/);
+});
+
 test('a website gets a figure with a whole address, and a search gets the words', () => {
   const shown = () => ({ src: 'https://a.example/pictures/x', width: 40, height: 30 });
   assert.equal(htmlOfRich('![A "boat"](picture:x) Here.', shown), '<figure><img src="https://a.example/pictures/x" alt="A &quot;boat&quot;" width="40" height="30"><figcaption>Here.</figcaption></figure>');

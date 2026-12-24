@@ -11,8 +11,8 @@
   "scripts": {
     "start": "node src/main.ts",
     "copy": "node src/copy.ts",
-    "test": "node --test 'test/*.test.ts'",
-    "test:browser": "node --test 'test/browser/*.test.ts'",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:browser": "node --test \"test/browser/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
