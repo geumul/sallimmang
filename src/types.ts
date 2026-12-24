@@ -8,7 +8,7 @@
 import { lookupIn } from './entries.ts';
 import { plannedSettings, UNIQUE_LETTERS, type FieldSettings, type SettingName } from './field-settings.ts';
 import { plainAsRich } from './rich-text.ts';
-import { FIELD_KINDS, UNIQUE_LETTERS, validateEntry } from './validate.ts';
+import { FIELD_KINDS, validateEntry } from './validate.ts';
 import type { ChoiceDef, FieldDef, Store, TypeRecord } from './store.ts';
 
 // A choice of a choice field, as listed. `from` is the key it has now, absent for a new choice.
@@ -730,54 +730,6 @@ function entriesBlocking(
     }
   }
   return { ok: false, message: sentences.join(' '), entries: [...ids], pointers };
-}
-
-// Ticking "No two the same" on a field with values (#219): each value is taken with its ends trimmed, as it will be kept.
-// Refused if one is over 200 letters or can't be read (those have no row to look up, or can't be looked up whole), or if
-// another entry holds the same one. Names up to 20 entries. Waiting changes aren't looked at here; publishing checks them.
-function doubledValues(store: Store, type: string, field: FieldDef): Refusal | undefined {
-  const groups = new Map<string, string[]>();
-  const long: string[] = [];
-  const unreadable: string[] = [];
-  for (const { id, value } of store.textValues(type, field.key)) {
-    const plain = value.trim();
-    if (!plain.isWellFormed()) unreadable.push(id);
-    else if ([...plain].length > UNIQUE_LETTERS) long.push(id);
-    else {
-      const ids = groups.get(plain);
-      if (ids) ids.push(id);
-      else groups.set(plain, [id]);
-    }
-  }
-  const shown = (ids: string[]) => ids.slice(0, 20);
-  for (const [ids, what] of [
-    [long, `more than ${UNIQUE_LETTERS} letters in it`],
-    [unreadable, `a character that can't be read`],
-  ] as const) {
-    if (ids.length === 0) continue;
-    const one = ids.length === 1;
-    return {
-      ok: false,
-      message:
-        `"${field.label}" can't be "No two the same" yet: ${one ? '1 entry has' : `${ids.length} entries have`} ${what}. ` +
-        `${one ? 'Change it' : 'Change them'}, then tick it.`,
-      entries: shown(ids),
-      pointers: [],
-    };
-  }
-  const doubled = [...groups].filter(([, ids]) => ids.length > 1);
-  if (doubled.length === 0) return undefined;
-  const count = doubled.reduce((sum, [, ids]) => sum + ids.length, 0);
-  const lines = doubled.slice(0, 20).map(([value, ids]) => `"${value}": ${ids.length} entries`);
-  const more = doubled.length > 20 ? ` and ${doubled.length - 20} more` : '';
-  return {
-    ok: false,
-    message:
-      `"${field.label}" can't be "No two the same" yet: ${count === 1 ? '1 entry has' : `${count} entries have`} a value that ` +
-      `another one has too. Change them, then tick it. ${lines.join('; ')}${more}`,
-    entries: shown(doubled.flatMap(([, ids]) => ids)),
-    pointers: [],
-  };
 }
 
 // Ticking "No two the same" on a field with values (#219): each value is taken with its ends trimmed, as it will be kept.
