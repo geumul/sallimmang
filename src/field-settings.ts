@@ -11,6 +11,7 @@ import type { FieldKind } from './validate.ts';
 export type FieldSettings = {
   unique?: boolean;
   note?: string;
+  example?: string;
 };
 
 export type SettingName = keyof FieldSettings;
@@ -41,6 +42,8 @@ type Words = Shared & {
   turned: (label: string, words: string | undefined) => string;
   // A line under the field's label on the entry form.
   line?: (words: string) => string;
+  // The words are shown in the box while it's empty, and said to a screen reader.
+  placeholder?: true;
 };
 
 type NamesOf<V> = { [K in SettingName]-?: Required<FieldSettings>[K] extends V ? K : never }[SettingName];
@@ -85,6 +88,20 @@ export const SETTINGS: readonly Setting[] = [
     box: { part: 'Note', label: 'Note', about: 'Shown under the label, for whoever fills it in.' },
     turned: (label, words) => (words === undefined ? `"${label}" has no note any more.` : `The note under "${label}" is "${words}" now.`),
     line: (words) => words,
+  },
+  {
+    name: 'example',
+    takes: 'words',
+    longest: 200,
+    kinds: {
+      only: ['text', 'long_text'],
+      refusal: (label) => `"${label}" isn't a text box, so it can't have an example. Take that off, or make it a text field.`,
+    },
+    fileVersion: 9,
+    words: { has: 'has an example', called: 'examples', undo: 'take it out' },
+    box: { part: 'Example', label: 'Example', about: 'Shown in the box while it is empty. Nothing is saved for it.' },
+    turned: (label, words) => (words === undefined ? `"${label}" has no example any more.` : `The example for "${label}" is "${words}" now.`),
+    placeholder: true,
   },
 ];
 
@@ -149,6 +166,14 @@ export function problemBy(field: FieldSettings & { label: string }, value: unkno
   for (const setting of SETTINGS) {
     const problem = field[setting.name] ? setting.problem?.(field.label, value) : undefined;
     if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
+// The words that go in a text box while it's empty, if its field has an example. Only one setting can say so.
+export function placeholderBy(field: FieldSettings): string | undefined {
+  for (const setting of SETTINGS) {
+    if (setting.takes === 'words' && setting.placeholder && field[setting.name]) return field[setting.name];
   }
   return undefined;
 }

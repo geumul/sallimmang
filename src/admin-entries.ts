@@ -13,7 +13,7 @@ import { dayTimeFrom, dayTimeShown } from './day-time.ts';
 import type { PointingGroup, SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
-import { keptBy, linesUnder } from './field-settings.ts';
+import { keptBy, linesUnder, placeholderBy } from './field-settings.ts';
 import { findByName } from './find.ts';
 import type { Pasted } from './paste.ts';
 import { personTime } from './person-time.ts';
@@ -1045,6 +1045,11 @@ function fieldBox(field: FieldDef, i: number, value: string, error: Html | undef
   const empty = picker !== undefined && picker.options.length === 0;
   // What whoever made the type says about it, under the label. The box is tied to it, so a screen reader reads it too.
   const under = underLabel(field, id);
+  // An example is the box's placeholder. A placeholder isn't read as the label, so the words are said as well, to the box.
+  const example = placeholderBy(field);
+  const exampleId = `${id}-example`;
+  const said = example === undefined ? html`` : html`<span id="${exampleId}" class="hush">Example: ${example}</span>`;
+  const shownIn = example === undefined ? html`` : html` placeholder="${example}"`;
   const required = field.required ? html` required` : '';
   const requiredNote = field.required ? html` <span>(required)</span>` : '';
   if (picker?.find) {
@@ -1080,7 +1085,7 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
 <p><a href="/admin/types/${picker.target.key}/entries/new" target="_blank" rel="noopener">Add to ${picker.target.label} (opens in a new tab)</a>${noteHtml}</p>
 </fieldset>`;
   }
-  const described = [line ?? '', ...under.ids, format === undefined ? '' : formatId, empty ? emptyId : '', field.kind === 'rich_text' ? `${id}-marks` : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
+  const described = [line ?? '', ...under.ids, example === undefined ? '' : exampleId, format === undefined ? '' : formatId, empty ? emptyId : '', field.kind === 'rich_text' ? `${id}-marks` : '', error === undefined ? '' : errorId, note === undefined ? '' : noteId].filter((s) => s !== '');
   const describedBy = described.length === 0 ? html`` : html` aria-describedby="${described.join(' ')}"`;
   const above = under.lines.map((one) => html`${one}<br>`);
   if (field.kind === 'yes_no' || field.kind === 'choice') {
@@ -1122,9 +1127,9 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
     }${noteHtml}</div>`;
   }
   const box = multiline
-    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${invalid}${start}>\n${value}</textarea>`
-    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${invalid}${start}>`;
-  return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}${box}${
+    ? html`<textarea id="${id}" name="f_${field.key}" rows="12" cols="60"${required}${describedBy}${shownIn}${invalid}${start}>\n${value}</textarea>`
+    : html`<input id="${id}" name="f_${field.key}" type="text" value="${value}"${required}${describedBy}${shownIn}${invalid}${start}>`;
+  return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}${said}${box}${
     error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`
   }${noteHtml}</p>`;
 }
