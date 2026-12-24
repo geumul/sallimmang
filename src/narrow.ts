@@ -51,7 +51,7 @@ export function narrowingIn(store: Store, type: TypeRecord, sent: URLSearchParam
     if (field && end !== undefined && dated(field)) {
       const days = typed.get(field.key) ?? { field, from: '', to: '' };
       typed.set(field.key, { ...days, [end]: value.trim() });
-    } else if (field && end === undefined && isThere(store, field, value)) {
+    } else if (field && end === undefined && isThere(store, type, field, value)) {
       found.picked.set(field.key, value);
     } else {
       found.gone.push(type.fields.find((one) => one.key === key)?.label ?? key!);
@@ -64,10 +64,12 @@ export function narrowingIn(store: Store, type: TypeRecord, sent: URLSearchParam
   return found;
 }
 
-function isThere(store: Store, field: FieldDef, value: string): boolean {
+function isThere(store: Store, type: TypeRecord, field: FieldDef, value: string): boolean {
   // No entry has a removed one.
   if (field.kind === 'choice') return field.choices?.some((choice) => choice.key === value && !choice.hidden) === true;
-  return field.kind === 'reference' && (store.getEntry(field.target!, value) ?? store.getNewEntry(field.target!, value)) !== undefined;
+  if (field.kind !== 'reference') return false;
+  // Something that isn't published can only be pointed at by what isn't either.
+  return (store.getEntry(field.target!, value) ?? (type.publishing ? store.getNewEntry(field.target!, value) : undefined)) !== undefined;
 }
 
 function readDays(found: Narrowing, { field, from, to }: Days): void {
