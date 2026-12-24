@@ -777,10 +777,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       let sent = new URLSearchParams(request.url.split('?').slice(1).join('?'));
       let finding: Finding | undefined;
       if (sent.has('narrow')) {
-        const asked = askedIn(type, sent);
-        if (!handedBack(sent)) return reply.redirect(`/admin/types/${type.key}/entries${asked.size === 0 ? '' : `?${asked}`}`, 303);
+        if (!handedBack(sent)) {
+          const asked = askedIn(type, sent);
+          return reply.redirect(`/admin/types/${type.key}/entries${asked.size === 0 ? '' : `?${asked}`}`, 303);
+        }
+        // An only match was ticked for them, and they're looking again, not finding with it: that tick doesn't count.
+        for (const [name, only] of [...sent]) {
+          if (name.startsWith('one_') && sent.get(`f_${name.slice(4)}`) === only) sent.delete(`f_${name.slice(4)}`);
+        }
         finding = findingIn(sent);
-        sent = asked;
+        sent = askedIn(type, sent);
       }
       // An address with two of them, nobody typed that into the box.
       const words = sent.getAll('q').length === 1 ? wordsOf(sent.get('q')!) : [];
