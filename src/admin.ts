@@ -124,6 +124,7 @@ import {
 } from './people.ts';
 import type { Data, Deleted, Entry, FieldDef, Person, Save, Store, Token, TypeRecord, Writer, Waiting } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
+import { TAB_ICON } from './admin-icons.ts';
 import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
 import { everythingForm, everythingPage, OF_EACH } from './admin-everything.ts';
 import { narrowScripts, notYet, pointingHere } from './admin-narrow.ts';
@@ -205,7 +206,7 @@ const one = (value: string | string[] | undefined): string | undefined => (typeo
 export async function admin(app: FastifyInstance, options: AdminOptions): Promise<void> {
   const { store, index } = options;
   const copies = options.copies ?? (() => ({ on: false }));
-  const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request), owner: ownerHere(request) });
+  const late = (request: FastifyRequest): Late => ({ copies: copies(), who: whoFor(request), owner: ownerHere(request), here: request.routeOptions.url?.replace(/\/$/, '') });
   app.decorate('late', late);
   const expected = digest(options.password);
   const guesses = new WrongGuesses(options.wrongGuessDelayMs ?? 1000);
@@ -483,7 +484,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   // Home and types
 
   app.get<{ Querystring: { loaded?: string; password?: string } }>('/', EDITOR, async (request, reply) =>
-    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' }, manyEntries() ? everythingForm() : '')),
+    sendHtml(reply, 200, homePage(store.listTypes(), { loaded: request.query.loaded === '1', passwordSet: request.query.password === 'set' }, anyEntries() ? everythingForm() : '')),
   );
 
   app.get('/new-type', OWNER, async (_request, reply) => sendHtml(reply, 200, typeFormPage(draftOfNew(), store.listTypes())));
@@ -800,10 +801,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       let sent = new URLSearchParams(request.url.split('?').slice(1).join('?'));
       let finding: Finding | undefined;
       if (sent.has('narrow')) {
-        const asked = askedIn(type, sent);
-        if (!handedBack(sent)) return reply.redirect(`/admin/types/${type.key}/entries${asked.size === 0 ? '' : `?${asked}`}`, 303);
+        if (!handedBack(sent)) {
+          const asked = askedIn(type, sent);
+          return reply.redirect(`/admin/types/${type.key}/entries${asked.size === 0 ? '' : `?${asked}`}`, 303);
+        }
+        // An only match was ticked for them, and they're looking again, not finding with it: that tick doesn't count.
+        for (const [name, only] of [...sent]) {
+          if (name.startsWith('one_') && sent.get(`f_${name.slice(4)}`) === only) sent.delete(`f_${name.slice(4)}`);
+        }
         finding = findingIn(sent);
-        sent = asked;
+        sent = askedIn(type, sent);
       }
       // An address with two of them, nobody typed that into the box.
       const words = sent.getAll('q').length === 1 ? wordsOf(sent.get('q')!) : [];
@@ -857,8 +864,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     };
   }
 
-  // Too many to see on one page, all types together: from there on it's worth looking for one.
-  const manyEntries = (): boolean => store.listTypes().reduce((total, type) => total + countAll(type), 0) > LIST_SHOWN;
+  // From the first one, though a few are all on the page: with no box anywhere it looks like nothing can be searched.
+  const anyEntries = (): boolean => store.listTypes().some((type) => countAll(type) > 0);
 
   app.get<{ Querystring: { q?: string } }>('/search', EDITOR, async (request, reply) => {
     const words = typeof request.query.q === 'string' ? wordsOf(request.query.q) : [];
@@ -1684,6 +1691,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     store.removeSaves(type.key, entry.id);
     return reply.redirect(`/admin/types/${type.key}/entries/${entry.id}?back=cleared`, 303);
   });
+
+  // The icon in a browser's tab (#239). The login page has it too.
+  app.get('/icon.svg', STRANGER, async (_request, reply) => reply.header('cache-control', 'public, max-age=86400').type('image/svg+xml').send(TAB_ICON));
 
   // The scripts of an entry form. Their address changes with what's in them.
   app.get<{ Params: { mark: string; file: string } }>('/script/:mark/:file', EDITOR, async (request, reply) => {

@@ -24,7 +24,7 @@ const SENTENCE = /<h1>Only an owner can do this<\/h1>\s*<p>Nothing was changed\.
 
 // A new page goes in here, and it's worth a second thought which of the three it is.
 const DOORS = {
-  stranger: ['GET /login', 'POST /login', 'GET /link/:secret', 'POST /link/:secret'],
+  stranger: ['GET /login', 'POST /login', 'GET /link/:secret', 'POST /link/:secret', 'GET /icon.svg'],
   editor: [
     'GET /',
     'POST /logout',
