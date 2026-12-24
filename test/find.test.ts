@@ -120,8 +120,9 @@ test('a refused save keeps the matches on the page, and a pick that was deleted 
   del(store.getEntry('person', ids[0]!)!);
   const gone = await send('POST', url, { ...form, f_title: 'Stew' });
   assert.equal(gone.status, 422);
-  assert.match(gone.page, /The one you picked for &quot;Cook&quot; isn&#39;t in &quot;Person&quot; any more\. Pick another\./);
-  assert.equal(radios(gone.page).find((radio) => radio.checked)!.name, 'No answer yet');
+  assert.match(gone.page, /The one you picked for &quot;Cook&quot; isn&#39;t in &quot;Person&quot; any more\. Pick another, or No answer yet\./);
+  // Still picked, or the next press would empty it without anybody saying so (#276).
+  assert.equal(radios(gone.page).find((radio) => radio.checked)!.name, 'Whitby, deleted');
 });
 
 test('what somebody else saved is shown by name, though the page never listed it', async (t) => {

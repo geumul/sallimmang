@@ -851,13 +851,20 @@ export function entryFormPage(store: Store, form: EntryForm): Html {
     : putting !== undefined
       ? `${savesList(type.key, entry.id)}/${putting}`
       : `${list}/${bringing ? 'deleted/' : ''}${entry.id}`;
-  // A picked entry that isn't in the list any more was deleted. The validator's words for that are for a script.
+  // A picked entry that isn't in the list any more was deleted. The validator's words for that are for a script. It stays picked, so
+  // that only a person takes it out: with No answer in its place the next press would empty the box (#276).
+  const pickers = new Map(form.pickers);
   const gone = new Map(
     fields.flatMap((field): [string, string][] => {
       const picker = form.pickers.get(field.key);
       const value = form.values.get(field.key)?.trim() ?? '';
       if (!picker || value === '' || picker.options.some((option) => option.id === value)) return [];
-      return [[field.key, `The one you picked for "${field.label}" isn't in "${picker.target.label}" any more. Pick another.`]];
+      if (!form.why?.has(field.key)) {
+        const deleted = store.getDeleted(picker.target.key, value);
+        const name = deleted ? `${entryName(store, picker.target, deleted.entry, 'every')}, deleted` : "The one that isn't there any more";
+        pickers.set(field.key, { ...picker, options: [{ id: value, name }, ...picker.options] });
+      }
+      return [[field.key, `The one you picked for "${field.label}" isn't in "${picker.target.label}" any more. Pick another${field.required ? '' : ', or No answer yet'}.`]];
     }),
   );
   for (const [key, sentence] of form.why ?? []) gone.set(key, sentence);
@@ -941,7 +948,7 @@ ${
         const box =
           field.kind === 'picture'
             ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
-            : fieldBox(field, i, value, error, at, form.pickers.get(field.key), note, clashed !== undefined);
+            : fieldBox(field, i, value, error, at, pickers.get(field.key), note, clashed !== undefined);
         // The mark of what was shown as theirs, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
         // It goes along with every page that hands the form back, a refusal too.
         const theirMark = form.clash?.kept?.get(field.key);
@@ -1131,7 +1138,6 @@ ${found.more ? html`<p>Showing ${found.found.length}. Add a word to narrow it.</
   }
   if (picker) {
     const { target, options } = picker;
-    // A picked entry that was deleted has no option, so the box is back at no answer and the error says why.
     return html`<p><label for="${id}">${field.label}${requiredNote}</label><br>${above}<select id="${id}" name="f_${field.key}"${required}${describedBy}${invalid}${start}><option value="">No answer yet</option>${options.map(
       (option) => html`<option value="${option.id}"${option.id === value.trim() ? html` selected` : ''}>${option.name}</option>`,
     )}</select>${error === undefined ? '' : html`<br><span id="${errorId}">${error}</span>`}${

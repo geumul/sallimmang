@@ -7,6 +7,9 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 9, the same as 0.7.0.
 
+- An entry can't be deleted while something that isn't published yet points at it, the same as for what's published. It could, and then the
+  next **Publish** took the writer, say, off a story that was out. If that happened before you updated, the story says so when you open it,
+  and doesn't publish until somebody picks another or No answer yet.
 - Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
 - The fields of a type can be moved up and down, from its page. The form and the list have them in that order, and it decides what
   entries are called, which the page says.

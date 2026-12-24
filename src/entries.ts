@@ -24,6 +24,8 @@ export type PointingGroup = {
   more: number;
   type: string;
   field: string;
+  // They point at it in what isn't published yet.
+  waiting: boolean;
   // The field was removed from its type, so the way out is to remove its values.
   removed: boolean;
   count: number;
@@ -39,7 +41,8 @@ export type PointedAt = {
   id: string;
   name: string;
   groups: PointingGroup[];
-  // How many entries point at it from types the caller can't open. They're in no group: a count is all that's said.
+  // How many entries point at it that the caller can't open: of other types, or never published. They're in no group: a count is
+  // all that's said.
   unseen: number;
 };
 
@@ -236,7 +239,8 @@ export function mergeEntry(
   });
 }
 
-// `opens` is what the caller can open, and decides what a refusal may say. The admin's is 'every'.
+// `opens` is what the caller can open, and decides what a refusal may say. The admin's is 'every', and so is that of a token for every
+// type. Only the admin gets `unpublished`: the names of entries that were never published.
 export function deleteEntry(
   store: Store,
   typeKey: string,
@@ -244,6 +248,7 @@ export function deleteEntry(
   version: number,
   opens: Opens,
   by?: Writer,
+  unpublished = false,
 ): { ok: true } | Refusal | PointedAt {
   return store.transaction((): { ok: true } | Refusal | PointedAt => {
     if (!store.getType(typeKey)) return { ok: false, reason: 'no-type' };
@@ -251,11 +256,24 @@ export function deleteEntry(
     if (!current) return { ok: false, reason: 'no-entry' };
     // Before what points at it: someone working from an old copy is told to look again first.
     if (current.version !== version) return { ok: false, reason: 'stale', currentVersion: current.version };
-    const pointed = pointingAt(store, current, opens);
+    const pointed = pointingAt(store, current, opens, unpublished);
     if (pointed.groups.length > 0 || pointed.unseen > 0) return { ok: false, reason: 'pointed-at', ...pointed };
     const deleted = store.deleteEntry(typeKey, id, version, by);
     if (deleted.ok) return deleted;
     return deleted.reason === 'stale' ? deleted : { ok: false, reason: 'no-entry' };
+  });
+}
+
+// Deletes a new entry that isn't published. Only what isn't either can point at it.
+export function deleteNewEntry(store: Store, typeKey: string, id: string, version: number, by?: Writer): { ok: true } | Refusal | PointedAt {
+  return store.transaction((): { ok: true } | Refusal | PointedAt => {
+    const waiting = store.getWaiting(typeKey, id);
+    const current = store.getNewEntry(typeKey, id);
+    if (!waiting || !current) return { ok: false, reason: 'no-entry' };
+    if (waiting.version !== version) return { ok: false, reason: 'stale', currentVersion: waiting.version };
+    const pointed = pointingAt(store, current, 'every', true);
+    if (pointed.groups.length > 0) return { ok: false, reason: 'pointed-at', ...pointed };
+    return store.deleteNewEntry(typeKey, id, version, by).ok ? { ok: true } : { ok: false, reason: 'no-entry' };
   });
 }
 
@@ -318,40 +336,40 @@ export function pointedSentence({ type, id, name, groups, unseen }: PointedAt): 
 }
 
 // One group for each type and field that points at the entry, and a bare count of the entries the caller can't open.
-function pointingAt(store: Store, target: Entry, opens: Opens): Omit<PointedAt, 'ok' | 'reason'> {
-  const found = new Map<string, { type: string; field: string; ids: string[] }>();
+function pointingAt(store: Store, target: Entry, opens: Opens, unpublished: boolean): Omit<PointedAt, 'ok' | 'reason'> {
+  const found = new Map<string, { type: string; field: string; ids: string[]; waiting: boolean }>();
   // By id: an entry that points through two fields is one entry.
   const unseen = new Set<string>();
-  for (const { type, field, id } of store.referrers(target.id)) {
-    if (!canOpen(opens, type)) {
+  for (const { type, field, id, waiting } of store.referrers(target.id)) {
+    if (!canOpen(opens, type) || (waiting === 'new' && !unpublished)) {
       unseen.add(id);
       continue;
     }
-    const at = JSON.stringify([type, field]);
-    const group = found.get(at) ?? { type, field, ids: [] };
+    const at = JSON.stringify([type, field, waiting !== undefined]);
+    const group = found.get(at) ?? { type, field, ids: [], waiting: waiting !== undefined };
     group.ids.push(id);
     found.set(at, group);
   }
   const name = entryName(store, store.getType(target.type)!, target, opens);
-  const groups = [...found.values()].map(({ type: typeKey, field: fieldKey, ids }) => {
+  const groups = [...found.values()].map(({ type: typeKey, field: fieldKey, ids, waiting }) => {
     const type = store.getType(typeKey)!;
     const field = type.fields.find((f) => f.key === fieldKey)!;
-    const listed = ids.slice(0, NAMED).map((id) => store.getEntry(typeKey, id)!);
+    const listed = ids.slice(0, NAMED).map((id) => store.getEntry(typeKey, id) ?? store.getNewEntry(typeKey, id)!);
     // In brackets, not after a comma: the sentence puts commas between entries.
     const names = listNames(store, type, listed, opens, (name, next) => `${name} (${next})`);
     const entries = listed.map(({ id }, i) => ({ id, name: names[i]! }));
     const count = ids.length;
     const more = count - entries.length;
     const one = count === 1;
-    const found = `Not deleted: ${one ? '1 entry points' : `${count} entries point`} at "${name}" through "${field.label}"`;
+    const found = `Not deleted: ${one ? '1 entry points' : `${count} entries point`} at "${name}" through "${field.label}"${field.hidden ? ', a removed field' : ''}${field.hidden && waiting ? ',' : ''}${waiting ? " in what isn't published yet" : ''}`;
     // What to do comes before the names: a screen reader reads each linked name twice, and there can be 50 (#57).
     // Nobody can change a removed field on the entry form, so its way out is to remove the values.
     const says = field.hidden
-      ? `${found}, a removed field. Remove the values of "${field.label}", then delete. ` +
+      ? `${found}. Remove the values of "${field.label}", then delete. ` +
         `That takes "${field.label}" out of every ${type.label} entry, not only ${one ? 'this one' : 'these'}, and can't be undone.`
       : `${found}. Change ${one ? 'it' : 'them'} first, then delete.`;
     const lead = one ? 'It is:' : 'They are:';
-    return { says, lead, more, type: typeKey, field: fieldKey, removed: field.hidden, count, entries };
+    return { says, lead, more, type: typeKey, field: fieldKey, waiting, removed: field.hidden, count, entries };
   });
   return { type: target.type, id: target.id, name, groups, unseen: unseen.size };
 }

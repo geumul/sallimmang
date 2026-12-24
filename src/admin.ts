@@ -88,7 +88,7 @@ import {
 } from './admin-deleted.ts';
 import { PICTURES_MAX_BYTES, pictureIn, pictureShown, shotsOf, shrinkAll, takePictures, type Upload } from './admin-picture.ts';
 import { removeSavesPage, saveGonePage, savePage, savesListPage, type Change } from './admin-saves.ts';
-import { createEntry, deleteEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
+import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
 import { addPublished, addWaiting, bringBack, saveAndPublish, saveWaiting, throwAway } from './publishing.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
@@ -1396,13 +1396,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (unpublished) {
       // A new one's page sends `w`. With a version, it's a page from when this was published, and that's another entry's.
       const w = sent.get('w');
-      if (store.deleteNewEntry(type.key, unpublished.id, w === null ? Number.NaN : Number(w), writerOf(request)).ok) {
-        return reply.redirect(deleted, 303);
-      }
-      const about = { stale: true as const };
+      const result = deleteNewEntry(store, type.key, unpublished.id, w === null ? Number.NaN : Number(w), writerOf(request));
+      if (result.ok) return reply.redirect(deleted, 303);
+      const about = result.reason === 'pointed-at' ? { pointed: result.groups } : { stale: true as const };
       return sendHtml(reply, 422, entryDeletePage(type, unpublished, 0, about));
     }
-    const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request));
+    const result = deleteEntry(store, type.key, request.params.id, version, 'every', writerOf(request), true);
     if (result.ok) return reply.redirect(deleted, 303);
     if (result.reason === 'no-type') return sendHtml(reply, 404, notFoundPage());
     const entry = store.getEntry(type.key, request.params.id);
