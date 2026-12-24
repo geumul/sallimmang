@@ -6,6 +6,8 @@ A home for structured data that you run yourself. Describe a kind of thing in th
 write it from any app with a token. One process, one file on disk. To leave, take a
 copy of the file.
 
+![The admin: a list of articles in a harbour magazine, and beside it one article open for changing, with its headline, its story under formatting buttons, and a photo of a fishing boat.](docs/admin.png)
+
 ## Quickstart
 
 From nothing to your own recipe on your own page.

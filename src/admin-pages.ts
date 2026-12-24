@@ -70,6 +70,10 @@ export type Notice = {
   // counted in `moreEntries`.
   entries?: { id: string; name: string }[];
   moreEntries?: number;
+  // A "No two the same" tick refused over values several entries hold (#219): each value with its entries, by name,
+  // each a link. `moreEntries` counts the rest of a value's; `moreGroups` the values past the first ones given.
+  groups?: { value: string; entries: { id: string; name: string }[]; moreEntries: number }[];
+  moreGroups?: number;
   // The type changed since the form was opened, so this form can't be saved as it is.
   stale?: boolean;
   // Publishing can't be turned off yet, so there's a way to the entries with something waiting.
@@ -215,6 +219,18 @@ img.shot { max-width: 100%; max-height: 12rem; width: auto; height: auto; }
 .calendar td:focus-visible { position: relative; }
 .calendar td[aria-current=date] { border-color: var(--edge); font-weight: 700; text-decoration: underline; }
 .calendar td[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+/* The box a name is typed in, see names.ts. */
+.named { margin: 1em 0; }
+.named a { display: inline-block; margin-top: 0.35rem; }
+.names [hidden], [data-plain][hidden] { display: none !important; }
+.names ul { list-style: none; margin: 0.35rem 0 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; }
+.names li + li { border-top: 1px solid var(--line); }
+.names li button { width: 100%; text-align: left; border: 0; color: var(--ink); font-weight: 400; }
+.names li button:focus-visible { outline-offset: -3px; }
+.names .said { margin: 0.25rem 0 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 0.9rem; }
+.names .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.names .chosen > span { min-width: 0; }
+.names .keep { margin: 0.5rem 0 0; }
 /* A white sheet for what a person fills in or reads through. */
 .sheet { margin: 1rem 0; padding: 0.25rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 dl.sheet { padding-top: 0.75rem; }
@@ -1136,6 +1152,7 @@ function notice(n: Notice | undefined, typeKey?: string, links: BoxLink[] = [], 
 ${links.length === 0 ? '' : html`<p>Go to:</p><ul>${links.map((link) => html`<li><a href="#${link.box}">${link.text}</a></li>`)}</ul>`}
 ${reload}
 ${entriesLinked(n, typeKey, 'These entries are in the way (each opens in a new tab):', true)}
+${groupsLinked(n, typeKey)}
 ${n.waiting && typeKey !== undefined ? html`<p><a href="/admin/types/${typeKey}/entries?waiting=1" target="_blank" rel="noopener">Show them (opens in a new tab)</a></p>` : ''}
 </div>`;
 }
@@ -1154,6 +1171,20 @@ ${
     ? ''
     : html`<p>and ${more} more. <a href="/admin/types/${typeKey ?? ''}/entries"${target}>See all the entries of this type</a>${newTab ? ' (opens in a new tab)' : ''}.</p>`
 }`;
+}
+
+// A value that several entries hold, with each entry by name (#219), one line a value.
+function groupsLinked(n: Pick<Notice, 'groups' | 'moreGroups'>, typeKey: string | undefined): Html {
+  const groups = n.groups ?? [];
+  if (groups.length === 0) return html``;
+  const more = n.moreGroups ?? 0;
+  return html`<p>Held by more than one entry (each opens in a new tab):</p><ul>${groups.map(
+    (group) =>
+      html`<li>"${group.value}"<ul>${group.entries.map(
+        (entry) =>
+          html`<li><a href="/admin/types/${typeKey ?? ''}/entries/${entry.id}" target="_blank" rel="noopener">${entry.name}</a></li>`,
+      )}${group.moreEntries === 0 ? '' : html`<li>and ${group.moreEntries} more</li>`}</ul></li>`,
+  )}</ul>${more === 0 ? '' : html`<p>and ${more} more ${more === 1 ? 'value' : 'values'}.</p>`}`;
 }
 
 // The keyboard starts on it: a page that loads with a status in it is not announced, a focused one is read (#36).

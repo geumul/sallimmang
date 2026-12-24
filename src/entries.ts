@@ -71,15 +71,20 @@ export function pictureGone(label: string): string {
 // validator can't ask the database, so this runs in the caller's transaction, after it. Every write of this type is
 // checked here, the form's, the API's, a paste's, a clash save's, a bringing back and a Publish's. A writer gets here
 // only if the type is one it opens (api.ts), so naming the other entry is allowed.
-export function doubledRefusal(store: Store, type: TypeRecord, data: Data, except?: string): Refusal | undefined {
+// `back`: the data of a removed entry being brought back. A value that is the one it had says so ("was"); one typed
+// instead gets the usual line.
+export function doubledRefusal(store: Store, type: TypeRecord, data: Data, except?: string, back?: Data): Refusal | undefined {
   const fields = type.fields.flatMap((field): FieldError[] => {
     const value = data[field.key];
     if (!field.unique || field.hidden || typeof value !== 'string') return [];
     const other = store.holderOf(type.key, field.key, value, except);
     if (!other) return [];
     const name = entryName(store, type, other, 'every');
-    const before = `Another ${type.label} has the ${field.label} "${value}" already: `;
-    const after = '. Change yours, or change that one first.';
+    const was = back !== undefined && back[field.key] === value;
+    const before = was
+      ? `"${field.label}" was "${value}", which another ${type.label} has now: `
+      : `Another ${type.label} has the ${field.label} "${value}" already: `;
+    const after = was ? '. Change it here, or change that one first.' : '. Change yours, or change that one first.';
     return [{ key: field.key, message: before + name + after, entry: { id: other.id, before, name, after } }];
   });
   if (fields.length === 0) return undefined;
@@ -278,7 +283,7 @@ export function restoreEntry(store: Store, typeKey: string, id: string, version:
       ),
     );
     if (!checked.ok) return { ...checked, reason: 'invalid' };
-    const twice = doubledRefusal(store, type, checked.data, id);
+    const twice = doubledRefusal(store, type, checked.data, id, deleted.entry.data);
     if (twice) return twice;
     const written = store.restoreEntry(typeKey, id, version, checked.data, by);
     if (!written.ok) {
