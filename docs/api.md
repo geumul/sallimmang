@@ -1,0 +1,165 @@
+# API
+
+Every request needs a token, sent as `Authorization: Bearer <token>`. A read token can only read.
+
+A token gets the entries of the types you ticked when you made it, and no others:
+
+- `GET /api/types` lists only those. Asking for another type's entries is a 403.
+- A reference still says its `target` and holds an id, also when you didn't tick that type. To read what it points at,
+  make a token with both ticked.
+- If entries of other types stop a delete, the 409 says how many, not what they are, and where in the admin to look.
+- You can't change a token's types, and a type made later isn't added. Make a new token and delete the old one. Tokens
+  made before there was a choice still open every type.
+
+A **preview** token is for showing what's saved and not published on your own site. It's offered once a type lets people save without
+publishing. It reads an entry by its id as it would be if everything saved on it were published, a new one too, with `"unpublished": true`
+next to `data` when that isn't what apps get. A required field can be `null`. A picture that isn't published is at its `url` only for a
+request that sends the token. It can't write or list, and it's refused from a web page: keep it on a server, as in
+[A preview page](preview.md).
+
+```
+GET    /api/types
+GET    /api/types/:type/entries                 50 at a time, ?limit= up to 200, then ?cursor=<next>
+POST   /api/types/:type/entries                 { "data": { … } }
+GET    /api/types/:type/entries/:id
+PATCH  /api/types/:type/entries/:id             { "version": 3, "data": { only what changes } }
+DELETE /api/types/:type/entries/:id?version=3
+```
+
+A deleted entry isn't in the API any more. For 30 days it can be brought back in the admin.
+
+An entry is `{ "id", "type", "version", "createdAt", "updatedAt", "data" }`. Send back the version you read when you change or delete
+one. If somebody saved in between, that's a 409 and nothing is lost: read the entry again, and if you still want the change,
+send it with the version you just got.
+
+Sending what's already there changes nothing: `version` and `updatedAt` stay as they were. So a script can send everything again
+every night, and only what's different counts as saved.
+
+In `data` is every field the type has now, `null` when there's nothing in it. A field somebody removed from the type isn't
+`null`, it's not there at all. If empty means something in your app, like "nobody has it", check that the field is there first.
+
+The API lists entries newest **created** first and the admin newest **saved** first, so that an edit can't make a script
+that is paging skip an entry.
+
+**Only some of them.** Put `data.` and the field's key in the address, and you get the entries that have exactly that:
+
+```
+GET /api/types/recipe/entries?data.course=soup&data.cook=5f0c…
+```
+
+- With several, an entry has to fit all of them.
+- Works on every kind of field but long and formatted text. A choice goes by its key, a reference by the other entry's id, a yes or no is
+  `true` or `false`.
+- Upper and lower case count: `soup` doesn't find `Soup`.
+- A number or a date also has `.from` and `.to`, both ends included. For a date and time each takes a minute,
+  `2026-12-24T19:00`, or a day, which is all of it: `.to=2026-12-24` has that evening in it.
+- A field that isn't there or a value that can't be right is refused, so a typo can't hand you everything. A choice that was
+  removed, or an entry that was deleted, is an empty list.
+
+**In an order.** `sort=data.day` is smallest or earliest first, `sort=-data.day` the other way round, for a number or a date.
+Entries with nothing in that field come last, and the same value goes newest created first, both ways. So what's on from
+today, the next five, is:
+
+```
+GET /api/types/event/entries?data.day.from=2026-12-22&sort=data.day&limit=5
+```
+
+**A date and time** is `2026-12-24T19:00`, and there's no time zone in it: it's what the clock says where the thing happens,
+and everybody reads the same. Send it like that too, without seconds. Don't give it to `new Date()` as it is. That reads it as
+the time where your script runs, so a server in another country shows another hour. In JavaScript, call it UTC on the way in and
+on the way out. An empty one is `null`, so look first:
+
+```js
+data.starts && new Date(`${data.starts}Z`).toLocaleString('en-GB', { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' });
+// 24 Dec 2026, 19:00
+```
+
+For what's still to come, ask from the time it is there:
+
+```js
+const now = new Date().toLocaleString('sv', { timeZone: 'Asia/Seoul' }).slice(0, 16).replace(' ', 'T');
+const address = `/api/types/event/entries?data.starts.from=${now}&sort=data.starts`;
+```
+
+For the next page, send the same address again with the cursor. Don't sort when you want every entry there is: one whose day
+changes while you're paging can move past you.
+
+**Formatted text**, with headings, bold, links and lists, is in the entry twice. `html` is what a page shows. It's there only on types
+that have such a field, and holds only those fields:
+
+```
+"data": { "title": "The pier", "body": "The pier is **new**.\n\n- one\n- two" },
+"html": { "body": "<p>The pier is <strong>new</strong>.</p><ul><li>one</li><li>two</li></ul>" }
+```
+
+Put `html.body` in your page as it is. Whatever somebody typed, there are no scripts or styles in it, only `p`, `h2`, `h3`,
+`strong`, `em`, `a`, `ul`, `ol`, `li`, `blockquote` and `br`, and links to `http`, `https` and `mailto`. An empty one is `null` in both.
+
+To change it, send the text in `data`. It looks like Markdown, but it isn't, so don't put it through a Markdown library:
+
+- `**bold**`, `*italic*`, `[words](https://example.com)`
+- at the start of a line, `## ` is a heading, `### ` a smaller one, `- ` or `1. ` an item in a list, `> ` a quote
+- an empty line starts a new paragraph, a single line break stays one
+- a real `*`, `[`, `]` or `\` has a `\` in front, and so does a real `#`, `>`, `|`, `-` or `1.` at the start of a line: `5 \* 3`, `1986\. A good year`
+- a line can't start with `* `, or it would look like a list. If you turn HTML into this, move a space at the start of an `<em>` in front of it
+
+What can't be read is refused, with the line. Empty lines and spaces that do nothing are tidied, so `data` may come back spelled a
+little differently from what you sent.
+
+A refusal is `{ "error": { "message", "fields": [{ "key", "message" }] } }`. The two kinds of 409 have an `error.code` as
+well, because a script should do different things about them:
+
+- `stale`: somebody saved in between. Read the entry again.
+- `pointed_at`: something points at the entry you're deleting. Trying again won't help until that's changed.
+
+Anything after the `?` that a request doesn't take is refused, so a `?dry_run=true` can't save for real by being ignored.
+The same goes for a body on a delete: send none.
+
+A **reference** field holds the id of one entry of another type, the one `GET /api/types` gives as its `target`. An entry
+that something points at, published or not, can't be deleted: that's a 409, and the message names what points at it. In the admin, pick
+**Reference** as the field's kind, then the other type under **Points at**; in a [type file](using.md#the-same-type-on-another-sallimmang)
+it's `"kind": "reference"` and `"target": "person"`, the other type's key. On the entry form the field is a dropdown of
+those entries by name. When there are more than 200 of them, it's a box instead: type words from the name and press
+**Find**.
+
+To take what points at an entry and give it to another of its type, open the entry in the admin and follow **Move them to
+another** (the same link is where a delete is refused). You pick the other one, look at what it will change, and press. It
+says how many will move before anything does. Each one keeps what it was in its earlier saves, and there's no button to move
+them back. Apps get the new one as soon as you press, and what's waiting stays waiting.
+
+A **picture** field reads as an object, or `null` when there's none:
+
+```
+{ "url": "/pictures/Vq3…", "description": "A blue bowl of dal", "width": 1500, "height": 2000 }
+```
+
+The `url` starts at `/pictures/`, so put the address of your sallimmang in front of it:
+`<img src="https://recipes.example.com/pictures/Vq3…">`. The one your script uses to reach it may be no use in somebody
+else's browser, `http://127.0.0.1:3000` for one. No token is needed for it, so anyone who has it can see the picture. It
+works only while the picture is on an entry. It stops when the picture is replaced or removed, its field removed, or the
+entry deleted, and works again if that's brought back. A new picture gets a new address.
+
+A script can't upload a picture yet. Send the object back as you got it, or leave the field out, to keep it. You can
+change its `description`, or send `null` to take the picture off.
+
+**What won't change.** We only add to the API. There's no `/v2` coming: a path, a name or what a request does isn't
+renamed, taken away or given another meaning.
+
+- **Expect more than you see today:** new properties, new kinds of field, new choices, new codes. Have your script skip
+  what it doesn't know.
+- **The words of a refusal do change.** They're for a person to read. In a script, go by the status and `error.code`.
+- **`next` is for the pages you're reading now.** Don't keep it for another day.
+- **We may close a hole.** If something we accept turns out to be unsafe, we'll start refusing it.
+- **This is our side only.** Your types are yours: remove a field in the admin, or tick Required, and a script can break
+  that same minute.
+
+## From a web page
+
+A page on any site can read the API with `fetch`, the same way as in step 8 of the [Quickstart](../README.md#quickstart), with a **read** token.
+
+- **A token in a page is public.** Anybody who opens the page can copy it and read everything it opens, not just what the
+  page shows. Tick only the types you'd put on the page whole. To close it again, delete the token.
+- A read+write token is refused there. To change things from a page, send them through a server of your own that keeps
+  the token, a dev server that passes `/api` on for instance. If that one gets refused too, have it leave out the
+  `Origin` header.
+- A page on `https` can't read a sallimmang on `http`, the browser blocks it. See [Put it on a server](server.md).

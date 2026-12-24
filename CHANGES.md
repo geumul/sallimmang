@@ -10,11 +10,12 @@ changes. A copy is made first, as always. 0.10.0 won't open it after.
 
 - A person's page under **People** lists what they saved in the last 30 days, also what has been saved over or deleted since.
   **Take out** first says what they saved last that isn't published.
+- After **Save, don't publish** on a type with a preview page, **Preview what's saved** is right there under **Saved, not published.**
 
 ## 0.10.0
 
 File layout: 12. It's changed to when the new version first opens your file: one column is added to the table of types and an index on
-entries, and nothing else changes. A copy is made first, as always. 0.9.0 won't open it after.
+entries, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.9.0 won't open it after.
 
 - A publishing type can have the address of its preview page (**Preview page address** on its Setup page, with `{id}` where
   the entry's id goes). Its entry form then has **Preview what's saved**, which opens that entry's page in a new tab.
@@ -28,11 +29,11 @@ entries, and nothing else changes. A copy is made first, as always. 0.9.0 won't 
 
 ## 0.9.0
 
-File layout: 10. It's changed to when the new version first opens your file, with a copy made first as always. 0.8.0 won't open it after.
+File layout: 10. It's changed to when the new version first opens your file. A copy is made first only if `SALLIMMANG_COPY_TO` is set. 0.8.0 won't open it after.
 
 - A new kind of token, **Preview**, for your site's server: by an entry's id it reads what's saved and not published, pictures too. See
-  [API](README.md#api). It's there once a type lets people save without publishing. The README has
-  [a preview page](README.md#a-preview-page) to start from, with a login.
+  [API](docs/api.md). It's there once a type lets people save without publishing. There's
+  [a preview page](docs/preview.md) to start from, with a login.
 - Names in Korean, or anything else a key can't be made from (`Smørbrød`, `2 eggs`), no longer mean making up a key in English for each, one refusal at
   a time. **Make type** and **Save changes** ask once for all of them, with a key already filled in (`field_1`): press again, or type your own.
 
@@ -89,7 +90,7 @@ File layout: 9, the same as 0.6.0.
 
 ## 0.6.0
 
-File layout: 9. It's changed to when the new version first opens your file, with a copy made first as always. 0.5.0 won't
+File layout: 9. It's changed to when the new version first opens your file. A copy is made first only if `SALLIMMANG_COPY_TO` is set. 0.5.0 won't
 open it afterwards.
 
 - Searching a type with a lot of long or formatted text is quicker.

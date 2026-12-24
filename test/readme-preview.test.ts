@@ -1,4 +1,4 @@
-// The README's preview page (#248) is code somebody runs as it stands, so it's run here as it stands.
+// The preview page in docs/preview.md (#248) is code somebody runs as it stands, so it's run here as it stands.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,9 +23,9 @@ async function freePort(): Promise<number> {
 
 // The first block of JavaScript after the line that says where to save it.
 function fromReadme(): string {
-  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const readme = readFileSync(new URL('../docs/preview.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const code = /Save this as `preview\.mjs`:\n\n```js\n(.*?)\n```/s.exec(readme)?.[1];
-  assert.ok(code, 'the README has no preview.mjs');
+  assert.ok(code, 'docs/preview.md has no preview.mjs');
   return code;
 }
 
