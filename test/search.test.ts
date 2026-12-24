@@ -117,16 +117,6 @@ test('quotes, commas and brackets around the words are not looked for', async (t
   assert.deepEqual(wordsOf('"'), []);
 });
 
-test('where nothing has a title, no line says names go first', async (t) => {
-  const { store, add } = world(t);
-  store.createType({ key: 'booking', label: 'Booking', fields: [field('who', 'reference', { target: 'person' }), field('day', 'date')] });
-  const ana = add({ name: 'Ana Kim' }, 'person');
-  for (let i = 0; i < 22; i++) add({ who: ana, day: '2026-12-24' }, 'booking');
-  const list = await admin(t, store);
-  assert.match(await list('?q=ana', 'booking'), />Entries with &quot;ana&quot; in them, newest saved first\. Add a word to see fewer\.<\/p>/);
-  assert.match(await list(`?q=ana&data.who=${ana}`, 'booking'), />Newest saved first\.<\/p>/);
-});
-
 test('Korean is found whichever way it is written', async (t) => {
   const { add, find } = world(t);
   add({ title: '김치찌개'.normalize('NFD') });
@@ -378,4 +368,14 @@ test('those with the words in their title come first, and only where a word star
     assert.ok(titles.includes(then), text);
   }
   assert.deepEqual(await find('BERT'), ['Storm Bert shuts the quay', 'Soup', 'The storming of it', 'Gilberto', 'Albert at sea', undefined]);
+});
+
+test('where nothing has a title, no line says names go first', async (t) => {
+  const { store, add } = world(t);
+  store.createType({ key: 'booking', label: 'Booking', fields: [field('who', 'reference', { target: 'person' }), field('day', 'date')] });
+  const ana = add({ name: 'Ana Kim' }, 'person');
+  for (let i = 0; i < 22; i++) add({ who: ana, day: '2026-12-24' }, 'booking');
+  const list = await admin(t, store);
+  assert.match(await list('?q=ana', 'booking'), />Entries with &quot;ana&quot; in them, newest saved first\. Add a word to see fewer\.<\/p>/);
+  assert.match(await list(`?q=ana&data.who=${ana}`, 'booking'), />Newest saved first\.<\/p>/);
 });
