@@ -96,7 +96,8 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
   else imports `node:sqlite`, so the driver can be swapped.
 - The index of words (`word-index.ts`, #236) is in a temporary database and never in the file: nothing to migrate, copy or wipe. It's
   told of a save by a trigger, and only says which entries could have a word. What a search finds is decided in `search.ts`, the
-  same with the index as without it. A change to what a search reads (`readAs`) has to go in `#asWords` too, or it isn't found.
+  same with the index as without it. A change to what a search reads (`readAs`) or to what a title is (`titleIn`) has to go in `#asWords`
+  too, or it isn't found. With words, titles come first (#272), so a place in a list is `before` and `at` together.
 - Narrowing a list is said twice, in SQL from `field_item` (`fitting…` in `store.ts`) and in `fits` (`search.ts`) for what's waiting or
   was saved meanwhile. `test/narrow.test.ts` holds both to a plain loop over everything.
 - `journal_mode=delete`, not WAL. The one file is our export, and WAL can leave finished saves in a second one: a copy of

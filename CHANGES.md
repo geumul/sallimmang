@@ -8,6 +8,10 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 9, the same as 0.7.0.
 
 - Finding a writer, or anything else an entry points at, by name takes a few milliseconds with 60,000 to pick from, not a second and a half.
+- A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
+  quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
+  order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
+  nowhere.
 - The fields of a type can be moved up and down, from its page. The form and the list have them in that order, and it decides what
   entries are called, which the page says.
 

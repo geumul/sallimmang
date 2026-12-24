@@ -520,7 +520,7 @@ as `Jan 5` and `true` a spreadsheet still changes. Excel hasn't been tried with 
 ## Find an entry
 
 The first page of the admin has a box that looks in every type at once, by words that are in an entry. A type with more
-than 20 entries has a box on its list too. There you can also narrow the list, if the type has something to narrow by:
+than 20 entries has a box on its list too. What has the words in its title comes first, then the rest. There you can also narrow the list, if the type has something to narrow by:
 to everything by one writer, say, to one choice, or from one day to another.
 
 ## Get a deleted entry back
