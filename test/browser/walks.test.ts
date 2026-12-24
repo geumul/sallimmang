@@ -276,6 +276,49 @@ test('a form with typing in it asks before it is left, and Save and an untouched
   assert.deepEqual(asked, ['beforeunload'], 'an untouched form leaves without a question');
 });
 
+test('a refused save still asks before the form is left (#308)', async (t) => {
+  const path = newPath();
+  withStore(path, (store) => must(createType(store, { label: 'Recipe', fields: [field('Title', 'text', { required: true }), field('Steps', 'long_text')] })));
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_steps]', 'Stir for a long time');
+  await press(page, 'Add entry');
+  await page.waitForSelector('text=Title is required');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+  assert.equal(await page.inputValue('[name=f_steps]'), 'Stir for a long time', 'staying keeps what was typed');
+  assert.deepEqual(titles(path), []);
+
+});
+
+test('Save, then Back to the kept page, then typing and leaving asks (#308)', async (t) => {
+  const path = recipes();
+  const { page } = await open(t, path);
+  await logIn(page);
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await page.goto(NEW);
+  await page.fill('[name=f_title]', 'Dal');
+  await press(page, 'Add entry');
+  await page.waitForURL(/\/admin\/types\/recipe\/entries/);
+  await back(page);
+  await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
+  await page.fill('[name=f_title]', 'Dal and rice');
+  await page.getByRole('link', { name: 'Back to entries' }).click();
+  await until(async () => asked.length === 1);
+});
+
 // The photo is the one thing a person can't type again. Chrome drops the page from the back/forward cache when the
 // cookies change, so there's only one way Back goes here.
 test('logged out with a photo picked, Back still has it', async (t) => {

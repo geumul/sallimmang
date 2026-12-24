@@ -1,6 +1,7 @@
-// Asks before an entry form with something typed or picked on it is left: a reload, a closed tab, or a link like Writing (#308).
-// Saving or publishing, or any other press that sends the form, doesn't ask. Nothing is kept in the browser here: keeping a copy
-// of the words is a later part. Without this script the form works as before, with no question.
+// Asks before an entry form with something typed or picked on it that isn't saved is left: a reload, a closed tab, or a link like
+// Writing (#308). Saving or publishing, or any other press that sends the form, doesn't ask. A page the server drew from what was
+// sent and not saved (a refusal, Update the lists) is marked, and is asked about however it looks. Nothing is kept in the browser
+// here: keeping a copy of the words is a later part. Without this script the form works as before, with no question.
 // Served with the other scripts, see script.ts.
 
 const form = document.querySelector<HTMLFormElement>('form.sheet[method="post"]');
@@ -13,6 +14,8 @@ function contents(of: HTMLFormElement): string {
 }
 
 if (form) {
+  // Marked by the server: nothing in it is saved, so it's a change whatever it looks like.
+  const unsavedFromServer = form.hasAttribute('data-unsaved');
   let saving = false;
   let start = '';
   const snapshot = () => {
@@ -26,8 +29,16 @@ if (form) {
     saving = true;
   });
 
+  // Back to a page the browser kept (Save, then Back): it's not a submit any more, and what it shows is what's there now.
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    saving = false;
+    snapshot();
+  });
+
   window.addEventListener('beforeunload', (event) => {
-    if (saving || start === '' || contents(form) === start) return;
+    if (saving || start === '') return;
+    if (!unsavedFromServer && contents(form) === start) return;
     event.preventDefault();
     event.returnValue = '';
   });

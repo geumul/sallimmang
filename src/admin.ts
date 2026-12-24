@@ -791,7 +791,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const carried = form.fresh || !sent ? undefined : (sent.get('w') ?? '0');
     // A new entry's form has nothing waiting, whatever the page it came from had: that entry is gone.
     if (publishing && form.entry && carried !== undefined) publishing = { ...publishing, waiting: Number(carried) };
-    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps }));
+    // A page made from what was sent is never a save: what it shows is a change to whoever leaves it (#308).
+    const unsaved = sent !== undefined;
+    return sendHtml(reply, status, entryFormPage(store, { ...form, clash, newId, pickers, finding, why, earlier, pointing, moveLink, shots, publishing, apps, unsaved }));
   }
 
   // For a form that brings a deleted entry back or puts an earlier save back: what it had that can't stay, in words about the entry, not about

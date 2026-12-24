@@ -185,6 +185,9 @@ export type EntryForm = {
   fresh?: boolean;
   // Said instead of saving or publishing, above the form, with nothing wrong in any box.
   refusal?: string;
+  // The page was drawn from what was sent, and nothing from it is saved: a refusal, a clash, Update the lists (#308). Its
+  // words are a change to whoever leaves, however they look like what was saved.
+  unsaved?: boolean;
   // `entry` is a deleted one that doesn't fit its type as it is, and this form brings it back.
   bringing?: boolean;
   // By field key: why what a deleted entry had there can't stay.
@@ -954,7 +957,7 @@ ${form.clash?.by !== undefined ? clashAlert(type, form.clash) : ''}
 ${unseen.length > 0 ? notYetLine(unseen) : ''}
 <form method="post" action="${action}" class="sheet" novalidate${
     fields.some((field) => field.kind === 'picture') ? html` enctype="multipart/form-data"` : ''
-  }>
+  }${form.unsaved ? html` data-unsaved` : ''}>
 ${
   // Enter in a box presses the first button of a form. That has to be Save, and the Find buttons come before the one you see.
   finds.length === 0 ? '' : html`<button class="hush" tabindex="-1" aria-hidden="true">${save}</button>`
