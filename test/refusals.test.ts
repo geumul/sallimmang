@@ -293,6 +293,7 @@ async function collect(t: TestContext): Promise<string> {
     const make = (extra: Form) => admin('POST', '/admin/tokens', { form: { name: 'n', access: 'read', ...extra } });
     say('No type ticked', await make({}));
     say("A ticked type's key changed after the page was opened", await make({ types: 'dish' }));
+    say('A preview token when no type can be saved without publishing', await make({ access: 'preview', types: 'recipe' }));
   }
 
   section('Admin: making a type');
@@ -795,6 +796,9 @@ async function collect(t: TestContext): Promise<string> {
     const page = 'https://recipes.example.com';
     say('The same from a web page', await api('POST', entries, { token: reader, body: { data: {} }, origin: page }));
     say('A read+write token in a web page', await api('GET', entries, { origin: page }));
+    const previewer = issueToken(store, { name: 'preview', access: 'read', preview: true, types: 'every' }).secret;
+    say('A preview token in a web page', await api('GET', one, { token: previewer, origin: page }));
+    say('A list with a preview token', await api('GET', entries, { token: previewer }));
     assert.ok(createType(store, { label: 'Member', fields: [{ label: 'Name', kind: 'text', required: false }] }).ok);
     const narrow = issueToken(store, { name: 'site', access: 'read', types: ['recipe'] }).secret;
     say('A type the token was not made for', await api('GET', '/types/member/entries', { token: narrow }));
@@ -971,7 +975,7 @@ async function collect(t: TestContext): Promise<string> {
     holder.close();
     say(
       'The database is from a newer sallimmang',
-      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 10') }),
+      start({ SALLIMMANG_DB: database('newer.sqlite', 'PRAGMA application_id = 0x534c4d47; PRAGMA user_version = 11') }),
     );
   }
 

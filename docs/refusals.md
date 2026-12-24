@@ -141,6 +141,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > The types changed after you opened this page, so no token was made. Check the ticks under Types, then press Make token again.
 
+**A preview token when no type can be saved without publishing**
+
+> A preview token is for types that let people save without publishing, and none does now. Choose read or read and write.
+
 ## Admin: making a type
 
 **No name**
@@ -1031,6 +1035,14 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > A read+write token doesn't work in a web page, because anyone who opens the page can copy it and change everything it opens. In the page, use a read token. To change things, send them through a server of your own that keeps the read+write token. If it was your server that sent this, have it leave out the Origin header.
 
+**A preview token in a web page**
+
+> A preview token doesn't work in a web page, because anyone who opens the page can copy it and read what isn't published. Have your preview page's server read with it. If it was your server that sent this, have it leave out the Origin header.
+
+**A list with a preview token**
+
+> A preview token reads one entry at a time, by its id. It can't list yet: for lists, use a read token.
+
 **A type the token was not made for**
 
 > This token can't open "member". Make a token with that type ticked.
@@ -1399,7 +1411,7 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **The database is from a newer sallimmang**
 
-> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 10); this one understands schema 9. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
+> sallimmang: /home/you/newer.sqlite was written by a newer sallimmang (schema 11); this one understands schema 10. Start the newer version on this file, or point SALLIMMANG\_DB at a different file.
 
 ## Copying the file
 

@@ -142,6 +142,8 @@ export type Token = {
   name: string;
   hash: string;
   access: TokenAccess;
+  // Reads entries as they'd be if everything saved were published (#248). Its `access` is 'read'.
+  preview: boolean;
   // In the order the types were made.
   types: Opens;
   created: string;
@@ -433,9 +435,15 @@ CREATE TRIGGER field_item_gone AFTER DELETE ON entry BEGIN
 END;
 `;
 
+// A preview token (#248) reads what isn't published. It's a column of its own because `access` has a CHECK on its two
+// values that SQLite can't change. Never one that writes.
+const SCHEMA_10 = `
+ALTER TABLE token ADD COLUMN preview INTEGER NOT NULL DEFAULT 0 CHECK (preview = 0 OR (preview = 1 AND access = 'read'));
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 type TypeRow = { key: string; label: string; fields: string; version: number; has_entries: number; created: string; publishing: number };
@@ -479,6 +487,7 @@ type TokenRow = {
   name: string;
   hash: string;
   access: TokenAccess;
+  preview: number;
   every_type: number;
   created: string;
   made_by: string | null;
@@ -1696,12 +1705,12 @@ export class Store {
 
   // Tokens. The caller makes the secret and passes its hash; only the hash is stored.
 
-  createToken(token: { name: string; hash: string; access: TokenAccess; types: Opens; by?: Writer }): Token {
+  createToken(token: { name: string; hash: string; access: TokenAccess; preview?: boolean; types: Opens; by?: Writer }): Token {
     const [by, , person] = columnsOf(token.by ?? null);
     return this.transaction(() => {
       const result = this.#db
-        .prepare('INSERT INTO token (name, hash, access, every_type, created, made_by, made_by_person) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(token.name, token.hash, token.access, token.types === 'every' ? 1 : 0, now(), by, person);
+        .prepare('INSERT INTO token (name, hash, access, preview, every_type, created, made_by, made_by_person) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(token.name, token.hash, token.access, token.preview ? 1 : 0, token.types === 'every' ? 1 : 0, now(), by, person);
       const id = Number(result.lastInsertRowid);
       if (token.types !== 'every') {
         const insert = this.#db.prepare('INSERT INTO token_type (token, type) VALUES (?, ?)');
@@ -1914,7 +1923,7 @@ export class Store {
             .all(row.id)
             .map((found) => (found as { key: string }).key);
     const by = this.#writer(row.made_by, null, row.made_by_person);
-    return { id: row.id, name: row.name, hash: row.hash, access: row.access, types, created: row.created, by };
+    return { id: row.id, name: row.name, hash: row.hash, access: row.access, preview: row.preview === 1, types, created: row.created, by };
   }
 
   // A counter that only goes up, so the order of saves is never reused, even after a delete.

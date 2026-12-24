@@ -3,6 +3,13 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
+## Not released yet
+
+File layout: 10. It's changed to when the new version first opens your file, with a copy made first as always. 0.8.0 won't open it after.
+
+- A new kind of token, **Preview**, for your site's server: by an entry's id it reads what's saved and not published, pictures too. See
+  [API](README.md#api). It's there once a type lets people save without publishing.
+
 ## 0.8.0
 
 File layout: 9, the same as 0.7.1.

@@ -93,6 +93,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     gets a row in `past` like any deleted entry and its row in `waiting` is marked thrown, until it's brought back. Removing a
     field's values takes them out of `waiting` too. Publishing can't be turned off while something waits on an entry that's there or new.
 
+    Outside the admin one thing reads `waiting`: a preview token (#248), and only through `preview.ts`. It gets what Publish would send,
+    stored nowhere, and `unpublished` when that isn't what's out. It never writes, and never from a web page.
+
 ## Rules for the code
 
 - All SQL lives in the storage module: `store.ts`, `store-copy.ts` and its helper, which make copies, and `store-words.ts`. Nothing
