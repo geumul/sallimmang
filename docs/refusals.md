@@ -834,6 +834,36 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved. Publishing was turned off for Recipe while you had this open, so saving now goes straight to apps. Press Save entry if that's what you want.
 
+## Admin: an entry taken off the site
+
+**Unpublishing while another program is using the file**
+
+> It's still published: another program was using the file. Press Unpublish again.
+
+**Publishing it again after somebody has saved**
+
+> Not published. It was updated while you had this open. Look it over and press Publish again.
+
+**Publishing it again after it was published and unpublished**
+
+> Not published. It was published and unpublished again after you opened this page.
+
+**Putting an earlier save back over a change that waits**
+
+> Nothing was put back. Title has a newer change that isn't published. Throw the waiting changes away first, on the entry's page.
+
+**Putting an earlier save back from a page that said apps would not get it**
+
+> It was published again after you opened this page, so nothing was put back.
+
+**Publishing from a page where only the version has moved since**
+
+> Not published yet. It was updated while you had it open, but nothing in its boxes changed. Press Publish again.
+
+**Bringing one back from a page opened before publishing was turned off**
+
+> Not brought back. Publishing was turned off for Recipe while you had this open, so bringing it back sends it to apps. Press Bring back again if that's what you want.
+
 ## Admin: an entry that was never published
 
 **Publishing one that points at it**

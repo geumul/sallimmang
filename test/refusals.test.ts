@@ -665,6 +665,40 @@ async function collect(t: TestContext): Promise<string> {
     say('Saving from a page opened before publishing was turned off', await admin('POST', url, { form: sent() }));
   }
 
+  section('Admin: an entry taken off the site');
+  {
+    const { admin, store } = await world(t);
+    assert.ok(createType(store, { label: 'Recipe', fields: [title, minutes], publishing: true }).ok);
+    const soup = addRecipe(store, { title: 'Soup', minutes: 10 });
+    const url = `/admin/types/recipe/entries/${soup.id}`;
+    const mark = store.markUnpublished.bind(store);
+    store.markUnpublished = () => {
+      throw Object.assign(new Error('database is locked'), { errcode: 5 });
+    };
+    say('Unpublishing while another program is using the file', await admin('POST', `${url}/unpublish`));
+    store.markUnpublished = mark;
+    assert.ok(updateEntry(store, 'recipe', soup.id, 1, { title: 'Stew', minutes: 10 }).ok);
+    const seen = (more: Form = {}): Form => ({ version: '2', w: '0', u: String(store.getUnpublished(soup.id)!.n), ...more });
+    store.markUnpublished(soup.id, 'admin');
+    const first = seen();
+    say('Publishing it again after somebody has saved', await admin('POST', `${url}/publish`, { form: seen({ version: '1' }) }));
+    store.removeUnpublished(soup.id);
+    store.markUnpublished(soup.id, 'admin');
+    say('Publishing it again after it was published and unpublished', await admin('POST', `${url}/publish`, { form: first }));
+    store.putWaiting({ type: 'recipe', id: soup.id, isNew: false, data: { title: 'Broth' }, was: { title: { mark: '', by: 'admin', at: '' } } }, true);
+    say('Putting an earlier save back over a change that waits', await admin('POST', `${url}/saves/1`, { form: { version: '2' } }));
+    store.removeWaiting(soup.id);
+    store.removeUnpublished(soup.id);
+    say('Putting an earlier save back from a page that said apps would not get it', await admin('POST', `${url}/saves/1`, { form: { version: '2', u: '1' } }));
+    // The version moves with nobody saving, as when what it points at is published again.
+    const form = { version: '1', w: '0', m_title: markOf('Stew'), f_title: 'Broth', m_minutes: markOf('10'), f_minutes: '10', publish: '1' };
+    say('Publishing from a page where only the version has moved since', await admin('POST', url, { form }));
+    store.deleteEntry('recipe', soup.id, 2);
+    const type = store.getType('recipe')!;
+    store.updateType('recipe', { label: type.label, fields: type.fields, publishing: false });
+    say('Bringing one back from a page opened before publishing was turned off', await admin('POST', `/admin/types/recipe/entries/deleted/${soup.id}`, { form: { version: '2', off: '1' } }));
+  }
+
   section('Admin: an entry that was never published');
   {
     const { admin, store } = await world(t);

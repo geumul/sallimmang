@@ -21,10 +21,14 @@ export type SaveRow = Saved & { version: number; changes: readonly [string, stri
 export type ThrownRow = { version: number; at: string; by: Writer | null; boxes: readonly [string, string][] };
 
 // On a type with publishing on, putting back reaches apps at once, and the page has to say so. `waiting`: something
-// is waiting for the entry, and stays.
-export type Apps = { waiting: boolean };
+// is waiting for the entry, and stays. `off`: it's unpublished (#295), so putting back waits for Publish too. The number is
+// its mark's, sent back so that a page that said so doesn't put anything on the site.
+export type Apps = { waiting: boolean; off?: number };
 
-export function appsLine({ waiting }: Apps): Html {
+export function appsLine({ waiting, off }: Apps): Html {
+  if (off !== undefined) {
+    return html`<p id="at-once">It's unpublished, so apps don't get these until you press Publish.</p><input type="hidden" name="u" value="${off}">`;
+  }
   return html`<p id="at-once">Apps get these values as soon as you put them back.${waiting ? html` Changes that aren't published stay waiting.` : ''}</p>`;
 }
 
@@ -78,7 +82,17 @@ ${owner ? html`<p><a href="${list}/remove?version=${entry.version}">Delete earli
   );
 }
 
-// `stale`: someone saved the entry after the page was opened, so the button did nothing.
+// Why the button did nothing. `saved`: someone saved the entry after the page was opened. `out`: it was unpublished, and has
+// been published since. `waiting`: these fields have something else waiting.
+export type NotPut = 'saved' | 'out' | { waiting: readonly string[] };
+export function notPut(why: NotPut): string {
+  if (why === 'saved') return 'Someone saved this entry after you opened this page, so nothing was put back.';
+  if (why === 'out') return 'It was published again after you opened this page, so nothing was put back.';
+  const { waiting } = why;
+  const names = waiting.length < 2 ? waiting.join('') : `${waiting.slice(0, -1).join(', ')} and ${waiting.at(-1)}`;
+  return `Nothing was put back. ${names} ${waiting.length === 1 ? 'has a newer change' : 'have newer changes'} that isn't published. Throw the waiting changes away first, on the entry's page.`;
+}
+
 export function savePage(
   type: TypeRecord,
   entry: Entry,
@@ -86,7 +100,7 @@ export function savePage(
   version: number,
   save: Saved,
   changes: readonly Change[],
-  stale = false,
+  why?: NotPut,
   apps?: Apps,
 ): Html {
   const list = savesList(type.key, entry.id);
@@ -94,11 +108,11 @@ export function savePage(
     `Earlier save: ${name}`,
     html`<h1>Earlier save</h1>
 ${
-  stale
-    ? html`<div role="alert" tabindex="-1" autofocus>
-<p>Someone saved this entry after you opened this page, so nothing was put back.</p>
+  why === undefined
+    ? ''
+    : html`<div role="alert" tabindex="-1" autofocus>
+<p>${notPut(why)}</p>
 </div>`
-    : ''
 }
 <p><a href="${entryPath(type.key, entry.id)}">${name}</a></p>
 <p>Then: ${saved(save)}.</p>

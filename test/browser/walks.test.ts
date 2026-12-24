@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import sharp from 'sharp';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
-import { addWaiting } from '../../src/publishing.ts';
+import { addWaiting, unpublish } from '../../src/publishing.ts';
 import { addPerson, makeLink, setPassword } from '../../src/people.ts';
 import { shrink } from '../../src/shrink.ts';
 import { openStore, type Entry, type Store } from '../../src/store.ts';
@@ -77,7 +77,7 @@ async function fill(store: Store) {
 test('no admin page scrolls sideways on a phone', async (t) => {
   const path = newPath();
   const seeded = openStore(path);
-  const { entry, gone, token } = await fill(seeded);
+  const { cook, entry, gone, token } = await fill(seeded);
   const save = seeded.listSaves('recipe', entry.id)[0]!;
   // Publishing on, with one set of changes thrown away and another waiting.
   const recipe = seeded.getType('recipe')!;
@@ -92,6 +92,12 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const waits = unpublished(`New ${LONG}`);
   const dropped = unpublished(`Dropped ${LONG}`);
   must(seeded.deleteNewEntry('recipe', dropped, seeded.getWaiting('recipe', dropped)!.version));
+  // One that's off the site, and one that points at the recipe's cook, for the page that names what apps get empty (#295).
+  const off = must(createEntry(seeded, 'recipe', { title: `Off ${LONG}` })).entry;
+  must(unpublish(seeded, 'recipe', off.id, 'admin'));
+  const asks = new URLSearchParams({ version: String(off.version), w: '0', u: String(seeded.getUnpublished(off.id)!.n) });
+  const person0 = seeded.getType('person')!;
+  seeded.updateType('person', { label: person0.label, fields: person0.fields, publishing: true });
   // As long as a name can be, and its link is looked at twice: by a stranger, and by who made it.
   const person = must(addPerson(seeded, { name: LONG.slice(0, 60), kind: 'owner' })).person;
   const link = `/admin/link/${makeLink(seeded, person.id, null)}`;
@@ -165,6 +171,9 @@ test('no admin page scrolls sideways on a phone', async (t) => {
     `${list}?q=${LONG}&data.course=long&data.cook=${entry.data.cook}&data.cooked.from=2026-12-01`,
     `${list}?data.cooked.from=soon`,
     `${list}/${entry.id}/throw-away`,
+    `${list}/${off.id}`,
+    `${list}/${off.id}/publish?${asks}`,
+    `/admin/types/person/entries/${cook.id}/unpublish`,
     `${list}/${waits}`,
     `${list}/${waits}/delete`,
     `${list}/deleted`,
