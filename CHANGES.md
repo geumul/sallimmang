@@ -3,17 +3,17 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.8.0
 
 File layout: 9, the same as 0.7.1.
 
+- The admin's first page is **Writing**: what you write, with a New button for each kind. **Setup** (owners) is where types are made, changed and
+  loaded, and where People and Tokens are.
 - **Save, don't publish** on a new entry leaves you on it, so you can carry on writing. It used to give you an empty form.
 - A search puts the entries first that have the words in their title, the first text on their form: `storm bert` finds **Storm Bert shuts the
   quay** before anything that only mentions it, and before anything with an Albert in it. A word counts there from its start. In a list in
   order of a day that order stays. In the minute or two after a start, a search with few titles in it is as slow as one for a word that's
   nowhere.
-
-The admin's first page is **Writing**: what you write, with a New button for each kind. Setup (owners) is where types are made, changed and loaded, and who gets in. Nothing in the file changed.
 
 ## 0.7.1
 
