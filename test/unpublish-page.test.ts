@@ -135,7 +135,7 @@ test('Publish on it saves what was typed, and asks: it goes out only after that'
   await off();
   const asked = await press(await open(at()), 'publish', { f_title: 'Gale' });
   assert.match(asked.page, ASKS);
-  assert.match(words(asked.page), new RegExp(`Gale Unpublished since ${WHEN} \\(the admin\\)\\. Leave it unpublished Publish`));
+  assert.match(words(asked.page), new RegExp(`Gale Unpublished since ${WHEN} \\(the admin\\)\\. Publishing also sends out the admin's change to Title\\. Leave it unpublished Publish`));
   // Neither is filled in, and leaving it comes first.
   assert.doesNotMatch(asked.page, /class="(button )?main"/);
   assert.deepEqual([await reads(), waiting()], [undefined, { title: 'Gale' }]);
@@ -368,6 +368,19 @@ test('what it follows was published again meanwhile: nobody saved it, and the pa
   assert.equal(said(refused.page), 'Not published yet. It was updated while you had it open, but nothing in its boxes changed. Press Publish again.');
   assert.equal(said((await press(refused.page, 'publish', {}, after.id)).page), 'Published.');
   assert.equal((await reads(after.id))!.title, 'Later');
+});
+
+test("the question says whose unfinished changes would go back with it", async (t) => {
+  const { open, at, off, press, store, story, reads, ana } = await paper(t);
+  await press(await open(at()), 'save', { f_title: 'Half done' });
+  const waiting = store.getWaiting('article', story.id)!;
+  store.putWaiting({ ...waiting, was: { title: { ...waiting.was.title!, by: ana } } }, false);
+  await off();
+  const asks = (await press(await open(at()), 'publish')).page;
+  assert.match(asks, ASKS);
+  assert.match(asks, /<p id="also">Publishing also sends out Ana&#39;s change to Title\.<\/p>/);
+  assert.match(asks, /<button aria-describedby="also">Publish<\/button>/);
+  assert.equal(await reads(), undefined);
 });
 
 // People with old tabs: every page anybody opened is kept, and any of them can be sent at any time.

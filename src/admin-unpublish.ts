@@ -64,8 +64,8 @@ ${
 }
 
 // What was typed is saved by now. `seen` is what Publish would put back, as whoever pressed it saw it. `again`: it was put back
-// and taken off again since, so the button did nothing.
-export function publishAgainPage(type: TypeRecord, id: string, name: string, off: Off, seen: Seen, again = false): Html {
+// and taken off again since, so the button did nothing. `also` says whose unfinished changes would go back with it.
+export function publishAgainPage(type: TypeRecord, id: string, name: string, off: Off, seen: Seen, also: Html | '', again = false): Html {
   const entry = `/admin/types/${type.key}/entries/${id}`;
   return layout(
     'Publish it again?',
@@ -73,11 +73,12 @@ export function publishAgainPage(type: TypeRecord, id: string, name: string, off
 ${again ? html`<div role="alert" tabindex="-1" autofocus><p>Not published. It was published and unpublished again after you opened this page.</p></div>` : ''}
 <p><a href="${entry}">${name}</a></p>
 <p>Unpublished since ${off.since}.</p>
+${also}
 <form method="post" action="${entry}/publish">
 <input type="hidden" name="version" value="${seen.entry ?? 0}">
 <input type="hidden" name="w" value="${seen.waiting}">
 <input type="hidden" name="u" value="${off.n}">
-<p class="actions"><a href="${entry}${seen.waiting > 0 ? '?back=unpublished' : ''}" class="button">Leave it unpublished</a> <button>Publish</button></p>
+<p class="actions"><a href="${entry}${seen.waiting > 0 ? '?back=unpublished' : ''}" class="button">Leave it unpublished</a> <button${also ? html` aria-describedby="also"` : ''}>Publish</button></p>
 </form>`,
     true,
   );
