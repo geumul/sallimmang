@@ -101,6 +101,7 @@ import { notPut, removeSavesPage, saveGonePage, savePage, savesListPage, type Ap
 import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type Merged, type SentBox } from './entries.ts';
 import { markOf, valueMark } from './marks.ts';
 import { addPublished, addWaiting, bringBack, fixPublished, isTimed, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish } from './publishing.ts';
+import type { RowTime } from './timed-words.ts';
 import { LATE, setTime, takeTimeOff, timeNow, type SeenTime } from './timed.ts';
 import { emptiedBy, publishAgainPage, unpublishedListPage, unpublishPage, type Off } from './admin-unpublish.ts';
 import { clockLine, publishNowPage, seenQuery, timePage, type TimeShown } from './admin-timed.ts';
@@ -975,7 +976,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const type = types.find(({ key }) => key === one.type)!;
       const entry = entryOrNew(type, one.id)!;
       const name = listNames(store, type, [entry], 'every')[0]!;
-      return { id: one.id, name, type, at: one.at, by: one.by, off: store.getUnpublished(one.id) !== undefined, timed: store.getTimed(one.id) };
+      return { id: one.id, name, type, at: one.at, by: one.by, off: store.getUnpublished(one.id) !== undefined, timed: rowTime(one.id) };
     };
     const waiting = store.recentWaiting(WRITING_WAITING).map((one) => {
       const last = Object.values(one.was).sort((a, b) => b.at.localeCompare(a.at))[0];
@@ -1372,7 +1373,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const rows = waiting.map((one, i) => {
       const last = Object.values(one.was).sort((a, b) => b.at.localeCompare(a.at))[0];
       const changed = fields.filter(({ key }) => Object.hasOwn(one.data, key)).map((field) => field.label);
-      return { id: one.id, name: names[i]!, at: one.at, by: last?.by ?? null, fields: changed, neverOut: entries[i]!.version === 0, off: store.getUnpublished(one.id) !== undefined, timed: store.getTimed(one.id) };
+      return { id: one.id, name: names[i]!, at: one.at, by: last?.by ?? null, fields: changed, neverOut: entries[i]!.version === 0, off: store.getUnpublished(one.id) !== undefined, timed: rowTime(one.id) };
     });
     const { set, refused } = store.countTimed(type.key);
     return waitingListPage(type, rows, store.countWaiting(type.key), set + refused > 0, next);
@@ -1382,7 +1383,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function shownUnpublished(type: TypeRecord, after: number | undefined): Html {
     const { unpublished, next } = store.listUnpublished(type.key, { limit: LIST_SHOWN, after });
     const names = listNames(store, type, unpublished.map(({ entry }) => entry), 'every');
-    const rows = unpublished.map(({ entry, mark }, i) => ({ id: entry.id, name: names[i]!, mark, waiting: store.getWaiting(type.key, entry.id) !== undefined, timed: store.getTimed(entry.id) }));
+    const rows = unpublished.map(({ entry, mark }, i) => ({ id: entry.id, name: names[i]!, mark, waiting: store.getWaiting(type.key, entry.id) !== undefined, timed: rowTime(entry.id) }));
     return unpublishedListPage(type, rows, store.countUnpublished(type.key), next);
   }
 
@@ -1471,6 +1472,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   const pending = (id: string): Timed | undefined => {
     const timed = store.getTimed(id);
     return timed && !timed.refused && timed.late === undefined ? timed : undefined;
+  };
+
+  // For a list. It asks Publish about each, which writes nothing.
+  const rowTime = (id: string): RowTime | undefined => {
+    const timed = store.getTimed(id);
+    return timed && { ...timed, stuck: pending(id) !== undefined && timeNow(store, id)?.how === 'stuck' };
   };
 
   const shownUnpublish = (type: TypeRecord, entry: Entry, failed?: string): Html =>

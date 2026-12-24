@@ -8,7 +8,7 @@ import { listNames } from './entry-name.ts';
 import { personDate } from './person-time.ts';
 import type { Seen } from './publishing.ts';
 import type { Store, Timed, TypeRecord, Unpublished } from './store.ts';
-import { timedLost, timedRow } from './timed-words.ts';
+import { timedLost, timedRow, type RowTime } from './timed-words.ts';
 
 // An unpublished entry's mark, as a page says it. `n` goes along with a form, and `since` is when and who:
 // "24 Dec 2026, 16:12 UTC (Ana)".
@@ -45,7 +45,7 @@ export function emptiedBy(store: Store, id: string): { boxes: Emptied[]; more: n
 export const unpublishedList = (typeKey: string): string => `/admin/types/${typeKey}/entries?unpublished=1`;
 
 // What's off the site (#365), so that nobody forgets one. `waiting`: it has changes that would go back with it.
-export type UnpublishedRow = { id: string; name: string; mark: Unpublished; waiting: boolean; timed?: Timed };
+export type UnpublishedRow = { id: string; name: string; mark: Unpublished; waiting: boolean; timed?: RowTime };
 
 export function unpublishedListPage(type: TypeRecord, rows: readonly UnpublishedRow[], total: number, next: number | null): Html {
   const list = `/admin/types/${type.key}/entries`;

@@ -13,22 +13,25 @@ export function clockShort(moment: string | Date, now = new Date()): string {
   return `${day}, ${clockTime(d)}`;
 }
 
-// `set`: it goes when it's time. `stuck`: the time has passed and it's still tried, so something is in the way. `refused`: it
-// couldn't go, and won't by itself. `went`: it's out, later than it was meant to be.
-export function stateOf(timed: Timed, now = new Date()): 'set' | 'stuck' | 'refused' | 'went' {
+// What a row is told of a time. `stuck`: as it is now it won't go, so nobody has to open it to find out.
+export type RowTime = Timed & { stuck?: boolean };
+
+// The same words as `timeNow` in timed.ts has for it, but a row only calls it `due` once it's over a minute late.
+export function stateOf(timed: Timed, now = new Date()): 'going' | 'due' | 'refused' | 'late' {
   if (timed.refused) return 'refused';
-  if (timed.late !== undefined) return 'went';
-  return now.getTime() - Date.parse(timed.due) < LATE ? 'set' : 'stuck';
+  if (timed.late !== undefined) return 'late';
+  return now.getTime() - Date.parse(timed.due) < LATE ? 'going' : 'due';
 }
 
 // In a list. Nothing for one that's out: that's the entry's own page to say.
-export function timedRow(timed: Timed | undefined, now = new Date()): Html | undefined {
+export function timedRow(timed: RowTime | undefined, now = new Date()): Html | undefined {
   if (!timed) return undefined;
   const state = stateOf(timed, now);
-  if (state === 'went') return undefined;
+  if (state === 'late') return undefined;
   if (state === 'refused') return html`Didn't go out`;
   const when = html`<time datetime="${timed.due}">${clockShort(timed.due, now)}</time>`;
-  return state === 'stuck' ? html`Late, due ${when}` : html`Goes out ${when}`;
+  if (state === 'due') return html`Late, due ${when}`;
+  return timed.stuck ? html`Won't go out ${when} as it is` : html`Goes out ${when}`;
 }
 
 // On a page that asks before something that takes the time off.

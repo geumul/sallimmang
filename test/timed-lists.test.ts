@@ -97,6 +97,21 @@ test('Writing says what did not go out, and only then', async (t) => {
   assert.match(late, /Tide, Story, changed .*? Late, due \d+ \w+, \d\d:\d\d\./);
 });
 
+test('a row says when it will not go out as it is, on Writing and in the lists', async (t) => {
+  const { store, list, open, changed, row } = await desk(t);
+  // A required box that somebody emptied, and one that was changed two ways.
+  const [emptied, both, fine] = [changed('Fog', { title: null }), changed('Tide'), changed('Storm')];
+  const waiting = store.getWaiting('story', emptied)!;
+  store.putWaiting({ ...waiting, was: { title: { ...waiting.was['title']!, mark: valueMark('Fog') } } }, false);
+  store.updateEntry('story', both, 1, { title: 'Tide', price: 9 });
+  for (const id of [emptied, both, fine]) row(id);
+  for (const url of ['/admin', `${list}?waiting=1`]) {
+    const page = words(await open(url));
+    for (const name of ['Fog', 'Tide']) assert.match(page, new RegExp(`${name}, [^.]*Won't go out 16 Jan 2031, 06:00 as it is\\.`));
+    assert.match(page, /Storm, [^.]*Goes out 16 Jan 2031, 06:00\./);
+  }
+});
+
 test('the pages that ask before Unpublish, Throw away and Delete say it will not go out after', async (t) => {
   const { store, list, open, draft, changed, row, refused } = await desk(t);
   const [old, fresh] = [changed('Figures'), draft('Storm')];

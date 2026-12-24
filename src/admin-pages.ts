@@ -7,8 +7,8 @@ import { SETTINGS, settingsFolded, settingsFor, type FieldSettings, type Setting
 import { html, LatePage, type Html } from './html.ts';
 import { personTime } from './person-time.ts';
 import { who as savedBy } from './admin-deleted.ts';
-import type { FieldDef, Opens, Timed, Token, TypeRecord, Writer } from './store.ts';
-import { timedRow } from './timed-words.ts';
+import type { FieldDef, Opens, Token, TypeRecord, Writer } from './store.ts';
+import { timedRow, type RowTime } from './timed-words.ts';
 import type { LoadedType } from './type-file.ts';
 import type { FieldPart } from './types.ts';
 import { FIELD_KINDS } from './validate.ts';
@@ -428,7 +428,7 @@ ${who === undefined ? '' : who === 'server password' ? html`<li><span class="hus
 
 // A change that isn't published, for the Writing page: its entry by what it's called, its type, and who changed it last and when.
 // `off`: it's unpublished (#295).
-export type WritingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null; off?: boolean; timed?: Timed };
+export type WritingNote = { id: string; name: string; type: TypeRecord; at: string; by: Writer | null; off?: boolean; timed?: RowTime };
 
 // What was set to go out and didn't (#225), of every type, with nobody there when it happened: the first few, and how many in all.
 // `stuck` is how many should be out by now and are still tried.
@@ -446,7 +446,7 @@ function undoneLines({ refused, total, stuck }: Undone): Html {
   }${stuck === 0 ? '' : html`<p>${stuck === 1 ? '1 entry is' : `${stuck} entries are`} late going out.</p>`}`;
 }
 
-const goesLine = (timed: Timed | undefined): Html | '' => {
+const goesLine = (timed: RowTime | undefined): Html | '' => {
   const goes = timedRow(timed);
   return goes ? html`<p>${goes}.</p>` : '';
 };

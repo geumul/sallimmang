@@ -6,12 +6,12 @@ import { layout } from './admin-pages.ts';
 import { who } from './admin-deleted.ts';
 import { DAYS_KEPT, type Timed, type TypeRecord, type WaitingPlace, type Writer } from './store.ts';
 import { personTime } from './person-time.ts';
-import { timedLost, timedRow } from './timed-words.ts';
+import { timedLost, timedRow, type RowTime } from './timed-words.ts';
 
 export const waitingList = (typeKey: string): string => `/admin/types/${typeKey}/entries?waiting=1`;
 
 // A row of the list: the entry by what apps call it, when it was last changed and by whom, and in which fields.
-export type WaitingRow = { id: string; name: string; at: string; by: Writer | null; fields: readonly string[]; neverOut: boolean; off: boolean; timed?: Timed };
+export type WaitingRow = { id: string; name: string; at: string; by: Writer | null; fields: readonly string[]; neverOut: boolean; off: boolean; timed?: RowTime };
 
 // `timed`: some of them are set to go out, or couldn't (#225). Those come first, so that they're found among all the others.
 export function waitingListPage(type: TypeRecord, rows: readonly WaitingRow[], total: number, timed: boolean, next: WaitingPlace | null): Html {
