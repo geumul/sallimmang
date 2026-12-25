@@ -278,7 +278,7 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
   app.post('/html', async (request) => {
     const { html, ...how } = articleOf(bodyOf(request));
     const made = fromHtml(html, how);
-    if (made.ok) return { text: made.text, lost: made.lost };
+    if (made.ok) return { text: made.text, lost: made.lost, pictures: made.pictures };
     throw new ApiError(422, UNREAD[made.reason]);
   });
 
@@ -620,18 +620,31 @@ const UNREAD = {
 
 // What's sent to be made into formatted text. A name that was ignored could be given a meaning later.
 function articleOf(body: Record<string, unknown>): { html: string } & How {
-  const { html, site, newlines, ...more } = body;
+  const { html, site, newlines, pictures: sent, ...more } = body;
   const extra = Object.keys(more).map((key) => `"${key}"`).join(', ');
-  if (extra !== '') throw new ApiError(422, `This takes "html", "site" and "newlines" and nothing else. Remove ${extra}.`);
+  if (extra !== '') throw new ApiError(422, `This takes "html", "site", "newlines" and "pictures" and nothing else. Remove ${extra}.`);
   if (typeof html !== 'string') throw new ApiError(422, 'Send the article\'s HTML as "html", like { "html": "<p>Soup</p>" }.');
   if (newlines !== undefined && typeof newlines !== 'boolean') {
     throw new ApiError(422, '"newlines" is true if a blank line in the HTML starts a new paragraph, as in a WordPress database. Leave it out if not.');
   }
-  if (site === undefined) return { html, newlines };
+  const pictures = sent === undefined ? undefined : picturesSent(sent);
+  if (site === undefined) return { html, newlines, pictures };
   if (typeof site !== 'string' || !/^https?:/i.test(site) || !isAddress(site) || !URL.canParse(site)) {
     throw new ApiError(422, '"site" is the address the article was at, whole, like "https://www.example.com/2024/05/soup". Leave it out if there was none.');
   }
-  return { html, site, newlines };
+  return { html, site, newlines, pictures };
+}
+
+// Only how an id looks. Whether there's such a picture is said when the entry's saved.
+function picturesSent(sent: unknown): Map<string, string> {
+  const like = '"pictures" is each "url" you got from here with the "id" of the picture you uploaded for it, like { "https://www.example.com/quay.jpg": "Vq3…" }.';
+  if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) throw new ApiError(422, like);
+  return new Map(
+    Object.entries(sent).map(([url, id]: [string, unknown]) => {
+      if (typeof id === 'string' && /^[\w-]{32}$/.test(id)) return [url, id];
+      throw new ApiError(422, `${like} What's at "${url.length > 100 ? `${url.slice(0, 100)}…` : url}" isn't an id. Leave out the ones you have none for.`);
+    }),
+  );
 }
 
 // Query values are text, or a list of texts when a name is repeated. Only plain digits count.

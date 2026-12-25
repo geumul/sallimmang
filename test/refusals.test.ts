@@ -1081,6 +1081,8 @@ async function collect(t: TestContext): Promise<string> {
     say('Something else next to the HTML', await html({ html: '<p>Soup</p>', dry_run: true }));
     say('A site that is not a whole address', await html({ html: '<p>Soup</p>', site: 'www.example.com' }));
     say('Newlines that are neither true nor false', await html({ html: 'Soup', newlines: 'yes' }));
+    say('Pictures that are not a list of addresses', await html({ html: 'Soup', pictures: ['soup.jpg'] }));
+    say('A picture without the id it has here', await html({ html: 'Soup', pictures: { 'https://www.example.com/soup.jpg': '/pictures/soup' } }));
     say('Tags too deep in each other', await html({ html: '<div>'.repeat(600) }));
     say('A long tag that is never closed', await html({ html: `<p><b style="${'color:red;'.repeat(5000)}">${'<p>x'.repeat(100)}` }));
     say('Too many tags', await html({ html: '<p>x'.repeat(100_001) }));

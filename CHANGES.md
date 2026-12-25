@@ -8,7 +8,8 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 16. Nothing changes from 0.14.1: the file opens as it did.
 
 - **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
-  hold, each kind with a count ([how](docs/api.md#bring-in-html)).
+  hold, each kind with a count. Their pictures come too, with their captions and where they were
+  ([how](docs/api.md#bring-in-html)).
 - Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
   Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
 - A raised or lowered number that's pasted stays one: `10⁵`, `km²` and `H₂O` came in as `105`, `km2` and `H2O` before. One that can't be
