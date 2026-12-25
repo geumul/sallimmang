@@ -2,14 +2,17 @@
 // into the box, reads what comes out. So there's one converter, and an article comes in the same whichever way.
 
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from 'parse5';
-import { addressOf, blocksIn, nothingLeft, type Left, type Part, type PartElement } from './read-html.ts';
-import { richToKeep, writeRich, type Block } from './rich-text.ts';
+import { addressOf, blocksIn, imageIn, nothingLeft, type Coming, type Left, type Part, type PartElement } from './read-html.ts';
+import { PICTURES_MOST, richToKeep, writeRich, type Block } from './rich-text.ts';
 
 // What the text can't hold, as a script is told. These are for good (rule 13).
-export type Kind = 'blank_line' | 'picture' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'superscript' | 'comment' | 'deleted_word';
+export type Kind = 'blank_line' | 'picture' | 'caption' | 'picture_link' | 'caption_link' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'superscript' | 'comment' | 'deleted_word';
 const KINDS: Record<keyof Left, Kind> = {
   blanks: 'blank_line',
   pictures: 'picture',
+  captions: 'caption',
+  pictureLinks: 'picture_link',
+  captionLinks: 'caption_link',
   embeds: 'embed',
   tables: 'table',
   underlined: 'underline',
@@ -23,11 +26,14 @@ const KINDS: Record<keyof Left, Kind> = {
 };
 
 // `site` is where the article was, so that a link like /2024/05/storm goes somewhere. With `newlines` they count, as in blocksIn.
-export type How = { site?: string | undefined; newlines?: boolean | undefined };
+// `pictures` says which of ours is the one at an address, for those that are here already.
+export type How = { site?: string | undefined; newlines?: boolean | undefined; pictures?: ReadonlyMap<string, string> | undefined };
+// One in the HTML: where it is, what's in it, and the words under it.
+export type Found = { url: string; description: string; caption: string };
 
 type No = 'too-deep' | 'too-many' | 'too-long';
 export type FromHtml =
-  | { ok: true; text: string | null; lost: { kind: Kind; count: number }[] }
+  | { ok: true; text: string | null; lost: { kind: Kind; count: number }[]; pictures: Found[] }
   | { ok: false; reason: No };
 
 // What reads it calls itself for what's inside, and a few letters can make a parser write the same tags again for every paragraph.
@@ -47,15 +53,26 @@ class TooMuch extends Error {
 }
 
 // The text, and what it can't hold. By itself, so that a test can hold it against a browser's.
-export function readHtml(html: string, { site, newlines }: How = {}): { text: string; left: Left } {
+export function readHtml(html: string, { site, newlines, pictures }: How = {}): { text: string; left: Left; found: Found[] } {
   const left = nothingLeft();
-  const blocks = blocksIn(bodyOf(html, site), left, newlines);
+  const found = new Map<string, Found>();
+  let come = 0;
+  const coming: Coming = (picture, words) => {
+    const image = imageIn(picture);
+    const url = image && whereIs(image, site);
+    if (url === undefined) return undefined;
+    if (!found.has(url)) found.set(url, { url, ...words });
+    const id = pictures?.get(url);
+    // A text with one more can't be saved.
+    return id === undefined || ++come > PICTURES_MOST ? undefined : id;
+  };
+  const blocks = blocksIn(bodyOf(html, site), left, { newlines, coming });
   notTooMuch(blocks);
-  return { text: writeRich(blocks), left };
+  return { text: writeRich(blocks), left, found: [...found.values()] };
 }
 
 export function fromHtml(html: string, how?: How): FromHtml {
-  let read: { text: string; left: Left };
+  let read: ReturnType<typeof readHtml>;
   try {
     read = readHtml(html, how);
   } catch (error) {
@@ -67,7 +84,7 @@ export function fromHtml(html: string, how?: How): FromHtml {
   const counts = new Map<Kind, number>();
   // A comment can be counted by its mark, by itself or both.
   for (const [name, kind] of Object.entries(KINDS)) counts.set(kind, Math.max(counts.get(kind) ?? 0, read.left[name as keyof Left]));
-  return { ok: true, text: kept.text, lost: [...counts].flatMap(([kind, count]) => (count > 0 ? [{ kind, count }] : [])) };
+  return { ok: true, text: kept.text, lost: [...counts].flatMap(([kind, count]) => (count > 0 ? [{ kind, count }] : [])), pictures: read.found };
 }
 
 // Each line is a piece of its own from here on, and one in a link has the whole address again.
@@ -75,7 +92,7 @@ function notTooMuch(blocks: readonly Block[]): void {
   let lines = 0;
   let letters = 0;
   for (const block of blocks) {
-    // Nothing that's read from HTML is a picture.
+    // What's in one is there once.
     if (block.kind === 'picture') continue;
     const texts = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
     for (const { text, link } of texts.flat()) {
@@ -103,8 +120,8 @@ function bodyOf(html: string, site: string | undefined): StandIn {
       if (++tags > MOST_TAGS) throw new TooMuch('too-many');
       // A tag that isn't closed is made again in every paragraph after it, with all that's in it.
       for (const { name, value } of made[2]) letters += name.length + value.length;
-      // Where the article was is read again for every link.
-      if (site !== undefined && made[0] === 'a') letters += site.length;
+      // Where the article was is read again for every link and picture.
+      if (site !== undefined && (made[0] === 'a' || made[0] === 'img')) letters += site.length;
       if (letters > MOST_LETTERS) throw new TooMuch('too-long');
       return defaultTreeAdapter.createElement(...made);
     },
@@ -203,4 +220,29 @@ function onSite(href: string | undefined, site: string): string | undefined {
   if (href === undefined || href.trim() === '' || href.trim().startsWith('#') || addressOf(href) !== undefined) return undefined;
   const whole = URL.parse(href, site)?.href;
   return whole !== undefined && addressOf(whole) !== undefined ? whole : undefined;
+}
+
+// Where to get a picture, as big as they have it: WordPress puts a small one in the text and names the bigger ones next to it. One that
+// a page only loads when somebody scrolls there has nothing in the usual places yet. As it stands when it isn't whole and nobody said
+// where the article was. Undefined for one that isn't on the web.
+function whereIs(image: PartElement, site: string | undefined): string | undefined {
+  const of = (name: string) => image.getAttribute(name)?.trim() ?? '';
+  const address = [widest(of('srcset')), widest(of('data-srcset')), widest(of('data-lazy-srcset')), of('src'), of('data-src'), of('data-lazy-src')].find((one) => one !== '' && !isInline(one));
+  if (address === undefined) return undefined;
+  const whole = URL.parse(address, site);
+  return !whole ? (/^[a-z][a-z\d+.-]*:/i.test(address) ? undefined : address) : /^https?:$/.test(whole.protocol) ? whole.href : undefined;
+}
+
+const isInline = (address: string): boolean => /^data:/i.test(address);
+
+// The address with the biggest size after it, in "a.jpg 300w, b.jpg 1024w". There can be commas in an address too.
+function widest(srcset: string): string {
+  let best = '';
+  let most = -1;
+  for (const [, sent, size] of srcset.matchAll(/([^\s,]\S*)(?:(?<=,)|([^,]*))/g)) {
+    const address = sent!.replace(/,$/, '');
+    const wide = parseFloat(size ?? '') || 1;
+    if (wide > most && !isInline(address)) [best, most] = [address, wide];
+  }
+  return best;
 }

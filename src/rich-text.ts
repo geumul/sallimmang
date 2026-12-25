@@ -50,7 +50,7 @@ const NO_PICTURE =
   "there's a picture here that can't be read. A picture in a text is one of this sallimmang's, written ![what's in it](picture:…) with " +
   'the caption after it, and a real * [ or ] in either has a \\ in front. A real ! in front of a link is written \\!.';
 // Every save looks through every line once for each picture, so the work goes up with the square (#180).
-const PICTURES_MOST = 200;
+export const PICTURES_MOST = 200;
 const TOO_MANY_PICTURES = `a text can have ${PICTURES_MOST} pictures at most, and this is one more. Take some out, or put them in another field.`;
 const PICTURE_ALONE = 'a picture has to be on a line of its own, not in a list or a quote. A real ! in front of a link is written \\!.';
 

@@ -219,15 +219,28 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 ```
 
 ```
-{ "text": "Low [tide](https://old.example.com/tide)", "lost": [{ "kind": "picture", "count": 1 }] }
+{ "text": "Low [tide](https://old.example.com/tide)", "lost": [{ "kind": "picture", "count": 1 }],
+  "pictures": [{ "url": "https://old.example.com/2024/05/quay.jpg", "description": "", "caption": "" }] }
 ```
 
 `site` is where the article was, so that a link like `/tide` goes there. Leave it out if there was no such place. `text` is `null` when
-nothing's left. It's what you'd get by copying the article from a browser and pasting it in the admin.
+nothing's left. The words are what you'd get by copying the article from a browser and pasting it in the admin.
 
 A database often has no `<p>` in it, only a blank line between two paragraphs. WordPress's does (`post_content`), and it puts the tags in
 when it shows the page. Send `"newlines": true` for those: a blank line starts a paragraph then, and a newline is a line break. Without
 it they're spaces, as in a browser. What's in square brackets there, like `[caption]`, comes through as words, so take that out first.
+
+**To bring its pictures too,** ask twice. `pictures` says where each one in the HTML is, the biggest there is of it, once if it's in there
+more often. Get the file from its `url`, [upload it](#upload-a-picture), and send the same HTML again with the `id` you got:
+
+```
+{ "html": "…", "site": "…", "pictures": { "https://old.example.com/2024/05/quay.jpg": "Vq3…" } }
+```
+
+Each one that's in there is in `text` now, where it was in the article, with its `description` (the `alt` in the HTML) and its `caption`.
+One that was in a list, a quote, a heading or a table comes right after it. Leave out those you couldn't get: they stay counted in `lost`.
+`pictures` is the same both times. Use the `url` exactly as it came. Without `site`, one that isn't a whole address comes as it is in the
+HTML. A caption is plain words, so bold and links in it are gone. A text holds 200 pictures at most, and what's over that is left out.
 
 `lost` is what the text can't hold, each kind once, and empty when everything came across. Run it over all of your articles and add these
 up before you save any, and you know what to look at.
@@ -235,7 +248,10 @@ up before you save any, and you know what to look at.
 | `kind` | what `count` counts |
 | --- | --- |
 | `blank_line` | blank lines between words that were read as a space. You most likely want `"newlines": true` |
-| `picture` | pictures left out |
+| `picture` | pictures left out: you sent no `id` for them, or they have no address |
+| `caption` | captions that are an ordinary paragraph now, because their picture or video was left out, or they were for more than one |
+| `picture_link` | pictures that were a link and came without it. One to the picture itself isn't counted |
+| `caption_link` | links in a caption. The words are there |
 | `embed` | videos, sound, and other pages shown in this one, left out |
 | `table` | tables that came in as plain lines, `|` between the cells |
 | `nested_list` | lists inside a list that became part of it |

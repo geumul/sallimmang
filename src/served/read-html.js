@@ -22,10 +22,22 @@ import { isAddress, LOWERED, ORDINARY, RAISED,                                  
 // `embeds` are what plays or is another page: a video, a map, a post from somewhere.
 // `raised` are the raised and lowered bits with a number in them that can't be written with raised or lowered digits.
 // `blanks` are blank lines that were read as a space, as a browser does. Only a script is told: what's copied from a page has none.
+// `captions` are those that are an ordinary paragraph, because what they were under didn't come along. `pictureLinks` and
+// `captionLinks` were on a picture that did, or in its caption, and neither can go anywhere here.
 
-export const nothingLeft = ()       => ({ blanks: 0, pictures: 0, embeds: 0, tables: 0, underlined: 0, nested: 0, inside: 0, crossed: 0, raised: 0, marks: 0, notes: 0, deleted: 0 });
+export const nothingLeft = ()       => ({ blanks: 0, pictures: 0, captions: 0, pictureLinks: 0, captionLinks: 0, embeds: 0, tables: 0, underlined: 0, nested: 0, inside: 0, crossed: 0, raised: 0, marks: 0, notes: 0, deleted: 0 });
 
-// `digits` are what the digits are written with in something raised or lowered, null when they stay as they are.
+// Which of our pictures one in the HTML is, undefined when it doesn't come along. Asked once for each, with the words that go with it.
+
+
+// What the HTML is read with. With `newlines`, a newline in it is a line break and a blank line starts a paragraph: that's how WordPress
+// keeps an article, and puts the tags in when it shows one.
+
+// The words of a caption are read on their own. A frame in there is none: each would be read once more for every one it's in.
+
+
+// `linked` is being in a link that goes somewhere else than to the picture itself. `digits` are what the digits are written with in
+// something raised or lowered, null when they stay as they are.
 
 const PLAIN       = { bold: false, italic: false, crossed: false, under: false, pre: false };
 
@@ -50,6 +62,10 @@ const BLOCKS = new Set(
   'P DIV SECTION ARTICLE ASIDE MAIN HEADER FOOTER NAV FIGURE FIGCAPTION ADDRESS DL DT DD FORM FIELDSET DETAILS SUMMARY HR CENTER PRE'.split(' '),
 );
 
+// A picture and the words under it are in one of these, and WordPress has a <div> or a <p> with a class of its own for either.
+const isFrame = (element             )          => element.nodeName === 'FIGURE' || element.classList.contains('wp-caption');
+const isCaption = (element             )          => element.nodeName === 'FIGCAPTION' || element.classList.contains('wp-caption-text');
+
 // What a card says. What's typed is read, not the attributes, which only say what the card was made with.
 function cardOf(element             )          {
   const about = element.querySelector('input')?.value ?? '';
@@ -57,9 +73,10 @@ function cardOf(element             )          {
   return { kind: 'picture', id: element.getAttribute('data-picture') ?? '', description: about, caption };
 }
 
-// The text in the box, or in a paste when there's a `left` to note what doesn't come along. With `newlines`, a newline in it is a line
-// break and a blank line starts a paragraph: that's how WordPress keeps an article, and puts the tags in when it shows one.
-export function blocksIn(root      , left       , newlines = false)          {
+// The text in the box, or in a paste when there's a `left` to note what doesn't come along.
+export function blocksIn(root      , left       , reading          = {})          {
+  const { newlines = false, coming } = reading;
+  let { inCaption = false }         = reading;
   const blocks          = [];
   let place        = { in: 'text' };
   // Where the next words go. Undefined: they start something new.
@@ -69,16 +86,28 @@ export function blocksIn(root      , left       , newlines = false)          {
   let broke = false;
   // The list being made out of Word's paragraphs, and how deep its items are.
   let word                                                               ;
+  // Pictures out of a list, a quote, a heading or a table, which can't have one. They go after it.
+  let after            = [];
+  // Of each caption whose frame was met: whether it's on its picture, or is words of its own now.
+  const captions = new Map                                         ();
+  // The picture a frame's caption is about, asked for when the frame was met: the caption may stand first.
+  const asked = new Map                                  ();
+
+  const add = (block       )       => {
+    for (const picture of after) blocks.push(picture);
+    after = [];
+    blocks.push(block);
+  };
 
   const start = ()         => {
     const spans         = [];
     if (place.in === 'quote') {
       // A list in the middle of a quote ends it, and what comes after the list is another one.
-      if (blocks.at(-1) !== place.quote) blocks.push((place.quote = { kind: 'quote', paragraphs: [] }));
+      if (blocks.at(-1) !== place.quote) add((place.quote = { kind: 'quote', paragraphs: [] }));
       place.quote.paragraphs.push(spans);
-    } else if (place.in === 'text') blocks.push({ kind: 'paragraph', text: spans });
+    } else if (place.in === 'text') add({ kind: 'paragraph', text: spans });
     // The real level for now, see below.
-    else if (place.in === 'heading') blocks.push({ kind: 'heading', level: place.level     , text: spans });
+    else if (place.in === 'heading') add({ kind: 'heading', level: place.level     , text: spans });
     else if (place.own !== undefined && place.list.items.at(-1) === place.own) {
       // A second paragraph in an item is another line of it.
       place.own.push({ text: '\n' });
@@ -158,9 +187,38 @@ export function blocksIn(root      , left       , newlines = false)          {
     if (before && (level > before.level || mark === '' || numbered === before.list.numbered)) before.level = Math.min(level, before.level);
     else {
       word = { list: { kind: 'list', numbered, items: [] }, level };
-      blocks.push(word.list);
+      add(word.list);
     }
     return { in: 'item', list: word .list };
+  };
+
+  const pictureOf = (element             , caption        )                      => {
+    const description = lineOf(imageIn(element)?.getAttribute('alt') ?? '');
+    // One in a caption is an icon at best, and there's no place for it there.
+    const id = inCaption ? undefined : coming?.(element, { description, caption });
+    return id === undefined ? undefined : { kind: 'picture', id, description, caption };
+  };
+
+  // A frame with one picture in it and a caption: the caption is the picture's, if the picture comes.
+  const readFrame = (frame             )       => {
+    const own = { pictures: []                 , captions: []                 , others: 0 };
+    partsOf(frame, own);
+    const [picture] = own.pictures;
+    const [caption] = own.captions;
+    if (!caption) return;
+    if (coming && picture && own.pictures.length + own.others === 1) {
+      // Read on its own first, and what doesn't come along with it only counts if it's used.
+      const lost = nothingLeft();
+      const spans = blocksIn(caption, lost, { newlines, inCaption: true }          ).flatMap(spansIn);
+      const comes = pictureOf(picture, lineOf(spans.map(({ text }) => text).join('')));
+      asked.set(picture, comes);
+      if (comes) {
+        lost.captionLinks += spans.filter(({ link, text }, i) => link !== undefined && text.trim() !== '' && spans[i - 1]?.link !== link).length;
+        for (const name of Object.keys(lost)                  ) left [name] += lost[name];
+        captions.set(caption, 'on its picture');
+      }
+    }
+    if (own.pictures.length + own.others > 0) for (const each of own.captions) if (!captions.has(each)) captions.set(each, 'words');
   };
 
   const walk = (node      , look      )       => {
@@ -172,16 +230,29 @@ export function blocksIn(root      , left       , newlines = false)          {
       const tag = element.nodeName.toUpperCase();
       if (NOTHING.has(tag)) continue;
       const style = left ? (element.getAttribute('style') ?? '') : '';
-      if (left && /mso-element:\s*comment-list/.test(style)) {
+      if (left && !inCaption && isFrame(element)) readFrame(element);
+      const caption = captions.get(element);
+      if (caption === 'on its picture') {
+        into = undefined;
+        continue;
+      }
+      if (caption === 'words') {
+        if (said().trim() !== '') left .captions++;
+        captions.delete(element);
+        inCaption = true;
+        walk({ nodeType: ELEMENT, nodeName: '', textContent: null, childNodes: [element] }, look);
+        inCaption = false;
+        continue;
+      }
+      if (left && isCommentList(style)) {
         left.notes += [...element.children].filter((note) => /mso-element:\s*comment\b/.test(note.getAttribute('style') ?? '')).length;
         continue;
       }
-      if (left && (element.classList.contains('MsoCommentReference') || element.classList.contains('msocomanchor'))) {
+      if (left && isCommentMark(element)) {
         left.marks++;
         continue;
       }
-      // A tracked change: whoever wrote it took these words out. With who or when on it, because elsewhere a <del> is only a look.
-      if (left && tag === 'DEL' && (element.hasAttribute('cite') || element.hasAttribute('datetime') || element.closest('.msoDel'))) {
+      if (left && isDeleted(element, tag)) {
         left.deleted += said().match(/\S+/g)?.length ?? 0;
         continue;
       }
@@ -207,7 +278,17 @@ export function blocksIn(root      , left       , newlines = false)          {
         continue;
       }
       if (PICTURES.has(tag)) {
-        if (left) left.pictures++;
+        const picture = asked.has(element) ? asked.get(element) : left && pictureOf(element, '');
+        if (!picture) {
+          if (left) left.pictures++;
+        } else {
+          if (look.linked) left .pictureLinks++;
+          if (place.in === 'text') {
+            // In the middle of words it ends the paragraph, and they go on in the next.
+            into = undefined;
+            add(picture);
+          } else after.push(picture);
+        }
       } else if (EMBEDS.has(tag)) {
         if (left) left.embeds++;
       } else if (tag === 'BR') {
@@ -217,11 +298,19 @@ export function blocksIn(root      , left       , newlines = false)          {
       }
       else if (tag === 'TABLE' && left) {
         left.tables++;
+        const pictures            = [];
         for (const row of rowsOf(element)) {
           into = undefined;
-          (row.nodeName === 'CAPTION' ? [row] : [...row.children]).forEach((cell, i) => {
+          const cells = (row.nodeName === 'CAPTION' ? [row] : [...row.children]).map((cell) => {
+            const inCell = blocksIn(cell, left, { newlines, coming, inCaption }          );
+            for (const block of inCell) if (block.kind === 'picture') pictures.push(block);
+            return inCell.flatMap(linesIn);
+          });
+          // A row of nothing but pictures would be a line of nothing but |.
+          if (cells.every((lines) => lines.every((line) => line.trim() === ''))) continue;
+          cells.forEach((lines, i) => {
             if (i > 0) (into ??= start()).push({ text: ' | ' });
-            blocksIn(cell, left, newlines).flatMap(linesIn).forEach((line, n) => {
+            lines.forEach((line, n) => {
               // Two paragraphs in a cell are two words apart, not one word.
               if (n > 0 && !/\s$/.test(into?.at(-1)?.text ?? ' ')) into .push({ text: ' ' });
               (into ??= start()).push({ text: line });
@@ -229,6 +318,7 @@ export function blocksIn(root      , left       , newlines = false)          {
           });
         }
         into = undefined;
+        for (const picture of pictures) after.push(picture);
       } else if (/^H[1-6]$/.test(tag)) {
         // In a quote it ends it, as a list does.
         inside(element, look, place.in === 'item' ? place : { in: 'heading', level: Number(tag[1]) });
@@ -236,14 +326,14 @@ export function blocksIn(root      , left       , newlines = false)          {
         if (place.in === 'item') inside(element, look);
         else {
           const quote                            = { kind: 'quote', paragraphs: [] };
-          if (place.in !== 'quote') blocks.push(quote);
+          if (place.in !== 'quote') add(quote);
           inside(element, look, place.in === 'quote' ? place : { in: 'quote', quote });
         }
       } else if (tag === 'UL' || tag === 'OL') {
         // One in another goes flat into the outer one.
         if (place.in === 'item' && left) left.nested++;
         let list = place.in === 'item' ? place.list : undefined;
-        if (!list) blocks.push((list = { kind: 'list', numbered: tag === 'OL', items: [] }));
+        if (!list) add((list = { kind: 'list', numbered: tag === 'OL', items: [] }));
         inside(element, look, { in: 'item', list });
       } else if (tag === 'LI' && place.in === 'item') inside(element, look, { in: 'item', list: place.list });
       else if (BLOCKS.has(tag) || tag === 'LI') inside(element, tag === 'PRE' ? { ...look, pre: true } : look);
@@ -253,6 +343,7 @@ export function blocksIn(root      , left       , newlines = false)          {
   };
   // The style that's on what was pasted as a whole is on its parts too.
   walk(root, PLAIN);
+  for (const picture of after) blocks.push(picture);
 
   // Ours are h3 and h4, because the page has its own h2. In a paste that starts higher, the biggest is the heading.
   const levels = blocks.flatMap((block) => (block.kind === 'heading' ? [block.level          ] : []));
@@ -266,9 +357,42 @@ function rowsOf(table             )                {
   return [...table.children].flatMap((part) => (part.nodeName === 'TR' || part.nodeName === 'CAPTION' ? [part] : part.nodeName === 'TABLE' ? [] : rowsOf(part)));
 }
 
+const isCommentList = (style        )          => /mso-element:\s*comment-list/.test(style);
+const isCommentMark = (element             )          => element.classList.contains('MsoCommentReference') || element.classList.contains('msocomanchor');
+// A tracked change: whoever wrote it took these words out. With who or when on it, because elsewhere a <del> is only a look.
+const isDeleted = (element             , tag        )          =>
+  tag === 'DEL' && (element.hasAttribute('cite') || element.hasAttribute('datetime') || element.closest('.msoDel') !== null);
+
+// What a frame has of its own: a frame in it has its own, and so has a caption. Nothing that isn't read, or a caption would be put on a
+// picture that never comes. Nor what's in a table: each cell is read by itself.
+function partsOf(frame             , own                                                                      )       {
+  for (const child of frame.children) {
+    const tag = child.nodeName.toUpperCase();
+    const style = child.getAttribute('style') ?? '';
+    if (NOTHING.has(tag) || tag === 'TABLE' || child.hasAttribute('data-picture') || isCommentList(style) || isCommentMark(child) || isDeleted(child, tag) || IGNORED.test(style)) continue;
+    if (isCaption(child)) own.captions.push(child);
+    else if (PICTURES.has(tag)) own.pictures.push(child);
+    else if (EMBEDS.has(tag) || isFrame(child)) own.others++;
+    else partsOf(child, own);
+  }
+}
+
+// The <img> of a <picture>, the only one of the two that says what's in it.
+export function imageIn(picture             )                          {
+  return picture.nodeName === 'IMG' ? picture : [...picture.children].find((part) => part.nodeName === 'IMG');
+}
+
+const lineOf = (words        )         => words.replace(/[ \t\n\r\f]+/g, ' ').trim();
+
+// The words of a caption, with a space from one paragraph to the next.
+function spansIn(block       )         {
+  if (block.kind === 'picture') return [];
+  const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
+  return lines.flatMap((line) => [...line, { text: ' ' }]);
+}
+
 // Each line as one piece, or a table in a table in a table passes every piece on again.
 function linesIn(block       )           {
-  // Nothing that's read from a browser is a picture.
   if (block.kind === 'picture') return [];
   const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
   return lines.map((line) => line.map(({ text }) => text).join('').replaceAll('\n', ' '));
@@ -285,7 +409,9 @@ function lookOf(element             , tag        , look      , left             
   if (fontStyle !== '') now.italic = fontStyle !== 'normal';
   if (whiteSpace !== '') now.pre = whiteSpace.startsWith('pre');
   if (tag === 'A' && element.hasAttribute('href')) {
-    const address = addressOf(element.getAttribute('href') );
+    const href = element.getAttribute('href') ;
+    const address = addressOf(href);
+    now.linked = !/^\s*(?:#|$)/.test(href) && !isPictureFile(href);
     if (address !== undefined) now.link = address;
     else if (left && element.textContent?.trim()) left.inside++;
   }
@@ -329,6 +455,12 @@ export function addressOf(typed        )                     {
   const whole = /^www\./i.test(typed.trim()) ? `https://${typed.trim()}` : typed.trim();
   const address = whole.replace(/[\s()<>"\\]/g, (letter) => `%${letter.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
   return isAddress(address) ? address : undefined;
+}
+
+// A link on a picture that goes to the picture is only its big version. One to Wikipedia's page about it isn't.
+function isPictureFile(href        )          {
+  const path = href.split(/[?#]/, 1)[0] .trim();
+  return /\.(?:jpe?g|png|webp|gif|avif|tiff?|bmp|svg)$/i.test(path) && !path.includes('/wiki/');
 }
 
 // The line under the buttons after a paste (Yusra's 7 in #170).

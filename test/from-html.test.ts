@@ -6,11 +6,17 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { buildApp } from '../src/app.ts';
 import { fromHtml, type How } from '../src/from-html.ts';
 import { openStore } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { createType } from '../src/types.ts';
+
+// What's put in the text for each of the pictures: their names here are a letter 32 times.
+const HERE = new Map(['a', 'b', 'c'].map((name) => [`https://old.example/${name}.jpg`, name.repeat(32)]));
+const withHere = { site: 'https://old.example/', pictures: HERE };
+const brief = (text: string | null) => text?.replace(/picture:(\w)\1{31}/g, 'picture:$1');
 
 function made(html: string, how?: How): { text: string | null; lost: Record<string, number> } {
   const got = fromHtml(html, how);
@@ -32,6 +38,8 @@ test('an article comes across with its headings, links, lists and quotes', () =>
 test('each thing the text can\'t hold is a kind and a count', () => {
   const cases: [string, string | null, Record<string, number>][] = [
     ['<p>a</p><img src=x><picture><source><img src=y></picture><svg><path/></svg>', 'a', { picture: 3 }],
+    ['<figure><img src=x><figcaption>a</figcaption></figure><figure><video></video><figcaption>b</figcaption></figure>', 'a\n\nb', { picture: 1, caption: 2, embed: 1 }],
+    ['<figure><table><tr><td>a</table><figcaption>b</figcaption></figure>', 'a\n\nb', { table: 1 }],
     ['<p>a</p><iframe src="https://video.example"></iframe><video><source></video><object><img></object>', 'a', { embed: 3 }],
     ['<table><tr><td>a<td>b<tr><td>c</table>', 'a | b\n\nc', { table: 1 }],
     ['<p><u>a <b><u>b</u></b></u> c <span style="text-decoration: underline">d</span></p>', 'a **b** c d', { underline: 2 }],
@@ -86,6 +94,59 @@ test('from a database that keeps blank lines and not <p>, they are the paragraph
   });
 });
 
+test('a picture lands where it was, with what\'s in it and its caption', () => {
+  const cases: [string, string, Record<string, number>][] = [
+    ['<p>x</p><figure><img src="/a.jpg" alt="A\n boat [1]"><figcaption>The <b>quay</b>,<br> 1968.</figcaption></figure><p>y</p>', 'x\n\n![A boat \\[1\\]](picture:a) The quay, 1968.\n\ny', {}],
+    ['<div class="wp-caption"><img src="/a.jpg"><p class="wp-caption-text">Low tide</p></div>', '![](picture:a) Low tide', {}],
+    ['<figure><figcaption>First</figcaption><picture><source srcset="/z.webp"><img src="/a.jpg"></picture></figure>', '![](picture:a) First', {}],
+    ['<p>x <img src="/a.jpg"> y</p>', 'x\n\n![](picture:a)\n\ny', {}],
+    // Where it can't be, it's right after.
+    ['<ul><li>x <img src="/a.jpg"> y<li>z</ul>w', '- x y\n- z\n\n![](picture:a)\n\nw', {}],
+    ['<blockquote>x<figure><img src="/a.jpg"><figcaption>y</figcaption></figure>z</blockquote>w', '> x\n>\n> z\n\n![](picture:a) y\n\nw', {}],
+    ['<h2>x <img src="/a.jpg">y</h2>z', '## x y\n\n![](picture:a)\n\nz', {}],
+    ['<table><tr><td>x<td>y<tr><td><img src="/a.jpg"><td><figure><img src="/b.jpg"><figcaption>z</figcaption></figure></table>w', 'x | y\n\n![](picture:a)\n\n![](picture:b) z\n\nw', { table: 1 }],
+    // The same one twice is one address and two lines. One that didn't come leaves its caption.
+    ['<img src="/a.jpg"><img src="/a.jpg">', '![](picture:a)\n\n![](picture:a)', {}],
+    ['<figure><img src="/a.jpg"><figcaption>x</figcaption></figure><figure><img src="/z.jpg"><figcaption>y</figcaption></figure>', '![](picture:a) x\n\ny', { picture: 1, caption: 1 }],
+    // A caption under two is nobody's.
+    ['<figure><figure><img src="/a.jpg"></figure><figure><img src="/b.jpg"></figure><figcaption>x</figcaption></figure>', '![](picture:a)\n\n![](picture:b)\n\nx', { caption: 1 }],
+    // Links: one to the picture is only its big version.
+    ['<a href="/big/a.JPG?x"><img src="/a.jpg"></a><a href="/story"><img src="/b.jpg"></a>', '![](picture:a)\n\n![](picture:b)', { picture_link: 1 }],
+    ['<a href="https://commons.example/wiki/File:A.jpg"><img src="/a.jpg"></a>', '![](picture:a)', { picture_link: 1 }],
+    ['<figure><img src="/a.jpg"><figcaption>x <a href="/1">b<b>c</b></a> <a href="/2">d</a> <a href="#n">e</a></figcaption></figure>', '![](picture:a) x bc d e', { caption_link: 2, link_local: 1 }],
+    // Words that somebody had deleted, and the picture with them: its caption isn't put on one that never comes.
+    ['<figure><del datetime="2024"><img src="/a.jpg"></del><figcaption>x</figcaption></figure>', 'x', {}],
+  ];
+  for (const [html, text, lost] of cases) {
+    const got = made(html, withHere);
+    assert.deepEqual({ text: brief(got.text), lost: got.lost }, { text, lost }, html);
+  }
+});
+
+test('the answer says where each picture is, the biggest there is of it, once', () => {
+  const found = (html: string, how?: How) => {
+    const got = fromHtml(html, how);
+    assert.ok(got.ok);
+    return got.pictures.map(({ url }) => url);
+  };
+  const site = 'https://old.example/2024/05/';
+  assert.deepEqual(found('<img src="a-300x200.jpg" srcset="a-300x200.jpg 300w, /a,w_2.jpg 1200w , a-600.jpg 600w"><img src="b.jpg" srcset="c.jpg, d.jpg 2x">', { site }), ['https://old.example/a,w_2.jpg', 'https://old.example/2024/05/d.jpg']);
+  // Loaded only when somebody scrolls there. What's in the <noscript> next to it is the same one.
+  assert.deepEqual(found('<img src="data:image/gif;base64,R0lG,x" data-src="/a.jpg"><noscript><img src="/a.jpg"></noscript><img srcset="data:x,y 1w" data-srcset="/b.jpg 1x">', { site }), ['https://old.example/a.jpg', 'https://old.example/b.jpg']);
+  // Without a site, as it stands. What's not on the web can't be fetched, and is only counted.
+  const none = '<img src="a b.jpg"><img src="//c.example/c.jpg"><img src="cid:1"><img src="file:///C:/x.jpg"><img><svg></svg>';
+  assert.deepEqual(found(none), ['a b.jpg', '//c.example/c.jpg']);
+  assert.deepEqual(made(none).lost, { picture: 6 });
+  const twice = fromHtml('<figure><img src="/a.jpg" alt="A boat"><figcaption>The <i>quay</i></figcaption></figure><img src="/a.jpg">', { site });
+  assert.deepEqual(twice.ok && twice.pictures, [{ url: 'https://old.example/a.jpg', description: 'A boat', caption: 'The quay' }]);
+});
+
+test('a text gets as many pictures as it can hold, and the rest are counted', () => {
+  const got = made('<figure><img src="/a.jpg"><figcaption>x</figcaption></figure>'.repeat(203), withHere);
+  assert.equal(got.text!.match(/picture:/g)!.length, 200);
+  assert.deepEqual(got.lost, { picture: 3, caption: 3 });
+});
+
 test('two paragraphs in a cell of a table are still two words', () => {
   assert.equal(made('<table><tr><td><p>Low</p><p>tide </p>now</td><td><ul><li>a<li>b</ul></td></table>').text, 'Low tide now | a b');
 });
@@ -118,7 +179,12 @@ test('HTML that would take the server down is refused', () => {
   // And where the article was is read again for each link.
   for (const link of ['<a href="/x">a</a>', '<a href="x">a</a>']) assert.deepEqual(fromHtml(link.repeat(25_000), { site: address }), { ok: false, reason: 'too-long' });
   assert.equal(fromHtml('<a href="/x">a</a>'.repeat(5000), { site: 'https://old.example/2024/05/storm' }).ok, true);
+  for (const link of ['<img src="/x">', '<img src="x">']) assert.deepEqual(fromHtml(link.repeat(25_000), { site: address }), { ok: false, reason: 'too-long' });
   assert.equal(fromHtml('<div>'.repeat(490) + 'x').ok, true);
+  // A caption is read once more than other words, but not once more for every one it's in.
+  const deep = performance.now();
+  assert.equal(fromHtml(`${'<figure><img src="/a.jpg"><figcaption>'.repeat(200)}${'<p>x'.repeat(40_000)}`, withHere).ok, true);
+  assert.ok(performance.now() - deep < 5000);
 });
 
 async function serve(t: TestContext) {
@@ -131,14 +197,24 @@ async function serve(t: TestContext) {
   assert.ok(createType(store, { label: 'Article', fields: [{ label: 'Body', kind: 'rich_text', required: false }] }).ok);
   const post = (url: string, payload: object, access: 'read' | 'read+write' = 'read+write') =>
     app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${issueToken(store, { name: 'move', access, types: 'every' }).secret}` }, payload });
-  return { store, post };
+  const upload = async (): Promise<string> => {
+    const { secret } = issueToken(store, { name: 'photos', access: 'read+write', types: 'every' });
+    const file = await sharp({ create: { width: 40, height: 30, channels: 3, background: 'teal' } }).jpeg().toBuffer();
+    const got = await app.inject({ method: 'POST', url: '/api/types/article/fields/body/pictures', headers: { authorization: `Bearer ${secret}`, 'content-type': 'image/jpeg' }, payload: file });
+    return got.json<{ id: string }>().id;
+  };
+  return { store, post, upload };
 }
 
 test('a script gets the text and saves the entry with it', async (t) => {
   const { store, post } = await serve(t);
   const answer = await post('/api/html', { html: '<p>Low <a href="/tide">tide</a></p><img src=a.jpg>', site: 'https://old.example' });
   assert.equal(answer.statusCode, 200);
-  assert.deepEqual(answer.json(), { text: 'Low [tide](https://old.example/tide)', lost: [{ kind: 'picture', count: 1 }] });
+  assert.deepEqual(answer.json(), {
+    text: 'Low [tide](https://old.example/tide)',
+    lost: [{ kind: 'picture', count: 1 }],
+    pictures: [{ url: 'https://old.example/a.jpg', description: '', caption: '' }],
+  });
   assert.equal((await post('/api/html', { html: 'a\n\nb', newlines: true })).json().text, 'a\n\nb');
   assert.equal(store.countEntries('article'), 0);
   const saved = await post('/api/types/article/entries', { data: { body: answer.json<{ text: string }>().text } });
@@ -146,10 +222,25 @@ test('a script gets the text and saves the entry with it', async (t) => {
   assert.deepEqual(saved.json().html, { body: '<p>Low <a href="https://old.example/tide">tide</a></p>' });
 });
 
+test('a script brings an article with its pictures', async (t) => {
+  const { post, upload } = await serve(t);
+  const sent = { html: '<p>Low tide.</p><figure><img src="/a.jpg" alt="A boat"><figcaption>1968</figcaption></figure><p>High tide.</p>', site: 'https://old.example' };
+  const [{ url }] = (await post('/api/html', sent)).json<{ pictures: [{ url: string }] }>().pictures;
+  const id = await upload();
+  const { text, lost } = (await post('/api/html', { ...sent, pictures: { [url]: id } })).json<{ text: string; lost: object[] }>();
+  assert.deepEqual(lost, []);
+  const saved = await post('/api/types/article/entries', { data: { body: text } });
+  assert.equal(saved.statusCode, 201, saved.body);
+  assert.match(saved.json<{ html: { body: string } }>().html.body, new RegExp(`^<p>Low tide\\.</p><figure><img src="[^"]*/pictures/${id}" alt="A boat" [^>]*><figcaption>1968</figcaption></figure><p>High tide\\.</p>$`));
+  // It only looks like one: whether it's here is said by the save.
+  const gone = (await post('/api/html', { ...sent, pictures: { [url]: 'x'.repeat(32) } })).json<{ text: string }>().text;
+  assert.equal((await post('/api/types/article/entries', { data: { body: gone } })).statusCode, 422);
+});
+
 test('a token that only reads can\'t, and what isn\'t HTML is refused', async (t) => {
   const { post } = await serve(t);
   assert.equal((await post('/api/html', { html: '<p>x</p>' }, 'read')).statusCode, 403);
-  for (const body of [{}, { html: null }, { html: ['x'] }, { html: 'x', dry_run: true }, { html: 'x', site: '/2024' }, { html: 'x', site: 'mailto:a@b.example' }, { html: 'x', site: null }, { html: 'x', newlines: 'yes' }, { html: 'x', newlines: null }]) {
+  for (const body of [{}, { html: null }, { html: ['x'] }, { html: 'x', dry_run: true }, { html: 'x', site: '/2024' }, { html: 'x', site: 'mailto:a@b.example' }, { html: 'x', site: null }, { html: 'x', newlines: 'yes' }, { html: 'x', newlines: null }, { html: 'x', pictures: null }, { html: 'x', pictures: [] }, { html: 'x', pictures: { a: 1 } }, { html: 'x', pictures: { a: 'x' } }, { html: 'x', pictures: { a: `${'a'.repeat(31)})` } }]) {
     assert.equal((await post('/api/html', body)).statusCode, 422, JSON.stringify(body));
   }
   assert.equal((await post('/api/html?dry_run=true', { html: 'x' })).statusCode, 400);

@@ -601,18 +601,26 @@ test('what a script sends as HTML comes out as it does when it is pasted (#211)'
     '<p>a<del cite="x">b c</del><span class="x msoDel"><del>d</del></span><del>e</del></p><template><p>q</template><style>p{}</style><!-- c --><math><mi>x',
     'a\n\nb <i>\n \n</i>c\n&nbsp;\n<p>d\n\n</p>\n\n<table><tr><td><p>e</p><p>f </p>g</table>\n\n<pre>h\n\ni</pre>',
     '<p>a</div></p></p>b<h2>c<h3>d</h2>e<a href="https://f.example">f<a href="https://g.example">g</a>h<select><option>i</select>',
+    '<figure><a href="https://a.example/s"><img src=1 alt=" a\n[b]"></a><figcaption>c <a href="https://d.example">d<b>e</b></a> <u>f</u></figcaption></figure><p>g<img src=2>h</p><figure><img src=3><figcaption>i</figcaption></figure>',
+    '<div class="x wp-caption"><p class="wp-caption-text">a</p><picture><source><img src=1></picture></div><figure><figure><img src=2></figure><img><figcaption>b<figure><img src=1><figcaption>c</figcaption></figure></figcaption></figure>',
+    '<ul><li>a<img src=1></ul><h2><img src=2>b<img src=1></h2><blockquote>c<img src=1></blockquote><table><tr><td><img src=2><td><tr><td>d<td><img src=1></table>e',
     '',
   ];
+  const here = { 1: 'a'.repeat(32), 2: 'b'.repeat(32) };
   const pasted = await page.evaluate(
     `(async () => {
       const [{ blocksIn, nothingLeft }, { writeRich }] = await Promise.all(['read-html', 'rich-text'].map((name) => import(${JSON.stringify(src)}.replace('box', name))));
       return ${JSON.stringify(all)}.map((html) => {
         const left = nothingLeft();
-        return { text: writeRich(blocksIn(new DOMParser().parseFromString(html, 'text/html').body, left)), left };
+        const coming = (picture) => (${JSON.stringify(here)})[(picture.nodeName === 'IMG' ? picture : picture.querySelector('img'))?.getAttribute('src')];
+        return { text: writeRich(blocksIn(new DOMParser().parseFromString(html, 'text/html').body, left, { coming })), left };
       });
     })()`,
   ) as { text: string; left: object }[];
-  for (const [i, html] of all.entries()) assert.deepEqual(readHtml(html), pasted[i], html);
+  for (const [i, html] of all.entries()) {
+    const { text, left } = readHtml(html, { pictures: new Map(Object.entries(here)) });
+    assert.deepEqual({ text, left }, pasted[i], html);
+  }
 });
 
 test('a paste of blocks arrives as those blocks, whatever was selected, and one Ctrl+Z takes it back', async (t) => {

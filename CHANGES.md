@@ -11,7 +11,8 @@ nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, 
 - On a type that lets people save without publishing, an entry's **Earlier saves** says each time it was unpublished: from when to when, and
   who did it. It starts with this version. One that's unpublished now is in it, what was off and is back isn't.
 - **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
-  hold, each kind with a count ([how](docs/api.md#bring-in-html)).
+  hold, each kind with a count. Their pictures come too, with their captions and where they were
+  ([how](docs/api.md#bring-in-html)).
 - Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
   Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
 - A raised or lowered number that's pasted stays one: `10⁵`, `km²` and `H₂O` came in as `105`, `km2` and `H2O` before. One that can't be
