@@ -33,6 +33,10 @@ export const offersLater = (time: TimeShown | undefined): boolean => time === un
 // What didn't happen with nobody there. It's what somebody opened the entry for, so it has a refusal's border, and no role: it's not new.
 const missed = (line: Html): Html => html`<div class="missed"><p>${line}</p></div>`;
 
+const offForm = (own: string, seen: SeenTime, first: Html | ''): Html => html`<form method="post" action="${own}/time/off">
+${seenBoxes(seen)}<p class="actions">${first}<button>Take the time off</button></p>
+</form>`;
+
 // Over the entry's form. `seen` is what this page shows.
 export function timeLines(own: string, time: TimeShown, seen: SeenTime): Html {
   const wrong = time.why.map(({ message }) => message).join(' ');
@@ -47,7 +51,9 @@ export function timeLines(own: string, time: TimeShown, seen: SeenTime): Html {
     // Whatever it was has gone away by itself. It still doesn't go out until somebody says so.
     const over = `${time.boxes.length === 0 ? "Something was in the way then, and it isn't" : `${listed(time.boxes)} needed fixing then, and ${time.boxes.length === 1 ? "doesn't" : "don't"}`} any more.`;
     const then = why === undefined ? 'Press Publish or Publish later.' : time.clash ? 'Press Publish or Publish later to pick which to keep.' : 'Fix it, then press Publish or Publish later.';
-    return missed(html`This didn't go out on ${at}. ${why ?? over} Nothing was published. ${then}`);
+    // Nothing else puts it away but publishing or deleting it, and somebody may have decided on neither.
+    return html`${missed(html`This didn't go out on ${at}. ${why ?? over} Nothing was published. ${then}`)}
+${offForm(own, seen, '')}`;
   }
   const line =
     time.how === 'due'
@@ -58,9 +64,7 @@ export function timeLines(own: string, time: TimeShown, seen: SeenTime): Html {
           : html`As it is, this won't go out ${at}. ${wrong} Put that right before then, and it goes out.`
         : html`Goes out ${at}, by sallimmang's clock.${time.by === undefined ? '' : ` Set by ${time.by}.`} Whatever is saved here by then goes with it.`;
   return html`${time.how === 'going' ? html`<p>${line}</p>` : missed(line)}
-<form method="post" action="${own}/time/off">
-${seenBoxes(seen)}<p class="actions"><a href="${own}/time?${seenQuery(seen)}">Change the time</a> <button>Take the time off</button></p>
-</form>`;
+${offForm(own, seen, html`<a href="${own}/time?${seenQuery(seen)}">Change the time</a> `)}`;
 }
 
 // Said over the form after a save: a time that's there still counts, and one that's over doesn't.

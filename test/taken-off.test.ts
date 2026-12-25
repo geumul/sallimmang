@@ -116,6 +116,29 @@ test('deleted and brought back, it was off from when it was deleted, or since be
   ]);
 });
 
+test('brought back and deleted again before anybody publishes it, it was off once', async (t) => {
+  const { at, kim, on, del, back, lines } = await paper(t);
+  at('2026-10-09T14:00');
+  del();
+  at('2026-10-09T15:00');
+  back(kim);
+  at('2026-10-09T16:00');
+  del();
+  at('2026-10-09T17:00');
+  back(kim);
+  assert.deepEqual(await lines(), ['Deleted 9 Oct 2026, 14:00 UTC in the admin, still unpublished']);
+  at('2026-10-09T18:00');
+  on(kim);
+  at('2026-10-10T09:00');
+  del();
+  at('2026-10-10T10:00');
+  back(kim);
+  assert.deepEqual(await lines(), [
+    'Deleted 10 Oct 2026, 09:00 UTC in the admin, still unpublished',
+    'Deleted 9 Oct 2026, 14:00 UTC in the admin, published again 18:00 UTC by Kim',
+  ]);
+});
+
 test('brought back when publishing is off by then, it is on the site at once', async (t) => {
   const { store, at, ben, kim, off, del, back, lines } = await paper(t);
   at('2026-10-09T14:00');
