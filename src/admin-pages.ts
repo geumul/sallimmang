@@ -258,6 +258,13 @@ dl.sheet { padding-top: 0.75rem; }
 :is(.sheet, .narrow) .picks label:has(> input[type=radio]) { display: flex; align-items: baseline; gap: 0.25rem; }
 :is(.sheet, .narrow) .picks label[for] { font-weight: 600; }
 :is(.sheet, .narrow) .picks span.find { margin: 0; }
+.changes h3 { margin: 1rem 0 0.5rem; font-size: 1rem; }
+.changes ul { list-style: none; margin: 0.5rem 0; padding: 0; }
+.changes > ul > li { margin: 0.75rem 0; padding-left: 0.75rem; border-left: 4px solid var(--edge); }
+.changes > ul > li > * { margin-block: 0.25rem; }
+.changes li ul, .changes li ol { list-style: revert; margin: 0.25rem 0; padding-left: 1.5rem; }
+.changes li blockquote { margin-inline: 0; padding-left: 0.75rem; font-style: italic; }
+.changes .where { color: var(--muted); font-size: 0.9rem; }
 .sheet label span { color: var(--muted); font-weight: 400; }
 .sheet span[id$=-format], .sheet span[id$=-empty] { color: var(--muted); font-size: 0.9rem; }
 #preview-about { display: inline-block; margin-top: 0.25rem; color: var(--muted); font-size: 0.9rem; }

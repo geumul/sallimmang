@@ -157,10 +157,10 @@ export function changesHtml({
   }
 
   if (startUnits === undefined) {
-    return html`<div class="changes"><p>${plural(kept.length)} of theirs aren't in yours</p><ul>${kept.map((change) => unitLine(change.unit, placeOf(change.at), undefined, theirUnits.plain))}</ul></div>`;
+    return html`<div class="changes"><h3>${plural(kept.length)} of theirs aren't in yours</h3><ul role="list">${kept.map((change) => unitLine(change.unit, placeOf(change.at), undefined, theirUnits.plain))}</ul></div>`;
   }
   const heading = `${name} changed ${plural(kept.length)}`;
-  return html`<div class="changes"><p>${heading}</p><ul>${kept.map((change) => {
+  return html`<div class="changes"><h3>${heading}</h3><ul role="list">${kept.map((change) => {
     if (change.kind === 'removed') return html`<li>${name} took out “${shortOf(change.old!.words)}”</li>`;
     const youToo = change.kind === 'changed' && !yoursKeys.has(change.old!.key);
     return unitLine(change.unit, placeOf(change.at), youToo, theirUnits.plain);
@@ -170,5 +170,5 @@ export function changesHtml({
 // One listed change: where it is, what it says as it is in theirs, and whether yours changed it too.
 function unitLine(unit: Unit, where: string, youToo: boolean | undefined, plain: boolean): Html {
   const content = plain || !unit.block ? html`<p>${unit.line ?? unit.words}</p>` : richHtml([unit.block]);
-  return html`<li><p>${where}</p>${content}${youToo ? html`<p>You changed this one too.</p>` : ''}</li>`;
+  return html`<li><p class="where">${where}</p>${content}${youToo ? html`<p><b>You changed this one too.</b></p>` : ''}</li>`;
 }
