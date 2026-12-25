@@ -27,6 +27,12 @@ import { html,           } from './html.js';
 
 
 
+// Digits and signs that are written raised or lowered (#389). There's no mark for that here: these are letters like any other, and a
+// search takes them for the ordinary ones, in the same place in `ORDINARY`.
+export const ORDINARY = '0123456789+-';
+export const RAISED = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻';
+export const LOWERED = '₀₁₂₃₄₅₆₇₈₉₊₋';
+
 
 
 // Thrown and caught in here only.

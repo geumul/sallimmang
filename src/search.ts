@@ -8,7 +8,7 @@
 
 import { dayTimeShown } from './day-time.ts';
 import { namesOf, textFields, textIn, titleIn } from './entry-name.ts';
-import { MARKS_BETWEEN, wordsOfRich } from './rich-text.ts';
+import { LOWERED, MARKS_BETWEEN, ORDINARY, RAISED, wordsOfRich } from './rich-text.ts';
 import type { Data, Entry, EntryPage, FieldDef, Filter, Placed, Store, TypeRecord } from './store.ts';
 import type { PictureRef } from './validate.ts';
 import type { Asking, WordIndex } from './word-index.ts';
@@ -80,9 +80,11 @@ export function titlesFirst(type: TypeRecord): boolean {
 
 // Korean can be stored as whole syllables or as their letters. They look the same, so they're found the same.
 // A curly apostrophe is the straight one: a title pasted from a document and a desktop keyboard write "ferry’s" and "ferry's".
+// And km² is km2, which is what a keyboard can write (#389).
 export function folded(text: string): string {
-  return text.normalize('NFC').toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  return text.normalize('NFC').toLowerCase().replace(OTHERWISE, (one) => ORDINARY[RAISED.indexOf(one)] ?? ORDINARY[LOWERED.indexOf(one)] ?? "'");
 }
+const OTHERWISE = new RegExp(`[\u2018\u2019${RAISED}${LOWERED}]`, 'g');
 
 // Folding every text there is takes longer than reading it, and nearly all of it is folded to find nothing. So a text is
 // looked at as it is first, and only one that could have the word is folded and really searched (#210). This may say yes
@@ -100,6 +102,8 @@ export function couldHave(word: string, between = ''): (text: string) => boolean
     if (letter === 'i\u0307') return `(?:i${between}\u0307|\u0130)`;
     // Folded to a straight one, so a text may have either.
     if (letter === "'") return "['\u2018\u2019]";
+    const digit = ORDINARY.indexOf(letter);
+    if (digit >= 0) return `[${letter}${RAISED[digit]}${LOWERED[digit]}]`;
     if ((letter === 'i' && i === letters.length - 1) || (letter === '\u0307' && i === 0)) return `[${letter}\u0130]`;
     return letter.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&');
   });

@@ -6,7 +6,7 @@ import { addressOf, blocksIn, nothingLeft, type Left, type Part, type PartElemen
 import { richToKeep, writeRich, type Block } from './rich-text.ts';
 
 // What the text can't hold, as a script is told. These are for good (rule 13).
-export type Kind = 'blank_line' | 'picture' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'comment' | 'deleted_word';
+export type Kind = 'blank_line' | 'picture' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'superscript' | 'comment' | 'deleted_word';
 const KINDS: Record<keyof Left, Kind> = {
   blanks: 'blank_line',
   pictures: 'picture',
@@ -16,6 +16,7 @@ const KINDS: Record<keyof Left, Kind> = {
   nested: 'nested_list',
   inside: 'link_local',
   crossed: 'crossed_out',
+  raised: 'superscript',
   marks: 'comment',
   notes: 'comment',
   deleted: 'deleted_word',
@@ -119,7 +120,7 @@ function bodyOf(html: string, site: string | undefined): StandIn {
 }
 
 const HTML = 'http://www.w3.org/1999/xhtml';
-const STYLES = ['fontWeight', 'fontStyle', 'whiteSpace', 'textDecoration', 'textDecorationLine', 'display'] as const;
+const STYLES = ['fontWeight', 'fontStyle', 'whiteSpace', 'textDecoration', 'textDecorationLine', 'verticalAlign', 'display'] as const;
 type Style = Record<(typeof STYLES)[number], string>;
 
 // The few things read-html.ts asks of an element, answered as a browser does.

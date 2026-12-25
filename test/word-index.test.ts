@@ -75,8 +75,8 @@ function random(seed: number) {
   return { next, pick: <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]! };
 }
 
-const WORDS = ['storm', 'storms', 'Storm-hit', 'story', 'stories', 'city', 'cities', 'box', 'boxes', "o'brien", 'O’Brien', '서울', '서울'.normalize('NFD'), '서울에서', 'café', 'café', 'İstanbul', 'ΟΔΟΣ', 'x2', 'storm2', '12.5', '💩', 'a_b', 'tarticle', 'under-storms', 'c++', '"', 'OR', 'NEAR', '東京で嵐の夜に', 'カード', 'พายุฝน', 'y'.repeat(70) + 'storm'];
-const LOOKED_FOR = [...WORDS, 's', 'st', 'tor', 'orm', 'sport', 'sto city', 'storms 서울', '울', '2026', '19:00', '-24', 'true', "brien's", 'nowhere', 'οδος', 'istanbul', 'news_writer', 'tarticle', '東京', '京東', '夜', 'ード', 'ฝน', 'yy', '+', '. .'];
+const WORDS = ['storm', 'storms', 'Storm-hit', 'story', 'stories', 'city', 'cities', 'box', 'boxes', "o'brien", 'O’Brien', '서울', '서울'.normalize('NFD'), '서울에서', 'café', 'café', 'İstanbul', 'ΟΔΟΣ', 'x2', 'storm2', '12.5', '💩', 'a_b', 'tarticle', 'under-storms', 'c++', '"', 'OR', 'NEAR', '東京で嵐の夜に', 'カード', 'พายุฝน', 'y'.repeat(70) + 'storm', 'km²', 'km2', '10⁻⁶', 'H₂O'];
+const LOOKED_FOR = [...WORDS, 's', 'st', 'tor', 'orm', 'sport', 'sto city', 'storms 서울', '울', '2026', '19:00', '-24', 'true', "brien's", 'nowhere', 'οδος', 'istanbul', 'news_writer', 'tarticle', '東京', '京東', '夜', 'ード', 'ฝน', 'yy', '+', '. .', 'km2', 'm2', 'km²', '10-6', '106', '-6'];
 
 test('a search finds the same with the index as without it, whatever was done to the entries', async (t) => {
   for (const seed of [11, 222, 3333]) {

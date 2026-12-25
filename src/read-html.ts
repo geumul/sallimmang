@@ -1,7 +1,7 @@
 // Reads HTML as our formatted text (#170): what's in the box, what's pasted into it, and what a script sends (#211). Shared, so it asks
 // nothing of the page it's in, only of the elements it's given: box.ts gives it the browser's own, from-html.ts gives it a stand-in.
 
-import { isAddress, type Block, type Picture, type Span } from './rich-text.ts';
+import { isAddress, LOWERED, ORDINARY, RAISED, type Block, type Picture, type Span } from './rich-text.ts';
 
 // What it asks of an element. Anything more has to be in from-html.ts too.
 export type Part = { readonly nodeType: number; readonly nodeName: string; readonly textContent: string | null; readonly childNodes: Iterable<Part> };
@@ -9,7 +9,7 @@ export type PartElement = Part & {
   readonly className: string;
   readonly classList: { contains(name: string): boolean };
   readonly children: Iterable<PartElement>;
-  readonly style: { readonly [K in 'fontWeight' | 'fontStyle' | 'whiteSpace' | 'textDecoration' | 'textDecorationLine' | 'display']: string };
+  readonly style: { readonly [K in 'fontWeight' | 'fontStyle' | 'whiteSpace' | 'textDecoration' | 'textDecorationLine' | 'verticalAlign' | 'display']: string };
   getAttribute(name: string): string | null;
   hasAttribute(name: string): boolean;
   closest(selector: '.msoDel'): object | null;
@@ -19,11 +19,13 @@ export type PartElement = Part & {
 // What a paste had that this kind of text can't hold.
 // `marks` and `notes` are the comments of a Word document: where each one is, and the comments themselves.
 // `embeds` are what plays or is another page: a video, a map, a post from somewhere.
+// `raised` are the raised and lowered bits with a number in them that can't be written with raised or lowered digits.
 // `blanks` are blank lines that were read as a space, as a browser does. Only a script is told: what's copied from a page has none.
-export type Left = { blanks: number; pictures: number; embeds: number; tables: number; underlined: number; nested: number; inside: number; crossed: number; marks: number; notes: number; deleted: number };
-export const nothingLeft = (): Left => ({ blanks: 0, pictures: 0, embeds: 0, tables: 0, underlined: 0, nested: 0, inside: 0, crossed: 0, marks: 0, notes: 0, deleted: 0 });
+export type Left = { blanks: number; pictures: number; embeds: number; tables: number; underlined: number; nested: number; inside: number; crossed: number; raised: number; marks: number; notes: number; deleted: number };
+export const nothingLeft = (): Left => ({ blanks: 0, pictures: 0, embeds: 0, tables: 0, underlined: 0, nested: 0, inside: 0, crossed: 0, raised: 0, marks: 0, notes: 0, deleted: 0 });
 
-type Look = { bold: boolean; italic: boolean; link?: string | undefined; crossed: boolean; under: boolean; pre: boolean };
+// `digits` are what the digits are written with in something raised or lowered, null when they stay as they are.
+type Look = { bold: boolean; italic: boolean; link?: string | undefined; crossed: boolean; under: boolean; pre: boolean; digits?: string | null };
 const PLAIN: Look = { bold: false, italic: false, crossed: false, under: false, pre: false };
 
 // What the words being read are part of. `own` is what a list item has so far.
@@ -121,6 +123,7 @@ export function blocksIn(root: Part, left?: Left, newlines = false): Block[] {
       if (text.startsWith(' ') && /\s$/.test(into?.at(-1)?.text ?? ' ')) text = text.slice(1);
       if (look.crossed) left.crossed += text.match(/\S+/g)?.length ?? 0;
     }
+    if (look.digits) text = text.replaceAll('\u2212', '-').replace(/[\d+-]/g, (one) => look.digits![ORDINARY.indexOf(one)]!);
     if (text === '' || (!into && text.trim() === '')) return;
     into ??= start();
     // A heading in a paste is bold everywhere, and that's only how it looked.
@@ -291,7 +294,33 @@ function lookOf(element: PartElement, tag: string, look: Look, left: Left | unde
     // With no words in it there are none further in either, so nobody has to look again.
     now.under = true;
   }
+  const digits = digitsOf(element);
+  if (digits !== undefined && look.digits === undefined) {
+    const said = (element.textContent ?? '').replace(/[\u200b\ufeff]/g, '').trim();
+    // 2 to the 3rd in one is something else than 23.
+    const fits = said.length < 100 && /^[\d+\-\u2212\s]+$/.test(said) && timesIn(element).size === 1;
+    now.digits = fits ? digits : null;
+    // The th of 49th reads the same without, and nobody takes the [1] of a note for part of a number.
+    if (left && !fits && /\p{Nd}/u.test(said) && !/^[[(]/.test(said)) left.raised++;
+  }
   return now;
+}
+
+function digitsOf(element: PartElement): string | undefined {
+  const tag = element.nodeName.toUpperCase();
+  // The tag wins here: many a site has its <sup> on the line and moves it up another way. Google Docs has no tag, only the style.
+  if (tag === 'SUP' || tag === 'SUB') return tag === 'SUP' ? RAISED : LOWERED;
+  const { verticalAlign } = element.style;
+  return verticalAlign === 'super' ? RAISED : verticalAlign === 'sub' ? LOWERED : undefined;
+}
+
+// How many times each of the words in it is raised or lowered again.
+function timesIn(part: Part, times = 0, all = new Set<number>()): Set<number> {
+  for (const child of part.childNodes) {
+    if (child.nodeType === ELEMENT) timesIn(child, digitsOf(child as PartElement) === undefined ? times : times + 1, all);
+    else if (child.nodeType === TEXT && child.textContent?.trim()) all.add(times);
+  }
+  return all;
 }
 
 // An address as it's stored, undefined if a link can't go there.
@@ -318,5 +347,6 @@ export function saidOf(left: Left): string {
     ...(left.tables === 0 ? [] : [left.tables === 1 ? 'A table came in as plain lines.' : `${left.tables} tables came in as plain lines.`]),
     ...(left.nested > 0 ? ['A list inside a list came in as one list.'] : []),
     ...(left.crossed === 0 ? [] : [`${left.crossed} crossed-out ${left.crossed === 1 ? 'word came in as an ordinary word. Check it.' : 'words came in as ordinary words. Check them.'}`]),
+    ...(left.raised === 0 ? [] : [`${left.raised} raised or lowered ${left.raised === 1 ? 'number came in as an ordinary one. Check it.' : 'numbers came in as ordinary ones. Check them.'}`]),
   ].join(' ');
 }
