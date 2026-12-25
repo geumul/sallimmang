@@ -997,34 +997,117 @@ function boxFor(area                     )       {
       }
     }
   };
-  // Where a picture goes is where the caret was when it was picked, and it's kept as a live range: what's typed meanwhile in
-  // that paragraph moves it along (#372, Anouk's and Pavlo's case). None if the caret wasn't in this box.
-  const pickSpot = ()                    => {
+  // Where a picture goes is the caret when it was picked, kept as a live range, so words typed meanwhile move it along (#372).
+  // With no caret in the box, the end of it.
+  const pickSpot = ()        => {
     note();
-    return last && box.contains(last.startContainer) ? last.cloneRange() : undefined;
+    if (last && box.contains(last.startContainer)) return last.cloneRange();
+    const end = document.createRange();
+    end.selectNodeContents(box);
+    end.collapse(false);
+    return end;
   };
-  const insertCard = (id        , from                   ) => {
-    // Where it was picked, or the end of the box when that paragraph has gone. The keyboard and the caret stay where they are.
-    let spot       ;
-    if (from && box.contains(from.startContainer)) spot = from.cloneRange();
-    else (spot = document.createRange()).selectNodeContents(box);
-    spot.collapse(false);
-    // Over a selection, the card goes after it, never over it. In a caption, after the card, never inside it.
-    const card = cardAt(spot.startContainer);
-    // The paragraph it's in is finished first: the card goes after that whole block, never inside it.
-    let block              = spot.startContainer;
-    while (block && block !== box && block.parentNode !== box) block = block.parentNode;
-    if (block === box) block = box.childNodes[spot.startOffset - 1] ?? null;
-    // After a card there's an empty line first, as there is when a text is opened: between two cards there's nowhere to type.
+  // The keyboard is in another field: then a picture goes in without taking it.
+  const elsewhere = () => {
+    const active = document.activeElement;
+    return !!active && active !== document.body && !box.contains(active) && !tools.contains(active);
+  };
+  // The top-level block the caret is in, or the one before it when it's between two.
+  const blockOf = (node      , offset        )                   => {
+    let block       = node;
+    while (block !== box && block.parentNode !== box) block = block.parentNode ;
+    return block === box ? (box.childNodes[offset - 1] ?? null) : (block             );
+  };
+  // Pictures picked in the same place go in in the order they were picked. The block they were picked in keeps the empty line
+  // after its last picture here, and the next one goes in before that line.
+  const after = new WeakMap               ();
+  const sameSpot = (a       , b       ) =>
+    a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
+  const insertCard = (id        , spot       ) => {
     const gap = '<p><br></p>';
-    const piece = (card ? gap : '') + shown([{ kind: 'picture', id, description: '', caption: '' }]).toString() + gap;
-    const made = document.createRange().createContextualFragment(piece);
-    if (block) (block             ).after(made);
-    else box.prepend(made);
+    const card = shown([{ kind: 'picture', id, description: '', caption: '' }]).toString();
+    const block = blockOf(spot.startContainer, spot.startOffset);
+    const key       = block ?? box;
+    const line = after.get(key);
+    const next = line && box.contains(line) ? line : undefined;
+    const user = getSelection() ;
+    // Where the typing was, to go back to when the picture went in somewhere else.
+    const keep = user.rangeCount > 0 && box.contains(user.anchorNode) ? user.getRangeAt(0).cloneRange() : undefined;
+    const took = !elsewhere();
+    const paragraph = block instanceof HTMLParagraphElement || (block instanceof HTMLElement && /^H[1-6]$/.test(block.nodeName));
+    // The caret is still where the picture was picked: it goes in there, and typing goes on after it, as it did before (#372).
+    const still = took && !!keep && sameSpot(keep, spot) && !next;
+    let inserted = false;
+    let startOfBlock = false;
+    if (still) {
+      const at = spot.cloneRange();
+      at.collapse(false);
+      const pre = document.createRange();
+      if (block) pre.selectNodeContents(block);
+      pre.setEnd(at.startContainer, at.startOffset);
+      startOfBlock = !block || pre.toString() === '';
+      const under = cardAt(at.startContainer);
+      if (under) at.setStartAfter(under);
+      at.collapse(true);
+      box.focus();
+      user.removeAllRanges();
+      user.addRange(at);
+      // An insertion, so Ctrl+Z takes the picture out again.
+      run('insertHTML', (under ? gap : '') + card + gap);
+      inserted = !!box.querySelector(`[data-picture="${id}"]`);
+    } else if (took && (next || paragraph)) {
+      // Typed on meanwhile: in front of the line after the last picture picked here, or at the end of the paragraph.
+      const at = document.createRange();
+      if (next) at.setStart(next, 0);
+      else at.setStart(block , block .childNodes.length);
+      at.collapse(true);
+      box.focus();
+      user.removeAllRanges();
+      user.addRange(at);
+      run('insertHTML', next ? card : card + gap);
+      inserted = !!box.querySelector(`[data-picture="${id}"]`);
+    }
+    if (!inserted) {
+      // The keyboard is elsewhere, or the command did nothing (Chrome's does, between two cards with no line): placed in the DOM.
+      if (next) next.before(document.createRange().createContextualFragment(card));
+      else if (block) (block             ).after(document.createRange().createContextualFragment(card + gap));
+      else box.prepend(document.createRange().createContextualFragment(card + gap));
+    }
+    // The line after the picture is the one the next picture picked here goes in front of.
+    const placed = box.querySelector             (`figure[data-picture="${id}"]`);
+    let caret = false;
+    if (placed?.parentElement === box) {
+      const rest = placed.nextElementSibling;
+      let below = rest;
+      if (!(below instanceof HTMLParagraphElement && below.innerHTML === '<br>')) {
+        below = document.createElement('p');
+        below.innerHTML = '<br>';
+        placed.after(below);
+      }
+      after.set(key, below);
+      if (still && inserted) {
+        // Where the typing goes on: the empty line after the picture, or the rest of the paragraph if the caret was in its middle.
+        const at = document.createRange();
+        const onto = !startOfBlock && rest instanceof HTMLParagraphElement && rest !== below ? rest : below;
+        at.setStart(onto, 0);
+        at.collapse(true);
+        box.focus();
+        user.removeAllRanges();
+        user.addRange(at);
+        caret = true;
+      }
+    }
+    if (took && keep && !caret) {
+      box.focus();
+      user.removeAllRanges();
+      user.addRange(keep);
+    }
     // Save waited for this one, so say it isn't saved yet. Anything else in the line is about another picture, and stays.
     if (inFlight === 0 && pictureWrong.textContent === WAIT) complain(THERE);
     schedule();
   };
+  // Pictures are placed in the order they were picked, even when they arrive in another.
+  let turn                = Promise.resolve();
   const pickPicture = async () => {
     const [file] = pictureFile.files ?? [];
     pictureFile.value = '';
@@ -1036,11 +1119,25 @@ function boxFor(area                     )       {
       return complain(`A text has ${PICTURES_IN_TEXT} pictures at most. Take one out before adding another.`);
     }
     complain('');
-    const from = pickSpot();
+    const spot = pickSpot();
+    // Typing goes on in the box while it goes up: the keyboard is taken here, unless it's in another field already.
+    if (!elsewhere()) {
+      box.focus();
+      const selection = getSelection() ;
+      selection.removeAllRanges();
+      selection.addRange(spot.cloneRange());
+    }
+    const earlier = turn;
+    let release             ;
+    turn = new Promise      ((resolve) => (release = resolve));
     try {
-      insertCard(await hold(file), from);
+      const id = await hold(file);
+      await earlier;
+      insertCard(id, spot);
     } catch (error) {
       complain(error instanceof Error ? error.message : NOT_HERE);
+    } finally {
+      release();
     }
   };
   // Sent again under a new id, and the card and the box follow it. Only if the card is still here.
