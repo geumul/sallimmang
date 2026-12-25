@@ -150,8 +150,8 @@ export function problemWith(field: FieldDef, value: unknown, lookup: Lookup | un
         return `You described a picture for "${field.label}" but didn't pick one. Pick it, or empty the description.`;
       }
       return (
-        `"${field.label}" is a picture, and a script can't upload one yet. Send it back as you read it, to keep it, ` +
-        'change its "description", or send null to remove it. New pictures are added in the admin.'
+        `"${field.label}" is a picture. For a new one, upload the file to …/fields/${field.key}/pictures first, then send { "url", "description" } here ` +
+        'with the "url" you got. That works for a day, and for one entry. To keep the one that\'s there, send it back as you read it. To take it off, send null.'
       );
     case 'date':
       // Stored as the text the person or script wrote, so it is checked as a whole day, not as a point in time.

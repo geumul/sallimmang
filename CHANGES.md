@@ -13,6 +13,8 @@ won't open it after.
   meanwhile goes with it, and **Publish** asks first. The time is on the clock of the machine sallimmang runs on, so look at that
   one first: a server is often on UTC ([how](docs/server.md#the-clock)). If it was off, the entry goes out when it starts. If it can't
   be published by then, it doesn't go, and its page says why.
+- **A script can add pictures**, to a picture field and to formatted text: it uploads the file with its token, then saves the entry
+  that has it ([how](docs/api.md#upload-a-picture)). People at a form don't wait for more than one of a script's.
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
 - Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says

@@ -16,13 +16,23 @@ export type Shrunk =
   | { ok: false; reason: 'too-big' | 'heic' | 'unreadable' }
   | { ok: false; reason: 'too-many-pixels'; width: number; height: number };
 
-// One at a time, however many are waiting: a big one takes a few hundred MB while it's open.
-let last: Promise<unknown> = Promise.resolve();
+// One at a time, however many are waiting: a big one takes a few hundred MB while it's open. What a person sent goes before
+// anything from a script (#173), so somebody at a form waits for one of a script's at most, however many it has.
+const waiting = { person: [] as (() => Promise<void>)[], script: [] as (() => Promise<void>)[] };
+let busy = false;
 
-export function shrink(file: Buffer): Promise<Shrunk> {
-  const mine = last.then(() => shrinkNow(file));
-  last = mine.catch(() => {});
-  return mine;
+export function shrink(file: Buffer, from: 'person' | 'script' = 'person'): Promise<Shrunk> {
+  return new Promise((resolve, reject) => {
+    waiting[from].push(() => shrinkNow(file).then(resolve, reject));
+    void work();
+  });
+}
+
+async function work(): Promise<void> {
+  if (busy) return;
+  busy = true;
+  for (let next; (next = waiting.person.shift() ?? waiting.script.shift()); ) await next();
+  busy = false;
 }
 
 async function shrinkNow(file: Buffer): Promise<Shrunk> {

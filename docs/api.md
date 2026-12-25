@@ -24,6 +24,7 @@ POST   /api/types/:type/entries                 { "data": { … } }
 GET    /api/types/:type/entries/:id
 PATCH  /api/types/:type/entries/:id             { "version": 3, "data": { only what changes } }
 DELETE /api/types/:type/entries/:id?version=3
+POST   /api/types/:type/fields/:field/pictures  the file itself
 ```
 
 A deleted entry isn't in the API any more. For 30 days it can be brought back in the admin. If its type lets people save without
@@ -134,7 +135,8 @@ To change it, send the text in `data`. It looks like Markdown, but it isn't, so 
 
 **A picture** in the text is a line of its own, `![what's in it](picture:Vq3…) The caption.`, both plain words, and either
 can be left out. `html` makes it `<figure>`, `<img>` and `<figcaption>`, with a whole address in `src`: the one your script
-asked at, or [`SALLIMMANG_URL`](server.md#settings) if that's set, for a site that asks at one its visitors can't reach. A script can't add a new picture yet; in the admin, **Add picture** under the box does. One that's in
+asked at, or [`SALLIMMANG_URL`](server.md#settings) if that's set, for a site that asks at one its visitors can't reach. To add
+a new one, [upload it](#upload-a-picture) and use the `id` you get. One that's in
 sallimmang already can be used again: send a line with its id, from another entry's text or the end of a picture field's `url`,
 and this entry gets a copy of its own, under a new id. A token can take one only from a type it opens. A text has 200
 pictures at most.
@@ -148,6 +150,8 @@ script should do different things about each:
 - `stale`: somebody saved in between. Read the entry again.
 - `pointed_at`: something points at the entry you're deleting. Trying again won't help until that's changed.
 - `unpublished`: the entry is taken off the site. Leave it alone until it's published.
+
+A 429 has one too, `busy`: wait a second and send it again.
 
 Anything after the `?` that a request doesn't take is refused, so a `?dry_run=true` can't save for real by being ignored.
 The same goes for a body on a delete: send none.
@@ -176,8 +180,32 @@ else's browser, `http://127.0.0.1:3000` for one. No token is needed for it, so a
 works only while the picture is on an entry. It stops when the picture is replaced or removed, its field removed, or the
 entry deleted, and works again if that's brought back. A new picture gets a new address.
 
-A script can't upload a picture yet. Send the object back as you got it, or leave the field out, to keep it. You can
-change its `description`, or send `null` to take the picture off.
+Send the object back as you got it, or leave the field out, to keep it. You can change its `description`, or send `null` to take
+the picture off. For another picture, upload that first.
+
+### Upload a picture
+
+First the file, to the field it's for, a picture field or one with formatted text:
+
+```
+curl -H "Authorization: Bearer $TOKEN" --data-binary @dal.jpg \
+  http://127.0.0.1:3000/api/types/recipe/fields/photo/pictures
+```
+
+```
+{ "id": "Vq3…", "url": "/pictures/Vq3…", "width": 1500, "height": 2000 }
+```
+
+Then the entry that has it. In a picture field that's `"photo": { "url": "/pictures/Vq3…", "description": "A blue bowl of dal" }`, in
+formatted text a line `![A blue bowl of dal](picture:Vq3…)`.
+
+- The body is the file itself, not a form: a JPEG, PNG or WebP of 25 MB and 50 megapixels at most. What's kept is at most 2000
+  pixels on its longest side, without where it was taken.
+- Not saved in an entry within a day, it's gone. Until then it takes room in your file, so upload the pictures of one entry, save
+  that entry, and go on to the next, not all the pictures first.
+- Send one at a time and wait for the answer. With two on their way already, the next gets a 429 with `busy`. Somebody who adds a
+  picture in the admin goes first.
+- A picture in a picture field is for one entry. To use it on another, upload it again.
 
 **What won't change.** We only add to the API. There's no `/v2` coming: a path, a name or what a request does isn't
 renamed, taken away or given another meaning.

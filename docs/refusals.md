@@ -1541,7 +1541,43 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > Not saved: 1 field needs fixing.
 >
-> - "Photo" is a picture, and a script can't upload one yet. Send it back as you read it, to keep it, change its "description", or send null to remove it. New pictures are added in the admin.
+> - "Photo" is a picture. For a new one, upload the file to …/fields/photo/pictures first, then send { "url", "description" } here with the "url" you got. That works for a day, and for one entry. To keep the one that's there, send it back as you read it. To take it off, send null.
+
+**A script uploads what is not a picture**
+
+> This can't be read as a picture. Send a JPEG, PNG or WebP, the file itself as the body.
+
+**A script uploads a form with the picture in it**
+
+> Send the file itself as the body, not in a form or in JSON.
+
+**A script uploads nothing**
+
+> There is no picture in this. Send the file itself as the body.
+
+**A script uploads an HEIC picture**
+
+> This is an HEIC picture, and most browsers can't show one. Turn it into a JPEG first.
+
+**A script uploads a picture over 25 MB**
+
+> A picture can be 25 MB at most. Make it smaller first.
+
+**A script uploads a picture with too many pixels**
+
+> A picture can have 50 megapixels at most, and this one has 200. Make it smaller first.
+
+**A script uploads three pictures at once**
+
+> Two pictures are being taken in already. Send one at a time, and wait for the answer before the next.
+
+**A script uploads a picture for a field that is not there**
+
+> There is no field "nope" that takes a picture. Check the spelling. The ones that do: photo.
+
+**A script uploads a picture for a field that takes none**
+
+> "Title" doesn't take pictures. The ones that do: photo.
 
 **A list filtered by a picture**
 
