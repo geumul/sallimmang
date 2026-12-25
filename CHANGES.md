@@ -11,6 +11,8 @@ File layout: 16. Nothing changes from 0.14.1: the file opens as it did.
   hold, each kind with a count ([how](docs/api.md#bring-in-html)).
 - Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
   Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
+- A raised or lowered number that's pasted stays one: `10⁵`, `km²` and `H₂O` came in as `105`, `km2` and `H2O` before. One that can't be
+  written that way, like a raised `2.5`, is said under the text, so you can check it. Search finds `km²` when you type `km2`.
 
 ## 0.14.1
 
@@ -19,8 +21,6 @@ File layout: 16. Nothing changes from 0.14.0: the file opens as it did.
 - While a picture goes up in formatted text, what's typed goes on into the text and isn't lost. The picture goes where the
   caret was when it was picked, or after that paragraph if you typed on, and pictures picked together go in in the order picked.
   Ctrl+Z takes one out. Save's "still being added" line is brought into view when Save is pressed.
-- A raised or lowered number that's pasted stays one: `10⁵`, `km²` and `H₂O` came in as `105`, `km2` and `H2O` before. One that can't be
-  written that way, like a raised `2.5`, is said under the text, so you can check it. Search finds `km²` when you type `km2`.
 
 ## 0.14.0
 
