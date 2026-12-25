@@ -834,7 +834,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const why = form.bringing || putting ? whyNot(form, pickers) : undefined;
     const earlier = own
       ? store.listSaves(form.type.key, form.entry!.id).length > 0 ||
-        (form.type.publishing === true && store.listThrown(form.type.key, form.entry!.id).length > 0)
+        (form.type.publishing === true && store.listThrown(form.type.key, form.entry!.id).length > 0) ||
+        store.listTakenOff(form.entry!.id).length > 0
       : false;
     const pointing = own ? await pointingHere(store, form.entry!) : undefined;
     const moveLink = pointing && pointing.length > 0 && form.entry ? moveLinkOf(store, form.type, form.entry) : undefined;
@@ -2279,7 +2280,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const boxes = fields.slice(0, 3).map((field): [string, string] => [field.label, cut(rowText(field, then, entry.data), 60)]);
       return { version: one.version, at: one.thrown!.at, by: one.thrown!.by, boxes };
     });
-    return sendHtml(reply, 200, savesListPage(type, entry, entryName(store, type, entry, 'every'), now, rows, thrown));
+    return sendHtml(reply, 200, savesListPage(type, entry, entryName(store, type, entry, 'every'), now, rows, thrown, store.listTakenOff(entry.id)));
   });
 
   app.get<{ Params: { key: string; id: string; version: string } }>(

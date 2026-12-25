@@ -6,8 +6,9 @@ import { html, type Html } from './html.ts';
 import { inCopiesToo, layout } from './admin-pages.ts';
 import { who } from './admin-deleted.ts';
 import { bringBackForm } from './admin-waiting.ts';
-import { DAYS_KEPT, SAVES_KEPT, type Entry, type TypeRecord, type Writer } from './store.ts';
+import { DAYS_KEPT, SAVES_KEPT, type Entry, type TakenOff, type TypeRecord, type Writer } from './store.ts';
 import { personTime } from './person-time.ts';
+import { LATE } from './timed.ts';
 
 export const savesList = (typeKey: string, id: string): string => `/admin/types/${typeKey}/entries/${id}/saves`;
 
@@ -48,8 +49,26 @@ function thrownRows(typeKey: string, id: string, thrown: readonly ThrownRow[]): 
     (row, i) => html`<li><p id="thrown-${i}"><b>Thrown away <time datetime="${row.at}">${personTime(row.at)}</time></b>${row.by === null ? '' : ` ${who(row.by)}`}${
       row.boxes.map(([label, text]) => html` · ${label}: ${text}`)
     }</p>${bringBackForm(typeKey, id, row.version, 'Bring back', `thrown-${i}`)}</li>`,
-  )}</ul>
-<h2>Saves</h2>`;
+  )}</ul>`;
+}
+
+// When it was off the site (#369). The second time is without its day if that's the same one.
+function takenOffRows(rows: readonly TakenOff[]): Html | '' {
+  if (rows.length === 0) return '';
+  const whose = (by: Writer | null): string => (by === null ? '' : ` ${who(by)}`);
+  const time = (at: string, before?: string): Html => {
+    const text = personTime(at);
+    return html`<time datetime="${at}">${before !== undefined && before.slice(0, 10) === at.slice(0, 10) ? text.slice(text.indexOf(', ') + 2) : text}</time>`;
+  };
+  const back = ({ at, back }: TakenOff): Html | string => {
+    if (!back) return 'still unpublished';
+    const again = html`published again ${time(back.at, at)}`;
+    if (back.due === undefined) return html`${again}${whose(back.by)}`;
+    if (Date.parse(back.at) - Date.parse(back.due) >= LATE) return html`${again}, set for ${time(back.due, back.at)}${whose(back.by)}`;
+    return html`${again}, at the time ${back.by !== null && typeof back.by === 'object' && 'person' in back.by ? `${back.by.name} set` : `set${whose(back.by)}`}`;
+  };
+  return html`<h2>Unpublished</h2>
+<ul class="rows" role="list">${rows.map((row) => html`<li>${row.deleted ? 'Deleted ' : ''}${time(row.at)}${whose(row.by)},<br> ${back(row)}</li>`)}</ul>`;
 }
 
 export function savesListPage(
@@ -59,13 +78,16 @@ export function savesListPage(
   now: Saved,
   rows: readonly SaveRow[],
   thrown: readonly ThrownRow[] = [],
+  off: readonly TakenOff[] = [],
 ): Html {
   const list = savesList(type.key, entry.id);
   return layout(
     `Earlier saves: ${name}`,
     ({ owner }) => html`<h1>Earlier saves</h1>
 <p><a href="${entryPath(type.key, entry.id)}">${name}</a></p>
+${takenOffRows(off)}
 ${thrownRows(type.key, entry.id, thrown)}
+${off.length + thrown.length > 0 ? html`<h2>Saves</h2>` : ''}
 <p>Now: ${saved(now)}.</p>
 ${
   rows.length === 0

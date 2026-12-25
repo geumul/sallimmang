@@ -84,6 +84,8 @@ export type Data = Record<string, unknown>;
 // On an entry somebody took off the site (#295): it's still in `entry`, and apps don't get it until it's published. No two
 // marks get the same `n`, so a page can say which one it showed. Who is by is null when nobody said.
 export type Unpublished = { n: number; at: string; by: Writer | null };
+// Each time an entry was off the site (#369), and when it was put back. `due` is the time it was set to go back at, if it went by itself.
+export type TakenOff = { at: string; by: Writer | null; deleted: boolean; back?: { at: string; by: Writer | null; due?: string } };
 
 // When an entry goes out by itself (#225), by whom it was set. `n` is new whenever anything here changes. `due` is a moment, in
 // UTC. `late` is when it did go out, if that was well after. `refused`: it couldn't, and won't be tried again. One of these
@@ -553,10 +555,50 @@ CREATE TRIGGER timed_late_saved AFTER UPDATE OF data ON entry BEGIN
 END;
 `;
 
+// When an entry was off the site and who did it (#369), for whoever has to say later what the site was showing. `unpublished` is
+// how it is now and this is what was, one row for each time, `back` empty while it's off. One that was deleted and brought back is off
+// from when it was deleted. No words from the entry are in here, so it stays when earlier saves are deleted. It goes with the entry:
+// the trigger is for when nothing's left of a deleted one, whichever way that comes.
+const SCHEMA_17 = `
+CREATE TABLE taken_off (
+  n INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry TEXT NOT NULL,
+  at TEXT NOT NULL,
+  by_name TEXT,
+  by_made TEXT,
+  by_person INTEGER REFERENCES person(id),
+  deleted INTEGER NOT NULL DEFAULT 0,
+  back TEXT,
+  back_name TEXT,
+  back_made TEXT,
+  back_person INTEGER REFERENCES person(id),
+  due TEXT
+);
+CREATE INDEX taken_off_entry ON taken_off (entry);
+CREATE UNIQUE INDEX taken_off_now ON taken_off (entry) WHERE back IS NULL;
+INSERT INTO taken_off (entry, at, by_name, by_made, by_person) SELECT entry, at, by_name, by_made, by_person FROM unpublished ORDER BY n;
+CREATE TRIGGER taken_off_gone AFTER DELETE ON past WHEN OLD.deleted = 1 AND NOT EXISTS (SELECT 1 FROM entry WHERE id = OLD.entry) BEGIN
+  DELETE FROM taken_off WHERE entry = OLD.entry;
+END;
+`;
+
 // Step n takes a file from schema n to n + 1. A new file goes through all of them, so there is one path. A step that
 // has been released is never edited.
-const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14, SCHEMA_15, SCHEMA_16];
+const MIGRATIONS = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, SCHEMA_7, SCHEMA_8, SCHEMA_9, SCHEMA_10, SCHEMA_11, SCHEMA_12, SCHEMA_13, SCHEMA_14, SCHEMA_15, SCHEMA_16, SCHEMA_17];
 export const SCHEMA_VERSION = MIGRATIONS.length;
+
+type TakenOffRow = {
+  at: string;
+  by_name: string | null;
+  by_made: string | null;
+  by_person: number | null;
+  deleted: number;
+  back: string | null;
+  back_name: string | null;
+  back_made: string | null;
+  back_person: number | null;
+  due: string | null;
+};
 
 type TypeRow = {
   key: string;
@@ -671,6 +713,9 @@ function columnsOf(by: Writer | null): [name: string | null, made: string | null
   if (by === 'admin') return ['admin', null, null];
   return 'person' in by ? ['admin', null, by.person] : [by.token, by.made, null];
 }
+
+// Nothing if it's off already: the first time is when it went.
+const TAKE_OFF = 'INSERT INTO taken_off (entry, at, by_name, by_made, by_person, deleted) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING';
 
 // Deleted entries of one type that are still kept. An id has one such row at most, and none while it's an entry.
 const DELETED = 'FROM past WHERE type = ? AND deleted = 1 AND gone >= ?';
@@ -1430,15 +1475,36 @@ export class Store {
       const added = this.#db
         .prepare('INSERT INTO unpublished (entry, at, by_name, by_made, by_person) VALUES (?, ?, ?, ?, ?) ON CONFLICT (entry) DO NOTHING')
         .run(id, now(), ...columnsOf(by)).changes;
+      if (added > 0) this.#db.prepare(TAKE_OFF).run(id, now(), ...columnsOf(by), 0);
       return added > 0;
     });
   }
 
+  // Newest first.
+  listTakenOff(id: string): TakenOff[] {
+    const rows = this.#db.prepare('SELECT * FROM taken_off WHERE entry = ? ORDER BY n DESC').all(id) as TakenOffRow[];
+    return rows.map((row) => ({
+      at: row.at,
+      by: this.#writer(row.by_name, row.by_made, row.by_person),
+      deleted: row.deleted === 1,
+      ...(row.back !== null && {
+        back: { at: row.back, by: this.#writer(row.back_name, row.back_made, row.back_person), ...(row.due !== null && { due: row.due }) },
+      }),
+    }));
+  }
+
+  #putBack(id: string, by: Writer | null, due?: string): void {
+    this.#db
+      .prepare('UPDATE taken_off SET back = ?, back_name = ?, back_made = ?, back_person = ?, due = ? WHERE entry = ? AND back IS NULL')
+      .run(now(), ...columnsOf(by), due ?? null, id);
+  }
+
   // Back on the site. What points at it read as empty there and doesn't any more, so it gets a new version: a script that
   // read it in between would otherwise save that empty box over the pick. No day, name or place: nobody saved it.
-  removeUnpublished(id: string): void {
+  removeUnpublished(id: string, by: Writer | null = null, due?: string): void {
     this.transaction(() => {
       if (this.#db.prepare('DELETE FROM unpublished WHERE entry = ?').run(id).changes === 0) return;
+      this.#putBack(id, by, due);
       this.#db.prepare('UPDATE entry SET version = version + 1 WHERE id IN (SELECT source FROM ref WHERE target = ?1) AND id != ?1').run(id);
     });
   }
@@ -1670,7 +1736,11 @@ export class Store {
         .run(id, type, row.version + 1, this.#nextSeq(), row.created_seq, JSON.stringify(data), row.created, now(), ...columnsOf(by));
       this.#writeRefs(this.getType(type)!, id, data);
       // Where publishing is on, only Publish puts something on the site, whoever deleted it and whenever (#295).
-      if (this.getType(type)!.publishing) this.markUnpublished(id, by);
+      if (this.getType(type)!.publishing) {
+        // Off since it was deleted, or since before that if it was off already.
+        this.#db.prepare(TAKE_OFF).run(id, row.gone, row.gone_by, row.gone_by_made, row.gone_by_person, 1);
+        this.markUnpublished(id, by);
+      } else this.#putBack(id, by);
       // Changed on the way back, what it was is an earlier save from now on. Unchanged, there's nothing to keep.
       if (sameData(row.data, data)) this.#db.prepare('DELETE FROM past WHERE n = ?').run(row.n);
       else {
