@@ -108,7 +108,7 @@ export function neededPage(type: TypeRecord, id: string, name: string, due: Date
     question,
     html`<h1>${question}</h1>
 <p><a href="${own}">${name}</a></p>
-<p id="needed">${one ? 'This is set to go out and needs' : 'These are set to go out and need'} "${name}". ${one ? "It won't" : "They won't"} after this.</p>
+<p id="needed">${one ? 'One entry is set to go out and needs' : 'These are set to go out and need'} "${name}". ${one ? "It won't" : "They won't"} after this.</p>
 <ul>${those.map((row) => html`<li><a href="/admin/types/${row.type}/entries/${row.id}">${row.name}</a>, ${stamp(row.due)}</li>`)}</ul>
 <form method="post" action="${own}/time${when ? '' : '/off'}">
 ${seenBoxes(seen)}${when ? html`<input type="hidden" name="f_when" value="${when.typed}">\n` : ''}${those.map((row) => html`<input type="hidden" name="told" value="${row.id}">\n`)}<p class="actions"><a href="${own}" class="button">Leave it for ${clockTime(due)}</a> <button aria-describedby="needed">${when ? 'Set the time' : 'Take the time off'}</button></p>

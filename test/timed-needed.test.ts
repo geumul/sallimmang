@@ -63,7 +63,7 @@ test('taking the time off a new writer says first which story will not go, and d
   const asks = await press(await open(own(kim, 'writer')), '/time/off');
   assert.equal(asks.status, 422);
   assert.match(asks.page, element('h1', 'Take the time off\\?'));
-  assert.match(words(asks.page), /Kim This is set to go out and needs "Kim"\. It won't after this\. Storm on the quay, 16 Jan 2031, 06:00 Leave it for 06:00 Take the time off/);
+  assert.match(words(asks.page), /Kim One entry is set to go out and needs "Kim"\. It won't after this\. Storm on the quay, 16 Jan 2031, 06:00 Leave it for 06:00 Take the time off/);
   assert.ok(store.getTimed(kim));
 
   // Another one since the page was made. It hasn't been told of.
@@ -90,7 +90,7 @@ test('a later time asks too, an earlier one or one that is early enough does not
     assert.equal(due(), at(hour).toISOString());
   }
   const asks = await press(await timePage(kim, 'writer'), '/time', { f_when: typed(8) });
-  assert.match(words(asks.page), /Set it to 16 Jan 2031, 08:00\? Kim This is set to go out and needs "Kim"\. It won't after this\. Storm, 16 Jan 2031, 07:00 Leave it for 07:00 Set the time/);
+  assert.match(words(asks.page), /Set it to 16 Jan 2031, 08:00\? Kim One entry is set to go out and needs "Kim"\. It won't after this\. Storm, 16 Jan 2031, 07:00 Leave it for 07:00 Set the time/);
   assert.equal(due(), at(7).toISOString());
   assert.equal((await press(asks.page, '/time')).status, 303);
   assert.equal(due(), at(8).toISOString());
