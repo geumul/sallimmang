@@ -20,6 +20,8 @@ won't open it after.
 - Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says
   who changed it and when. Before, you found out on pressing **Publish**.
 - A type's list of entries says how many are unpublished, and **Show them** lists those, the longest unpublished first.
+- On a new entry's page, going Back after saving, changing something and saving again made a second entry without a word. Now it
+  says which entry the page already made and saves nothing. Pressing the button once more adds the second one.
 
 ## 0.13.0
 

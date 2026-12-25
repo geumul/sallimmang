@@ -645,12 +645,18 @@ test('Add pressed twice on one form saves one entry, and both presses get the sa
   assert.equal(store.getEntry('recipe', id)?.version, 1);
 });
 
-test('something else typed over a form that was already added is saved as well', async (t) => {
+test('something else typed over a form that was already added is asked about, and nothing is written until it is', async (t) => {
   const { store, send, open } = await setUp(t);
   const id = formId((await open(NEW)).body);
   await send('POST', ADD, { id, f_title: 'Dal' });
-  // Back brings the form up again with its old id.
-  const res = await send('POST', ADD, { id, f_title: 'Kimchi stew' });
+  // Back brings the form up again with its old id (#379).
+  const asked = await send('POST', ADD, { id, f_title: 'Kimchi stew' });
+  assert.equal(asked.statusCode, 422);
+  assert.match(asked.body, new RegExp(`Nothing was saved this time\\. This form already made <a href="/admin/types/recipe/entries/${id}" target="_blank" rel="noopener">Dal</a>`));
+  assert.match(asked.body, /value="Kimchi stew"/);
+  assert.match(asked.body, new RegExp(`name="second" value="${id}"`));
+  assert.equal(store.countEntries('recipe'), 1);
+  const res = await send('POST', ADD, { id, second: id, f_title: 'Kimchi stew' });
   assert.equal(res.statusCode, 303);
   assert.notEqual(addedAt(res), id);
   assert.deepEqual([...store.allEntries('recipe')].map((e) => e.data.title).sort(), ['Dal', 'Kimchi stew']);

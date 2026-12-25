@@ -114,7 +114,7 @@ import type { CopyNotes } from './copies.ts';
 import { deadLinkPage, LINK_PATH, linkPage, LOGIN_PATH, loginPage } from './admin-login.ts';
 import { linkMadePage, peoplePage, personPage, takeOutPage, tokenMark, type Left, type PersonNotes, type PersonShown, type Theirs } from './admin-people.ts';
 import { SETTINGS, settingsFor, settingsOf, type FieldSettings } from './field-settings.ts';
-import { LatePage, type Html } from './html.ts';
+import { html, LatePage, type Html } from './html.ts';
 import { addPaste, readPaste } from './paste.ts';
 import {
   addPerson,
@@ -1086,7 +1086,10 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (type.publishing) {
       // Enter, and a page from before publishing was on, save without publishing.
       const [out, later] = [sent.has('publish'), sent.has('later')];
-      const kept = out || later ? addPublished(store, type.key, data, newId, writerOf(request), later) : addWaiting(store, type.key, data, newId, writerOf(request));
+      const kept = onlyOnce(type, sent, newId, () =>
+        out || later ? addPublished(store, type.key, data, newId, writerOf(request), later) : addWaiting(store, type.key, data, newId, writerOf(request)),
+      );
+      if (kept === 'made') return sendMade(reply, type, form);
       if (kept.ok) {
         const own = `/admin/types/${type.key}/entries/${kept.id}`;
         // The page that asks when, or whether now, if this form was sent before and has a time by now.
@@ -1105,13 +1108,41 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const refusal = `Not saved. Publishing was turned off for ${type.label} while you had this open, so saving now goes straight to apps. Press Add entry if that's what you want.`;
       return sendForm(reply, 422, { ...form, refusal });
     }
-    const result = createEntry(store, type.key, data, newId, writerOf(request));
+    const result = onlyOnce(type, sent, newId, () => createEntry(store, type.key, data, newId, writerOf(request)));
+    if (result === 'made') return sendMade(reply, type, form);
     // On to a blank form, not the new entry's own: typing the next one there would save over this one.
     if (result.ok) return reply.redirect(blankForm(type.key, result.entry.id), 303);
     if (result.reason !== 'invalid') return sendHtml(reply, 404, notFoundPage());
     const failure = { message: result.message, fields: result.fields };
     return sendForm(reply, 422, { ...form, failure });
   });
+
+  // One add form makes one entry without asking (#379). Sent again with something else in it, it's Back to fix a typo or Back to
+  // type the next one, and only the person knows which: so whatever `save` wrote is taken back and they're told. `second` is what
+  // the page that told them sends, and then it's added. A refusal is taken back too, since `save`'s own transaction is inside
+  // this one and can't.
+  function onlyOnce<T extends { ok: boolean; id?: string; entry?: Entry }>(type: TypeRecord, sent: URLSearchParams, id: string | undefined, save: () => T): T | 'made' {
+    if (id === undefined || sent.get('second') === id || !entryOrNew(type, id)) return save();
+    const back = new Error('taken back');
+    let result: T | undefined;
+    try {
+      return store.transaction(() => {
+        result = save();
+        if (result.ok && (result.id ?? result.entry?.id) === id) return result;
+        throw back;
+      });
+    } catch (error) {
+      if (error !== back) throw error;
+      return result!.ok ? 'made' : result!;
+    }
+  }
+
+  function sendMade(reply: FastifyReply, type: TypeRecord, form: Parameters<typeof sendForm>[2] & { newId?: string }) {
+    const first = entryOrNew(type, form.newId!)!;
+    const name = entryName(store, type, withWaiting(type, first), 'every');
+    const refusal = html`Nothing was saved this time. This form already made <a href="/admin/types/${type.key}/entries/${first.id}" target="_blank" rel="noopener">${name}</a> (opens in a new tab). To change that one, open it. To add this as well, as a second one, press the button again.`;
+    return sendForm(reply, 422, { ...form, refusal, second: form.newId });
+  }
 
   const needFixing = (fields: readonly unknown[]): string => `${fields.length === 1 ? '1 field needs' : `${fields.length} fields need`} fixing.`;
   const notPublished = (fields: readonly unknown[]): string => `Not published: ${needFixing(fields)}`;

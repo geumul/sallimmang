@@ -762,6 +762,10 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 > That's too much text for one save, so nothing was saved. It can be 1 MB at most, all the boxes together. Go back in your browser, make it shorter, and save again.
 
+**Back after adding an entry, something changed, and Add pressed again**
+
+> Nothing was saved this time. This form already made Harbuor (opens in a new tab). To change that one, open it. To add this as well, as a second one, press the button again.
+
 **A picked entry that was deleted before the form was sent**
 
 > Not saved: 1 field needs fixing.
