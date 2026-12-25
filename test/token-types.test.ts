@@ -89,6 +89,7 @@ test('a token for one type gets nothing of another, by any route or address', as
     ['PATCH /api/types/:type/entries/:id', 'PATCH', one, { version: 1, data: { wombat: 'x' } }],
     ['DELETE /api/types/:type/entries/:id', 'DELETE', `${one}?version=1`],
     ['POST /api/types/:type/fields/:field/pictures', 'POST', '/api/types/booking/fields/wombat/pictures', {}],
+    ['POST /api/html', 'POST', '/api/html', { html: '<p>x</p>' }],
   ];
   assert.deepEqual(calls.map(([route]) => route).sort(), [...routes].sort(), 'a route nobody has tried with another type');
   for (const [route, method, path, body] of calls) {
@@ -96,6 +97,9 @@ test('a token for one type gets nothing of another, by any route or address', as
     assert.doesNotMatch(answer.text, theirs, route);
     if (route === 'GET /api/types') {
       assert.deepEqual((JSON.parse(answer.text) as { types: { key: string }[] }).types.map((found) => found.key), ['guest']);
+    } else if (route === 'POST /api/html') {
+      // It has nothing to do with a type.
+      assert.equal(answer.status, 200);
     } else {
       assert.equal(answer.status, 403, route);
       assert.equal(message(answer), 'This token can\'t open "booking". Make a token with that type ticked.', route);

@@ -207,10 +207,50 @@ formatted text a line `![A blue bowl of dal](picture:Vq3…)`.
   picture in the admin goes first.
 - A picture in a picture field is for one entry. To use it on another, upload it again.
 
+### Bring in HTML
+
+Formatted text is sent with our own marks, and an old system hands its articles over as HTML. This turns one into the
+other. It saves nothing: put `text` in your entry yourself.
+
+```
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"html": "<p>Low <a href=\"/tide\">tide</a></p><img src=\"quay.jpg\">", "site": "https://old.example.com/2024/05/quay"}' \
+  http://127.0.0.1:3000/api/html
+```
+
+```
+{ "text": "Low [tide](https://old.example.com/tide)", "lost": [{ "kind": "picture", "count": 1 }] }
+```
+
+`site` is where the article was, so that a link like `/tide` goes there. Leave it out if there was no such place. `text` is `null` when
+nothing's left. It's what you'd get by copying the article from a browser and pasting it in the admin.
+
+A database often has no `<p>` in it, only a blank line between two paragraphs. WordPress's does (`post_content`), and it puts the tags in
+when it shows the page. Send `"newlines": true` for those: a blank line starts a paragraph then, and a newline is a line break. Without
+it they're spaces, as in a browser. What's in square brackets there, like `[caption]`, comes through as words, so take that out first.
+
+`lost` is what the text can't hold, each kind once, and empty when everything came across. Run it over all of your articles and add these
+up before you save any, and you know what to look at.
+
+| `kind` | what `count` counts |
+| --- | --- |
+| `blank_line` | blank lines between words that were read as a space. You most likely want `"newlines": true` |
+| `picture` | pictures left out |
+| `embed` | videos, sound, and other pages shown in this one, left out |
+| `table` | tables that came in as plain lines, `|` between the cells |
+| `nested_list` | lists inside a list that became part of it |
+| `underline` | underlined places, there without the line |
+| `crossed_out` | words that were crossed out and are ordinary words now, so check them |
+| `link_local` | links that go nowhere outside the old page or system. The words are there |
+| `comment` | comments from Word, left out |
+| `deleted_word` | words that somebody had deleted with changes tracked, left out |
+
+It takes 1 MB at a time and any token that can write.
+
 **What won't change.** We only add to the API. There's no `/v2` coming: a path, a name or what a request does isn't
 renamed, taken away or given another meaning.
 
-- **Expect more than you see today:** new properties, new kinds of field, new choices, new codes. Have your script skip
+- **Expect more than you see today:** new properties, new kinds of field, new kinds of `lost`, new choices, new codes. Have your script skip
   what it doesn't know.
 - **The words of a refusal do change.** They're for a person to read. In a script, go by the status and `error.code`.
 - **`next` is for the pages you're reading now.** Don't keep it for another day.

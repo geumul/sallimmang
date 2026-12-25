@@ -1,16 +1,31 @@
 // Made from ../read-html.ts, see ../script.ts. Change it there.
-// Reads HTML as our formatted text (#170): what's in the box, and what's pasted into it. Shared, so it asks nothing of the page it's in,
-// only of the elements it's given: box.ts gives it the browser's own.
+// Reads HTML as our formatted text (#170): what's in the box, what's pasted into it, and what a script sends (#211). Shared, so it asks
+// nothing of the page it's in, only of the elements it's given: box.ts gives it the browser's own, from-html.ts gives it a stand-in.
 
 import { isAddress,                                     } from './rich-text.js';
 
+// What it asks of an element. Anything more has to be in from-html.ts too.
+
+
+
+
+
+
+
+
+
+
+
+
 // What a paste had that this kind of text can't hold.
 // `marks` and `notes` are the comments of a Word document: where each one is, and the comments themselves.
+// `embeds` are what plays or is another page: a video, a map, a post from somewhere.
+// `blanks` are blank lines that were read as a space, as a browser does. Only a script is told: what's copied from a page has none.
 
-export const nothingLeft = ()       => ({ pictures: 0, tables: 0, underlined: false, nested: false, inside: 0, crossed: 0, marks: 0, notes: 0, deleted: 0 });
+export const nothingLeft = ()       => ({ blanks: 0, pictures: 0, embeds: 0, tables: 0, underlined: 0, nested: 0, inside: 0, crossed: 0, marks: 0, notes: 0, deleted: 0 });
 
 
-const PLAIN       = { bold: false, italic: false, crossed: false, pre: false };
+const PLAIN       = { bold: false, italic: false, crossed: false, under: false, pre: false };
 
 // What the words being read are part of. `own` is what a list item has so far.
 
@@ -23,7 +38,8 @@ const PLAIN       = { bold: false, italic: false, crossed: false, pre: false };
 const TEXT = 3;
 const ELEMENT = 1;
 const NOTHING = new Set(['SCRIPT', 'STYLE', 'TITLE', 'TEMPLATE', 'NOSCRIPT', 'META', 'LINK']);
-const PICTURES = new Set(['IMG', 'PICTURE', 'SVG', 'VIDEO', 'AUDIO', 'IFRAME', 'OBJECT', 'EMBED', 'CANVAS']);
+const PICTURES = new Set(['IMG', 'PICTURE', 'SVG']);
+const EMBEDS = new Set(['VIDEO', 'AUDIO', 'IFRAME', 'OBJECT', 'EMBED', 'CANVAS']);
 const TEXTS = new Set(['P', 'DIV']);
 // What Word puts in front of an item, and when that's a number: 1. or a) and not a bullet, which may be the letter o.
 const IGNORED = /mso-list:\s*Ignore/i;
@@ -39,12 +55,16 @@ function cardOf(element             )          {
   return { kind: 'picture', id: element.getAttribute('data-picture') ?? '', description: about, caption };
 }
 
-// The text in the box, or in a paste when there's a `left` to note what doesn't come along.
-export function blocksIn(root      , left       )          {
+// The text in the box, or in a paste when there's a `left` to note what doesn't come along. With `newlines`, a newline in it is a line
+// break and a blank line starts a paragraph: that's how WordPress keeps an article, and puts the tags in when it shows one.
+export function blocksIn(root      , left       , newlines = false)          {
   const blocks          = [];
   let place        = { in: 'text' };
   // Where the next words go. Undefined: they start something new.
   let into                    ;
+  // There was a blank line after the last words, and a <br> right before this.
+  let blank = false;
+  let broke = false;
   // The list being made out of Word's paragraphs, and how deep its items are.
   let word                                                               ;
 
@@ -80,7 +100,23 @@ export function blocksIn(root      , left       )          {
     }
     if (left) {
       text = text.replace(/\u200b/g, '');
-      if (!look.pre) text = text.replace(/[ \t\n\r\f]+/g, ' ');
+      if (!look.pre && newlines) {
+        // One at the end of a line that has its <br> already is only how it's written.
+        if (broke) text = text.replace(/^[^\S\n]*\n/, '');
+        text = text.replace(/[ \t\r\f]+/g, ' ');
+      } else if (!look.pre) {
+        let said = into !== undefined;
+        blank &&= said;
+        text.split(/\n[^\S\n]*\n/).forEach((part, i) => {
+          if (i > 0) blank = said;
+          if (part.trim() === '') return;
+          if (blank) left.blanks++;
+          blank = false;
+          said = true;
+        });
+        text = text.replace(/[ \t\n\r\f]+/g, ' ');
+      }
+      broke = false;
       // A browser writes some ordinary spaces this way. One between two words is somebody's own.
       text = text.replace(/\u00a0(?=[ \u00a0]|$)|(?<=^|[ \u00a0])\u00a0/g, ' ');
       if (text.startsWith(' ') && /\s$/.test(into?.at(-1)?.text ?? ' ')) text = text.slice(1);
@@ -113,9 +149,9 @@ export function blocksIn(root      , left       )          {
       return own && element.className.startsWith('MsoList') ? { in: 'item', list: before .list, own } : undefined;
     }
     const level = Number(item[1]);
-    const mark = [...element.querySelectorAll('[style*="mso-list"]')].find((part) => IGNORED.test(part.getAttribute('style') ))?.textContent.trim() ?? '';
+    const mark = [...element.querySelectorAll('[style*="mso-list"]')].find((part) => IGNORED.test(part.getAttribute('style') ))?.textContent?.trim() ?? '';
     const numbered = NUMBER.test(mark);
-    if (before && level > before.level) left .nested = true;
+    if (before && level > before.level) left .nested++;
     if (before && (level > before.level || mark === '' || numbered === before.list.numbered)) before.level = Math.min(level, before.level);
     else {
       word = { list: { kind: 'list', numbered, items: [] }, level };
@@ -126,9 +162,10 @@ export function blocksIn(root      , left       )          {
 
   const walk = (node      , look      )       => {
     for (const child of node.childNodes) {
-      if (child.nodeType === TEXT) words((child        ).data, look);
+      if (child.nodeType === TEXT) words(child.textContent ?? '', look);
       if (child.nodeType !== ELEMENT) continue;
       const element = child               ;
+      const said = () => element.textContent ?? '';
       const tag = element.nodeName.toUpperCase();
       if (NOTHING.has(tag)) continue;
       const style = left ? (element.getAttribute('style') ?? '') : '';
@@ -142,12 +179,12 @@ export function blocksIn(root      , left       )          {
       }
       // A tracked change: whoever wrote it took these words out. With who or when on it, because elsewhere a <del> is only a look.
       if (left && tag === 'DEL' && (element.hasAttribute('cite') || element.hasAttribute('datetime') || element.closest('.msoDel'))) {
-        left.deleted += element.textContent.match(/\S+/g)?.length ?? 0;
+        left.deleted += said().match(/\S+/g)?.length ?? 0;
         continue;
       }
       if (IGNORED.test(style)) {
         // The number of a heading is part of it.
-        const mark = element.textContent.trim();
+        const mark = said().trim();
         if (place.in === 'heading' && NUMBER.test(mark)) words(`${mark} `, look);
         if (place.in !== 'text') continue;
       }
@@ -161,24 +198,31 @@ export function blocksIn(root      , left       )          {
         if (left) left.pictures++;
         else {
           into = undefined;
-          blocks.push(cardOf(element));
+          blocks.push(cardOf(child                          ));
           into = undefined;
         }
         continue;
       }
       if (PICTURES.has(tag)) {
         if (left) left.pictures++;
+      } else if (EMBEDS.has(tag)) {
+        if (left) left.embeds++;
       } else if (tag === 'BR') {
         if (!left && place.in === 'heading') into = undefined;
         else into?.push({ text: '\n' });
+        broke = true;
       }
       else if (tag === 'TABLE' && left) {
         left.tables++;
-        for (const row of element.querySelectorAll('tr')) {
+        for (const row of rowsOf(element)) {
           into = undefined;
-          [...row.children].forEach((cell, i) => {
+          (row.nodeName === 'CAPTION' ? [row] : [...row.children]).forEach((cell, i) => {
             if (i > 0) (into ??= start()).push({ text: ' | ' });
-            for (const { text } of blocksIn(cell, left).flatMap(linesIn)) (into ??= start()).push({ text });
+            blocksIn(cell, left, newlines).flatMap(linesIn).forEach((line, n) => {
+              // Two paragraphs in a cell are two words apart, not one word.
+              if (n > 0 && !/\s$/.test(into?.at(-1)?.text ?? ' ')) into .push({ text: ' ' });
+              (into ??= start()).push({ text: line });
+            });
           });
         }
         into = undefined;
@@ -194,7 +238,7 @@ export function blocksIn(root      , left       )          {
         }
       } else if (tag === 'UL' || tag === 'OL') {
         // One in another goes flat into the outer one.
-        if (place.in === 'item' && left) left.nested = true;
+        if (place.in === 'item' && left) left.nested++;
         let list = place.in === 'item' ? place.list : undefined;
         if (!list) blocks.push((list = { kind: 'list', numbered: tag === 'OL', items: [] }));
         inside(element, look, { in: 'item', list });
@@ -214,11 +258,17 @@ export function blocksIn(root      , left       )          {
   return blocks;
 }
 
-function linesIn(block       )         {
+// The rows of a table, and what it's called. Not those of a table in one of its cells: they come with that cell.
+function rowsOf(table             )                {
+  return [...table.children].flatMap((part) => (part.nodeName === 'TR' || part.nodeName === 'CAPTION' ? [part] : part.nodeName === 'TABLE' ? [] : rowsOf(part)));
+}
+
+// Each line as one piece, or a table in a table in a table passes every piece on again.
+function linesIn(block       )           {
   // Nothing that's read from a browser is a picture.
   if (block.kind === 'picture') return [];
   const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
-  return lines.flat().map(({ text }) => ({ text: text.replaceAll('\n', ' ') }));
+  return lines.map((line) => line.map(({ text }) => text).join('').replaceAll('\n', ' '));
 }
 
 function lookOf(element             , tag        , look      , left                  )       {
@@ -234,10 +284,14 @@ function lookOf(element             , tag        , look      , left             
   if (tag === 'A' && element.hasAttribute('href')) {
     const address = addressOf(element.getAttribute('href') );
     if (address !== undefined) now.link = address;
-    else if (left && element.textContent.trim() !== '') left.inside++;
+    else if (left && element.textContent?.trim()) left.inside++;
   }
   if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || line.includes('line-through')) now.crossed = true;
-  if (left && now.link === undefined && tag !== 'A' && (tag === 'U' || line.includes('underline')) && element.textContent.trim() !== '') left.underlined = true;
+  if (left && !look.under && now.link === undefined && tag !== 'A' && (tag === 'U' || line.includes('underline'))) {
+    if (element.textContent?.trim()) left.underlined++;
+    // With no words in it there are none further in either, so nobody has to look again.
+    now.under = true;
+  }
   return now;
 }
 
@@ -253,16 +307,17 @@ export function saidOf(left      )         {
   const some = (n        , what        ) => (n === 0 ? [] : [`${n} ${what}${n === 1 ? '' : 's'}`]);
   const gone = [
     ...some(left.pictures, 'picture'),
+    ...(left.embeds === 0 ? [] : [left.embeds === 1 ? '1 video or other embed' : `${left.embeds} videos or other embeds`]),
     // Either half can be there without the other.
     ...some(Math.max(left.marks, left.notes), 'comment'),
     ...some(left.deleted, 'deleted word'),
-    ...(left.underlined ? ['underlining'] : []),
+    ...(left.underlined > 0 ? ['underlining'] : []),
     ...(left.inside === 0 ? [] : [`${left.inside} ${left.inside === 1 ? 'link that only works' : 'links that only work'} where you copied this`]),
   ];
   return [
     ...(gone.length === 0 ? [] : [`Left out of that paste: ${gone.join(', ')}.`]),
     ...(left.tables === 0 ? [] : [left.tables === 1 ? 'A table came in as plain lines.' : `${left.tables} tables came in as plain lines.`]),
-    ...(left.nested ? ['A list inside a list came in as one list.'] : []),
+    ...(left.nested > 0 ? ['A list inside a list came in as one list.'] : []),
     ...(left.crossed === 0 ? [] : [`${left.crossed} crossed-out ${left.crossed === 1 ? 'word came in as an ordinary word. Check it.' : 'words came in as ordinary words. Check them.'}`]),
   ].join(' ');
 }
