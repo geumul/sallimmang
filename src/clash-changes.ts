@@ -31,7 +31,9 @@ function wordsOfBlock(block: Block): string {
 function unitsOf(text: string, rich: boolean): { units: Unit[]; plain: boolean } {
   if (rich) {
     const read = readRich(text);
-    if (read.ok) return { units: read.blocks.map((block) => ({ key: JSON.stringify(block), words: wordsOfBlock(block), block })), plain: false };
+    // Each item of a list is one, or a word changed in one item shows the whole list.
+    const blocks = read.ok ? read.blocks.flatMap((block): Block[] => (block.kind === 'list' ? block.items.map((item) => ({ ...block, items: [item] })) : [block])) : [];
+    if (read.ok) return { units: blocks.map((block) => ({ key: JSON.stringify(block), words: wordsOfBlock(block), block })), plain: false };
   }
   const units = text
     .replace(/\r\n?/g, '\n')
@@ -47,49 +49,63 @@ function shortOf(words: string): string {
   return all.slice(0, 6).join(' ') + (all.length > 6 ? '…' : '');
 }
 
+// Two units that are the same thing reworded: at least a third of the words of the longer one are in both.
+function alike(one: string, other: string): boolean {
+  const [a, b] = [one, other].map((words) => new Set(words.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)));
+  let both = 0;
+  for (const word of a!) if (b!.has(word)) both++;
+  return both * 3 >= Math.max(a!.size, b!.size);
+}
+
 type Change = { kind: 'changed' | 'added' | 'removed'; at: number; unit: Unit; old?: Unit };
 
 // The changes from `start` to `theirs`, as runs of deletions and insertions paired up. `at` is the index in theirs.
 function changesFrom(start: Unit[], theirs: Unit[]): Change[] | undefined {
-  const n = start.length;
-  const m = theirs.length;
-  if ((n + 1) * (m + 1) > TABLE_LIMIT) return undefined;
-  const table = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      table[i]![j] = start[i]!.key === theirs[j]!.key ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+  // Nearly all of a long text is the same at both ends, and that needs no table.
+  let from = 0;
+  while (from < start.length && from < theirs.length && start[from]!.key === theirs[from]!.key) from++;
+  let n = start.length;
+  let m = theirs.length;
+  while (n > from && m > from && start[n - 1]!.key === theirs[m - 1]!.key) (n--, m--);
+  if ((n - from + 1) * (m - from + 1) > TABLE_LIMIT) return undefined;
+  const table = Array.from({ length: n - from + 1 }, () => new Int32Array(m - from + 1));
+  const same = (i: number, j: number): number => table[i - from]![j - from]!;
+  for (let i = n - 1; i >= from; i--) {
+    for (let j = m - 1; j >= from; j--) {
+      table[i - from]![j - from] = start[i]!.key === theirs[j]!.key ? same(i + 1, j + 1) + 1 : Math.max(same(i + 1, j), same(i, j + 1));
     }
   }
-  // Walk the table: what's only in start is deleted, what's only in theirs is added, in order.
-  const ops: { del?: Unit; add?: { unit: Unit; at: number } }[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && start[i]!.key === theirs[j]!.key) {
-      i++;
-      j++;
-    } else if (j >= m || (i < n && table[i + 1]![j]! >= table[i]![j + 1]!)) {
-      ops.push({ del: start[i++]! });
-    } else {
-      ops.push({ add: { unit: theirs[j]!, at: j } });
-      j++;
-    }
-  }
-  // A run of deletions and insertions reads as changes: the first deletion with the first insertion, and so on.
+  // A run of deletions and insertions is paired only within itself, so a change never moves to another place in the text.
+  // One taken out and one put in is a change. With more of them, an insertion is a change of the first taken out that's alike,
+  // and a deletion with no match is said as taken out, so it's never lost.
   const changes: Change[] = [];
   let dels: Unit[] = [];
   let adds: { unit: Unit; at: number }[] = [];
   const flush = () => {
-    const paired = Math.min(dels.length, adds.length);
-    for (let k = 0; k < paired; k++) changes.push({ kind: 'changed', at: adds[k]!.at, unit: adds[k]!.unit, old: dels[k] });
-    for (let k = paired; k < adds.length; k++) changes.push({ kind: 'added', at: adds[k]!.at, unit: adds[k]!.unit });
-    for (let k = paired; k < dels.length; k++) changes.push({ kind: 'removed', at: 0, unit: dels[k]!, old: dels[k] });
+    let next = 0;
+    for (const { unit, at } of adds) {
+      // More than this isn't listed anyway.
+      const old = dels.length * adds.length > MOST * MOST * 4 ? -1 : dels.findIndex((del, k) => k >= next && ((dels.length === 1 && adds.length === 1) || alike(del.words, unit.words)));
+      if (old < 0) {
+        changes.push({ kind: 'added', at, unit });
+        continue;
+      }
+      for (; next < old; next++) changes.push({ kind: 'removed', at, unit: dels[next]!, old: dels[next] });
+      changes.push({ kind: 'changed', at, unit, old: dels[next++] });
+    }
+    for (; next < dels.length; next++) changes.push({ kind: 'removed', at: 0, unit: dels[next]!, old: dels[next] });
     dels = [];
     adds = [];
   };
-  for (const op of ops) {
-    if (op.del) dels.push(op.del);
-    else adds.push(op.add!);
+  let i = from;
+  let j = from;
+  while (i < n || j < m) {
+    if (i < n && j < m && start[i]!.key === theirs[j]!.key) {
+      flush();
+      i++;
+      j++;
+    } else if (j >= m || (i < n && same(i + 1, j) >= same(i, j + 1))) dels.push(start[i++]!);
+    else adds.push({ unit: theirs[j]!, at: j++ });
   }
   flush();
   return changes;

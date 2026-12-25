@@ -75,3 +75,23 @@ test('formatted text: each paragraph is compared as a block, and shown formatted
   assert.match(out, /After “The harbour master said on Tuesday\.”/);
   assert.match(out, /You changed this one too\./);
 });
+
+test('a paragraph taken out far from a new one is still said as taken out, and nothing is paired across the text', () => {
+  const start = text(lines);
+  // Ben takes out line 3 and adds one after line 12: the new one is not a change of line 3.
+  const theirs = text([...lines.slice(0, 2), ...lines.slice(3), 'Line 13 is new']);
+  const out = shown(changesHtml({ rich: false, theirs, yours: start, start, who: 'Ben' }))!;
+  assert.match(out, /Ben changed 2 lines/);
+  assert.match(out, /Ben took out “Line 3 is here”/);
+  assert.match(out, /Line 13 is new/);
+  assert.doesNotMatch(out, /You changed this one too/);
+});
+
+test('one line changed in a long text is listed as a change, not as most of it', () => {
+  const long = Array.from({ length: 2100 }, (_, i) => `Paragraph ${i} has some words in it`);
+  const start = text(long);
+  const theirs = text(long.map((line, i) => (i === 1000 ? 'Paragraph 1000 has other words in it' : line)));
+  const out = shown(changesHtml({ rich: false, theirs, yours: start, start, who: 'Ben' }))!;
+  assert.match(out, /Ben changed 1 line/);
+  assert.match(out, /Paragraph 1000 has other words/);
+});
