@@ -104,6 +104,13 @@ test('nobody is asked about one that would not have gone anyway, or about a writ
   change(storm, { by: kim });
   assert.match(words((await press(await open(own(kim, 'writer')), '/time/off')).page), /No time set now\./);
 
+  // Kim has no time now, so a story by Kim can't go at six, and a first time after that takes nothing away.
+  const { due } = store.getTimed(storm)!;
+  assert.equal(timeNow(store, storm)?.how, 'stuck');
+  const seen = { waiting: store.getWaiting('writer', kim)!.version };
+  assert.ok(setTime(store, 'writer', kim, '2031-01-16T07:00', seen).ok);
+  assert.equal(store.getTimed(storm)!.due, due);
+
   const { id } = add('writer', { name: 'Lee' });
   store.markUnpublished(id, 'admin');
   row(id, 6, 'writer');

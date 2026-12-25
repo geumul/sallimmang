@@ -65,7 +65,7 @@ export type Needed = { ok: false; reason: 'needed'; those: Timed[] };
 // The ones that go out as things are now, and wouldn't if this one went at `due`, or not at all. Undefined if there are none, or
 // all of them are in `told`. Publish says which, and what one of these is needed for in turn is looked at too.
 function neededBy(store: Store, type: string, id: string, told: readonly string[], due?: string): Needed | undefined {
-  // What's published already can be pointed at whenever it goes.
+  // What's published already can be pointed at whenever it goes. And with no time on this one yet, what needs it can't go as things are.
   if (!store.getTimed(id) || !store.getWaiting(type, id)?.isNew) return undefined;
   const all = new Map(store.dueBy(SOME_TIME).map((timed) => [timed.id, timed]));
   const needing = new Map<string, Timed[]>();
