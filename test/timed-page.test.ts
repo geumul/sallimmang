@@ -268,8 +268,8 @@ test('one that can’t go is said before the time: what to fix, or which to pick
   assert.equal(store.getTimed(story.id), undefined);
 });
 
-test('one that couldn’t go says so until it’s published or has a new time, and a save doesn’t send it', async (t) => {
-  const { open, at, press, pick, timed, go, title, fix, story, store } = await desk(t);
+test('one that couldn’t go says so until it’s published or has a new time or none, and a save doesn’t send it', async (t) => {
+  const { open, at, press, pick, timed, takeOff, go, title, fix, story, store } = await desk(t);
   const emptied = await press((await timed()).page, 'save', { f_title: '' });
   assert.equal(emptied.status, 303);
   await go(DAY(16, 6));
@@ -293,6 +293,13 @@ test('one that couldn’t go says so until it’s published or has a new time, a
   // Publish asks nothing about a time that's over.
   assert.equal((await press(clash, 'publish')).status, 422);
   assert.equal(store.getTimed(story.id)!.refused!.reason, 'clash');
+  // Or held: the time comes off, and the changes go on waiting.
+  const held = await takeOff(await open(at()));
+  assert.equal(said(held.page), 'No time set now. The changes are still waiting.');
+  assert.doesNotMatch(held.page, /class="missed"/);
+  assert.equal(store.getTimed(story.id), undefined);
+  assert.doesNotMatch(words(await open('/admin')), /didn't go out/i);
+  assert.equal(title(), 'Storms');
 });
 
 test('one that went late says when, until the next save, and one that’s due and not out says it’s tried', async (t) => {

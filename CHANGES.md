@@ -5,12 +5,22 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 16. Nothing changes from 0.14.0: the file opens as it did.
+File layout: 17. It's changed to when the new version first opens your file: a table for when entries were off the site is added, and
+nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.14.1 won't open it after.
 
+- On a type that lets people save without publishing, an entry's **Earlier saves** says each time it was unpublished: from when to when, and
+  who did it. It starts with this version. One that's unpublished now is in it, what was off and is back isn't.
 - **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
   hold, each kind with a count ([how](docs/api.md#bring-in-html)).
 - Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
   Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
+- An entry that didn't go out at its time has **Take the time off** too, so one you've decided to hold stops being listed as
+  not gone out.
+
+## 0.14.1
+
+File layout: 16. Nothing changes from 0.14.0: the file opens as it did.
+
 - While a picture goes up in formatted text, what's typed goes on into the text and isn't lost. The picture goes where the
   caret was when it was picked, or after that paragraph if you typed on, and pictures picked together go in in the order picked.
   Ctrl+Z takes one out. Save's "still being added" line is brought into view when Save is pressed.

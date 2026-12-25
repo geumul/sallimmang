@@ -69,7 +69,7 @@ earlier, and the writer goes first. If you take the writer's time off, or move i
 
 Pressing **Publish later** already says no to what couldn't be published, like a required box that's empty. If something gets in the way after
 that, the page says that it won't go out as it is. At the time nothing goes out then, not even a part, and it isn't tried again: the
-page says why until somebody presses **Publish** or picks a new time. If sallimmang was off, it goes out when it's started, and the page says when that was.
+page says why until somebody presses **Publish**, picks a new time or takes the time off. If sallimmang was off, it goes out when it's started, and the page says when that was.
 
 ## Take something off the site
 
@@ -84,6 +84,10 @@ first, so nobody does it by fixing a typo.
 
 The type's list of entries says how many are unpublished. **Show them** lists those, the longest unpublished first,
 with since when and who took it off.
+
+An entry's **Earlier saves** says each time it was off the site: from when to when, and who took it off and put it back. That's written
+down from 0.15.0 on, for as long as the entry is there. **Delete earlier saves** leaves it. One that was deleted and brought back was off from
+when it was deleted.
 
 ## Get a deleted entry back
 
