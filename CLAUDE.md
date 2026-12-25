@@ -112,11 +112,14 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
     `publish()` is only called for a marked one from the page that asks or at a time set there (rule 19), never from the form, and what a person types or puts
     back on it waits. A page that says apps don't get something sends the mark back (`u`), so it can't put on the site what it
     said it wouldn't.
+
+    `taken_off` is each time it was off, from when to when and by whom (#369). It holds no words from the entry, so **Delete earlier saves**
+    leaves it, and it goes when nothing's left of the entry.
 19. An entry that's set to go out at a time (#225) has a row in `timed`, one at most. The time is a moment, picked on the server's
     clock: when the clocks change or the server moves, it stays the moment that was meant. It's for the entry, not for what was typed: whatever
     waits by then goes, as `publish()` in the name of whoever set it. Never early, and what the server was off for goes at the next
-    start and says it was late. If `publish()` says no, that's kept on the row and only Publish or a new time gets it out, never a
-    save or the reason going away. A busy file or a full disk isn't a no. The file takes the time off by itself (triggers) once what
+    start and says it was late. If `publish()` says no, that's kept on the row and only Publish, a new time or taking the time off
+    gets it out, never a save or the reason going away. A busy file or a full disk isn't a no. The file takes the time off by itself (triggers) once what
     waits is published, thrown away or deleted. Unpublishing does it in `markUnpublished`, also when the entry was off already. Nothing
     brings one back. A time can be what puts an unpublished
     entry on the site again, if it was set from a page that said it's unpublished.

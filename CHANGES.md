@@ -5,8 +5,11 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
-File layout: 16. Nothing changes from 0.14.1: the file opens as it did.
+File layout: 17. It's changed to when the new version first opens your file: a table for when entries were off the site is added, and
+nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.14.1 won't open it after.
 
+- On a type that lets people save without publishing, an entry's **Earlier saves** says each time it was unpublished: from when to when, and
+  who did it. It starts with this version. One that's unpublished now is in it, what was off and is back isn't.
 - **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
   hold, each kind with a count. Their pictures come too, with their captions and where they were
   ([how](docs/api.md#bring-in-html)).
@@ -14,6 +17,8 @@ File layout: 16. Nothing changes from 0.14.1: the file opens as it did.
   Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
 - A raised or lowered number that's pasted stays one: `10⁵`, `km²` and `H₂O` came in as `105`, `km2` and `H2O` before. One that can't be
   written that way, like a raised `2.5`, is said under the text, so you can check it. Search finds `km²` when you type `km2`.
+- An entry that didn't go out at its time has **Take the time off** too, so one you've decided to hold stops being listed as
+  not gone out.
 
 ## 0.14.1
 
