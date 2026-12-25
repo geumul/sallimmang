@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
-const SERVED = ['box', 'rich-text', 'html', 'calendar', 'names', 'unsaved'] as const;
+const SERVED = ['box', 'read-html', 'rich-text', 'html', 'calendar', 'names', 'unsaved'] as const;
 
 const file = (name: string) => new URL(`./served/${name}.js`, import.meta.url);
 
