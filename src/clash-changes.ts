@@ -135,11 +135,12 @@ export function changesHtml({
   const plural = (n: number) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const yoursKeys = new Set(yourUnits.units.map((unit) => unit.key));
 
-  // Where a change sits: after the nearest paragraph before it that's in yours too.
+  // Where a change sits: after the paragraph right before it in theirs, even one yours has other words for. Reaching further
+  // back for one that's the same in both says "At the start" about the second paragraph once the first was reworded.
   const placeOf = (at: number): string => {
     for (let k = at - 1; k >= 0; k--) {
-      const unit = theirUnits.units[k]!;
-      if (yoursKeys.has(unit.key)) return `After “${shortOf(unit.words)}”`;
+      const { words } = theirUnits.units[k]!;
+      if (words.trim() !== '') return `After “${shortOf(words)}”`;
     }
     return 'At the start';
   };
@@ -156,9 +157,15 @@ export function changesHtml({
     if (mine === undefined) for (const unit of startUnits) reworded.add(unit);
     else for (const change of mine) if (change.kind === 'changed') reworded.add(change.old!);
   }
+  // How many more of each theirs has than yours. A line that's in the text twice, like * * *, isn't in yours just because one is.
+  const short = new Map<string, number>();
+  for (const { key } of theirUnits.units) short.set(key, (short.get(key) ?? 0) + 1);
+  for (const { key } of yourUnits.units) short.set(key, (short.get(key) ?? 0) - 1);
   const kept = changes.filter((change) => {
     if (change.kind === 'removed') return yoursKeys.has(change.old!.key) || reworded.has(change.old!);
-    return !yoursKeys.has(change.unit.key);
+    const count = short.get(change.unit.key)!;
+    short.set(change.unit.key, count - 1);
+    return count > 0;
   });
 
   if (changes.length === 0 || (startUnits === undefined && kept.length === 0)) return undefined;
@@ -168,7 +175,7 @@ export function changesHtml({
   }
 
   if (startUnits === undefined) {
-    return html`<div class="changes"><h3>${plural(kept.length)} of theirs aren't in yours</h3><ul role="list">${kept.map((change) => unitLine(change.unit, placeOf(change.at), undefined, theirUnits.plain))}</ul></div>`;
+    return html`<div class="changes"><h3>${plural(kept.length)} of theirs ${kept.length === 1 ? html`isn't` : html`aren't`} in yours</h3><ul role="list">${kept.map((change) => unitLine(change.unit, placeOf(change.at), undefined, theirUnits.plain))}</ul></div>`;
   }
   const heading = `${name} changed ${plural(kept.length)}`;
   return html`<div class="changes"><h3>${heading}</h3><ul role="list">${kept.map((change) => {
