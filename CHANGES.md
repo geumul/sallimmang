@@ -3,7 +3,7 @@
 What's different in each version, for whoever runs it. If the file's layout changed, that's the first line: once the
 new version has opened your file, an older one won't. So stop sallimmang and copy the file before you update.
 
-## Not released yet
+## 0.14.0
 
 File layout: 16. It's changed to when the new version first opens your file: a table for the times that entries are set to go out
 is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.13.0
