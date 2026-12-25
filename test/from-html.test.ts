@@ -49,6 +49,24 @@ test('each thing the text can\'t hold is a kind and a count', () => {
   for (const [html, text, lost] of cases) assert.deepEqual(made(html), { text, lost }, html);
 });
 
+test('a raised or lowered number stays one, and is counted when it can\'t', () => {
+  const same: [string, string][] = [
+    ['10<sup>5</sup> and 10<sup>-6</sup> and 10<sup>\u22126</sup>', '10⁵ and 10⁻⁶ and 10⁻⁶'],
+    ['H<sub>2</sub>O, Ca<sup>2+</sup>, 2<sup>1</sup>/<sub>2</sub>', 'H₂O, Ca²⁺, 2¹/₂'],
+    ['<b>40 km<sup>2</sup></b>', '**40 km²**'],
+    ['<table><tr><td>40 m<sup><b>2</b></sup></td></tr></table>', '40 m²'],
+    // Google Docs, and a site that moves its <sup> up another way.
+    ['5<span style="font-size:0.6em;vertical-align:super">2</span> 5<sup style="vertical-align:baseline"><span style="vertical-align:super">2</span></sup>', '5² 5²'],
+    // Nobody reads these as another number.
+    ['49<sup>th</sup>, she said.<sup>[1]</sup>', '49th, she said.\\[1\\]'],
+  ];
+  for (const [html, text] of same) assert.equal(made(html).text, text);
+  for (const [html] of same.filter(([html]) => !html.includes('<table'))) assert.deepEqual(made(html).lost, {}, html);
+  assert.deepEqual(made('so.<sup><a href="https://a.example">1</a></sup>'), { text: 'so.[¹](https://a.example)', lost: {} });
+  // 2 to the 3rd in one, a point and a comma in the others.
+  assert.deepEqual(made('x<sup>2<sup>3</sup></sup> 10<sup>2.5</sup> so.<sup>1,2</sup>'), { text: 'x23 102.5 so.1,2', lost: { superscript: 3 } });
+});
+
 test('with the address of the site, a link within it goes there', () => {
   const site = 'https://old.example/2024/05/storm';
   const links = '<a href="/2024/06/calm?p=1#x">a</a> <a href="../04/fog">b</a> <a href="//cdn.example/c">c</a> <a href="https://d.example">d</a>';

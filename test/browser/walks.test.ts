@@ -668,6 +668,18 @@ test('a paste of blocks arrives as those blocks, whatever was selected, and one 
   assert.equal(await marks(), '## a\n\n> b');
 });
 
+test('a raised number in a paste is still raised, and one that can\'t be is said (#389)', async (t) => {
+  const { page, box } = await article(t);
+  await box.click();
+  await paste(page, '<p>10<sup>5</sup> people, 40 km<span style="font-size:0.6em;vertical-align:super">2</span>, H<sub>2</sub>O, the 49<sup>th</sup></p>');
+  assert.equal(await box.innerText(), '10⁵ people, 40 km², H₂O, the 49th');
+  assert.equal(await page.textContent('.pasted'), '');
+  await page.keyboard.press('Control+a');
+  await paste(page, '<p>10<sup>2.5</sup></p>');
+  await until(async () => (await page.textContent('.pasted')) !== '');
+  assert.equal(await page.textContent('.pasted'), '1 raised or lowered number came in as an ordinary one. Check it.');
+});
+
 test('a paste from Word brings its lists, and not its comments or what was deleted', async (t) => {
   const { page, box, entry } = await article(t);
   await box.click();

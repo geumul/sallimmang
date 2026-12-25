@@ -152,6 +152,19 @@ test('the index finds a curly apostrophe the same as a straight one', async (t) 
   }
 });
 
+test('a raised or lowered number is found by the ordinary one, and the other way round, in every kind of text', async (t) => {
+  const { store, add, find } = world(t);
+  add({ title: 'Burnt: 40 km²' });
+  add({ title: 'Dry', method: '12 km2 in all, and H₂O at 10⁻⁶.' });
+  const found = async (text: string) => (await find(text)).sort();
+  for (const text of ['km2', 'km²', 'KM2', 'm₂']) assert.deepEqual(await found(text), ['Burnt: 40 km²', 'Dry'], text);
+  for (const text of ['h2o', 'H₂O', '10-6']) assert.deepEqual(await found(text), ['Dry'], text);
+  assert.deepEqual(await found('km3'), []);
+  store.createType({ key: 'page', label: 'Page', fields: [field('body', 'rich_text')] });
+  add({ body: '40 **km**² burnt' }, 'page');
+  assert.equal((await searchEntries(store, store.getType('page')!, ['km2'], { limit: 20 }))!.entries.length, 1);
+});
+
 test('Korean is found whichever way it is written', async (t) => {
   const { add, find } = world(t);
   add({ title: '김치찌개'.normalize('NFD') });

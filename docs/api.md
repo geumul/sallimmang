@@ -241,6 +241,7 @@ up before you save any, and you know what to look at.
 | `nested_list` | lists inside a list that became part of it |
 | `underline` | underlined places, there without the line |
 | `crossed_out` | words that were crossed out and are ordinary words now, so check them |
+| `superscript` | raised or lowered bits with a number that has no raised digits, like `2.5`, and are ordinary text now, so check them. `10<sup>5</sup>` isn't one: it comes across as `10⁵` |
 | `link_local` | links that go nowhere outside the old page or system. The words are there |
 | `comment` | comments from Word, left out |
 | `deleted_word` | words that somebody had deleted with changes tracked, left out |
