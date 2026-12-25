@@ -15,6 +15,10 @@ won't open it after.
   be published by then, it doesn't go, and its page says why.
 - **A script can add pictures**, to a picture field and to formatted text: it uploads the file with its token, then saves the entry
   that has it ([how](docs/api.md#upload-a-picture)). People at a form don't wait for more than one of a script's.
+- **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
+  hold, each kind with a count ([how](docs/api.md#bring-in-html)).
+- Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
+  Videos and other embeds are counted apart from pictures.
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
 - Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says

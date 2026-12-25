@@ -10,7 +10,7 @@ Why this exists: [the vision](https://github.com/geumul/byeori/issues/4). Why it
   no namespaces, no parameter properties. `tsc --noEmit` checks types.
 - Fastify for HTTP. `node:sqlite` for storage. `node:test` for tests. HTML rendered on the server, no frontend framework.
 - A new runtime dependency needs its reason in the pull request. So far: Fastify, and `sharp` to shrink pictures
-  (`src/shrink.ts`, the one place that imports it).
+  (`src/shrink.ts`, the one place that imports it), and `parse5` to read HTML as a browser does (`src/from-html.ts`, likewise).
 
 ## Rules for the data
 

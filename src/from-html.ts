@@ -1,0 +1,167 @@
+// HTML that a script sends, as formatted text (#211). parse5 reads it the way a browser does, and read-html.ts, which reads what's pasted
+// into the box, reads what comes out. So there's one converter, and an article comes in the same whichever way.
+
+import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from 'parse5';
+import { addressOf, blocksIn, nothingLeft, type Left, type Part, type PartElement } from './read-html.ts';
+import { richToKeep, writeRich } from './rich-text.ts';
+
+// What the text can't hold, as a script is told. These are for good (rule 13).
+export type Kind = 'picture' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'comment' | 'deleted_word';
+const KINDS: Record<keyof Left, Kind> = {
+  pictures: 'picture',
+  embeds: 'embed',
+  tables: 'table',
+  underlined: 'underline',
+  nested: 'nested_list',
+  inside: 'link_local',
+  crossed: 'crossed_out',
+  marks: 'comment',
+  notes: 'comment',
+  deleted: 'deleted_word',
+};
+
+export type FromHtml =
+  | { ok: true; text: string | null; lost: { kind: Kind; count: number }[] }
+  | { ok: false; reason: 'too-deep' | 'too-many' };
+
+// What reads it calls itself for what's inside, and a few letters can make a parser write the same tags again for every paragraph.
+// No article comes near either.
+export const MOST_NESTED = 500;
+export const MOST_TAGS = 100_000;
+
+class TooMuch extends Error {
+  readonly reason: 'too-deep' | 'too-many';
+  constructor(reason: 'too-deep' | 'too-many') {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+// The text, and what it can't hold. By itself, so that a test can hold it against a browser's.
+export function readHtml(html: string, site?: string): { text: string; left: Left } {
+  const left = nothingLeft();
+  return { text: writeRich(blocksIn(bodyOf(html, site), left)), left };
+}
+
+// `site` is where the article was, so that a link like /2024/05/storm goes somewhere.
+export function fromHtml(html: string, site?: string): FromHtml {
+  let read: { text: string; left: Left };
+  try {
+    read = readHtml(html, site);
+  } catch (error) {
+    if (error instanceof TooMuch) return { ok: false, reason: error.reason };
+    throw error;
+  }
+  const kept = richToKeep(read.text);
+  if (!kept.ok) throw new Error(`text made from HTML was refused at line ${kept.line}: ${kept.problem}`);
+  const counts = new Map<Kind, number>();
+  // A comment can be counted by its mark, by itself or both.
+  for (const [name, kind] of Object.entries(KINDS)) counts.set(kind, Math.max(counts.get(kind) ?? 0, read.left[name as keyof Left]));
+  return { ok: true, text: kept.text, lost: [...counts].flatMap(([kind, count]) => (count > 0 ? [{ kind, count }] : [])) };
+}
+
+function bodyOf(html: string, site: string | undefined): StandIn {
+  let deep = 0;
+  let tags = 0;
+  const treeAdapter = {
+    ...defaultTreeAdapter,
+    onItemPush: () => {
+      if (++deep > MOST_NESTED) throw new TooMuch('too-deep');
+      if (++tags > MOST_TAGS) throw new TooMuch('too-many');
+    },
+    onItemPop: () => {
+      deep--;
+    },
+  };
+  // As in a page that a browser reads without running it, which is how the box reads a paste.
+  const page = parse(html, { scriptingEnabled: false, treeAdapter });
+  const root = page.childNodes.find((node) => node.nodeName === 'html') as DefaultTreeAdapterTypes.Element;
+  const body = root.childNodes.find((node) => node.nodeName === 'body' || node.nodeName === 'frameset') as DefaultTreeAdapterTypes.Element;
+  return new StandIn(body, undefined, site, 0);
+}
+
+const HTML = 'http://www.w3.org/1999/xhtml';
+const STYLES = ['fontWeight', 'fontStyle', 'whiteSpace', 'textDecoration', 'textDecorationLine', 'display'] as const;
+type Style = Record<(typeof STYLES)[number], string>;
+
+// The few things read-html.ts asks of an element, answered as a browser does.
+class StandIn implements PartElement {
+  readonly nodeType = 1;
+  readonly nodeName: string;
+  readonly className: string;
+  readonly classList: { contains(name: string): boolean };
+  readonly children: StandIn[] = [];
+  readonly childNodes: Part[] = [];
+  readonly #attributes: Map<string, string>;
+  readonly #deleted: StandIn | null;
+  #style: Style | undefined;
+
+  constructor(node: DefaultTreeAdapterTypes.Element, parent: StandIn | undefined, site: string | undefined, depth: number) {
+    // Tags that are closed out of order can end up deeper than they were opened.
+    if (depth > MOST_NESTED * 2) throw new TooMuch('too-deep');
+    this.nodeName = node.namespaceURI === HTML ? node.nodeName.toUpperCase() : node.nodeName;
+    this.#attributes = new Map(node.attrs.map(({ name, value }) => [name, value]));
+    this.className = this.#attributes.get('class') ?? '';
+    const classes = new Set(this.className.split(/\s+/));
+    this.classList = { contains: (name) => classes.has(name) };
+    this.#deleted = classes.has('msoDel') ? this : (parent ? parent.#deleted : null);
+    const whole = this.nodeName === 'A' && site !== undefined ? onSite(this.#attributes.get('href'), site) : undefined;
+    if (whole !== undefined) this.#attributes.set('href', whole);
+    for (const child of node.childNodes) {
+      if (child.nodeName === '#text') {
+        const { value } = child as DefaultTreeAdapterTypes.TextNode;
+        this.childNodes.push({ nodeType: 3, nodeName: '#text', textContent: value, childNodes: [] });
+      } else if ('childNodes' in child) {
+        const element = new StandIn(child as DefaultTreeAdapterTypes.Element, this, site, depth + 1);
+        this.children.push(element);
+        this.childNodes.push(element);
+      }
+    }
+  }
+
+  get textContent(): string {
+    return this.childNodes.map((child) => child.textContent).join('');
+  }
+
+  get style(): Style {
+    return (this.#style ??= styleOf(this.#attributes.get('style') ?? ''));
+  }
+
+  getAttribute(name: string): string | null {
+    return this.#attributes.get(name) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.#attributes.has(name);
+  }
+
+  // Only ever asked for .msoDel, and of so many that going up each time takes seconds.
+  closest(): StandIn | null {
+    return this.#deleted;
+  }
+
+  // Only ever asked for what Word calls part of a list.
+  querySelectorAll(): StandIn[] {
+    return this.children.flatMap((child) => [...(child.#attributes.get('style')?.includes('mso-list') ? [child] : []), ...child.querySelectorAll()]);
+  }
+}
+
+function styleOf(text: string): Style {
+  const style = Object.fromEntries(STYLES.map((name) => [name, ''])) as Style;
+  for (const one of text.split(';')) {
+    const colon = one.indexOf(':');
+    if (colon < 0) continue;
+    const name = one.slice(0, colon).trim().toLowerCase().replace(/-([a-z])/g, (_dash, letter: string) => letter.toUpperCase());
+    const value = one.slice(colon + 1).replace(/!\s*important\s*$/i, '').trim().toLowerCase();
+    const known = STYLES.find((each) => each === name);
+    if (known && value !== '') style[known] = value;
+  }
+  return style;
+}
+
+// A link within the old site, as an address that works from anywhere. One to a place on the same page stays as it is: there's no page.
+function onSite(href: string | undefined, site: string): string | undefined {
+  if (href === undefined || href.trim() === '' || href.trim().startsWith('#') || addressOf(href) !== undefined) return undefined;
+  const whole = URL.parse(href, site)?.href;
+  return whole !== undefined && addressOf(whole) !== undefined ? whole : undefined;
+}

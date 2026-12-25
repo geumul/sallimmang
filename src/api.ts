@@ -7,11 +7,12 @@
 import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { createEntry, deleteEntry, pointedSentence, updateEntry, type PointedAt, type Refusal } from './entries.ts';
 import { textIn } from './entry-name.ts';
+import { fromHtml, MOST_NESTED, MOST_TAGS } from './from-html.ts';
 import { apiAddress, fromThisSite } from './from-this-site.ts';
 import { canOpen, type Data, type Entry, type Opens, type Store, type TypeRecord, type Writer } from './store.ts';
 import { filtersOf, isFilter, markOf, sortOf, sortValueOf } from './filter.ts';
 import { pictureUrl } from './pictures.ts';
-import { htmlOfRich } from './rich-text.ts';
+import { htmlOfRich, isAddress } from './rich-text.ts';
 import { previewOf } from './preview.ts';
 import { PICTURE_MAX_BYTES, shrink, type Shrunk } from './shrink.ts';
 import { findToken } from './tokens.ts';
@@ -272,6 +273,19 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
   });
 
   app.register(async (files) => uploads(files, store));
+
+  // Only turns one into the other (#211). It reads and saves nothing, so any token that writes may.
+  app.post('/html', async (request) => {
+    const { html, site } = articleOf(bodyOf(request));
+    const made = fromHtml(html, site);
+    if (made.ok) return { text: made.text, lost: made.lost };
+    throw new ApiError(
+      422,
+      made.reason === 'too-deep'
+        ? `This HTML has tags inside each other more than ${MOST_NESTED} deep, so it can't be read. Look for tags that are opened again and again and never closed.`
+        : `This HTML has more than ${MOST_TAGS.toLocaleString('en')} tags in it, so it can't be read. Send one article at a time.`,
+    );
+  });
 
   app.patch<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
     const body = bodyOf(request);
@@ -601,6 +615,19 @@ function dataOf(body: Record<string, unknown>, allowed: string[]): unknown {
     throw new ApiError(422, 'Not saved: put the fields inside "data", like { "data": { "title": "Soup" } }.');
   }
   return body.data;
+}
+
+// What's sent to be made into formatted text. A name that was ignored could be given a meaning later.
+function articleOf(body: Record<string, unknown>): { html: string; site: string | undefined } {
+  const { html, site, ...more } = body;
+  const extra = Object.keys(more).map((key) => `"${key}"`).join(', ');
+  if (extra !== '') throw new ApiError(422, `This takes "html" and "site" and nothing else. Remove ${extra}.`);
+  if (typeof html !== 'string') throw new ApiError(422, 'Send the article\'s HTML as "html", like { "html": "<p>Soup</p>" }.');
+  if (site === undefined) return { html, site };
+  if (typeof site !== 'string' || !/^https?:/i.test(site) || !isAddress(site) || !URL.canParse(site)) {
+    throw new ApiError(422, '"site" is the address the article was at, whole, like "https://www.example.com/2024/05/soup". Leave it out if there was none.');
+  }
+  return { html, site };
 }
 
 // Query values are text, or a list of texts when a name is repeated. Only plain digits count.

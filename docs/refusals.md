@@ -1599,6 +1599,28 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 >
 > Tell whoever runs sallimmang. Once they've fixed it, press your browser's Back button and save again.
 
+## HTML that a script sends
+
+**No HTML in it**
+
+> Send the article's HTML as "html", like { "html": "\<p\>Soup\</p\>" }.
+
+**Something else next to the HTML**
+
+> This takes "html" and "site" and nothing else. Remove "dry\_run".
+
+**A site that is not a whole address**
+
+> "site" is the address the article was at, whole, like "https://www.example.com/2024/05/soup". Leave it out if there was none.
+
+**Tags too deep in each other**
+
+> This HTML has tags inside each other more than 500 deep, so it can't be read. Look for tags that are opened again and again and never closed.
+
+**Too many tags**
+
+> This HTML has more than 100,000 tags in it, so it can't be read. Send one article at a time.
+
 ## Picture addresses
 
 **No picture there**

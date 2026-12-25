@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
 import sharp from 'sharp';
+import { readHtml } from '../../src/from-html.ts';
 import { createEntry, deleteEntry, updateEntry } from '../../src/entries.ts';
 import { valueMark } from '../../src/marks.ts';
 import { addWaiting, unpublish } from '../../src/publishing.ts';
@@ -572,6 +573,34 @@ test('formatted text that is opened and saved is no change, and Ctrl+Z takes bac
   await page.keyboard.press('Control+z');
   await press(page, 'Save entry');
   assert.equal(entry().data.body, `${body}!`);
+});
+
+test('what a script sends as HTML comes out as it does when it is pasted (#211)', async (t) => {
+  const { page } = await article(t);
+  const src = await page.getAttribute('script[src$="/box.js"]', 'src');
+  const all = [
+    '<h1>a</h1><h3>b</h3><p>c <b style="font-weight:normal">d <i>e</i></b><br>f&nbsp;&nbsp;g</p>\n<p>&amp;lt; &notit; 한 글</p>',
+    '<table><caption>t<tr><td>a<td><b>b</b><tr><td><table><tr><td>c</table>d</table>e',
+    '<ul><li>a<p>b</p><ul><li>c</ul><li>d</ul><ol><li>e</ol><blockquote><p>f</p><h2>g</h2>h</blockquote>',
+    '<p><a href="www.x.example/(a)">a</a> <a href=#x>b</a> <a href="/c">c</a><a href="https://d.example">d <u>e</u></a> <u>f <b><u>g</u></b></u></p>',
+    '<b><p>a<i>b<p>c</b>d</i>e<p><b>f<table>g<tr>h<td>i</b>j</table>k',
+    '<img><svg><title>t</title><p>a</p></svg><iframe>x</iframe><video><p>y</p></video><noscript><img><p>z</p></noscript><picture><img></picture>',
+    '<span style="FONT-WEIGHT: 700 !important; font-style:italic">a</span><span style="text-decoration: underline line-through">b c</span><span style="display:block">d</span><pre>\n e  f\ng</pre>',
+    '<p class=MsoListParagraph style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">1.<span>  </span></span>a</p><p class=MsoListParagraph style="mso-list:l0 level2 lfo1"><span style="mso-list:Ignore">o</span>b</p>',
+    '<p>a<del cite="x">b c</del><span class="x msoDel"><del>d</del></span><del>e</del></p><template><p>q</template><style>p{}</style><!-- c --><math><mi>x',
+    '<p>a</div></p></p>b<h2>c<h3>d</h2>e<a href="https://f.example">f<a href="https://g.example">g</a>h<select><option>i</select>',
+    '',
+  ];
+  const pasted = await page.evaluate(
+    `(async () => {
+      const [{ blocksIn, nothingLeft }, { writeRich }] = await Promise.all(['read-html', 'rich-text'].map((name) => import(${JSON.stringify(src)}.replace('box', name))));
+      return ${JSON.stringify(all)}.map((html) => {
+        const left = nothingLeft();
+        return { text: writeRich(blocksIn(new DOMParser().parseFromString(html, 'text/html').body, left)), left };
+      });
+    })()`,
+  ) as { text: string; left: object }[];
+  for (const [i, html] of all.entries()) assert.deepEqual(readHtml(html), pasted[i], html);
 });
 
 test('a paste of blocks arrives as those blocks, whatever was selected, and one Ctrl+Z takes it back', async (t) => {
