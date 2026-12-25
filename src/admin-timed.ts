@@ -30,6 +30,9 @@ export const listed = (names: readonly string[]): string => (names.length < 2 ? 
 // The entry's form has a third button, but for one that's going out as it is: that one has a link to change the time.
 export const offersLater = (time: TimeShown | undefined): boolean => time === undefined || time.how === 'late' || time.how === 'refused' || (time.how === 'stuck' && time.clash);
 
+// What didn't happen with nobody there. It's what somebody opened the entry for, so it has a refusal's border, and no role: it's not new.
+const missed = (line: Html): Html => html`<div class="missed"><p>${line}</p></div>`;
+
 // Over the entry's form. `seen` is what this page shows.
 export function timeLines(own: string, time: TimeShown, seen: SeenTime): Html {
   const wrong = time.why.map(({ message }) => message).join(' ');
@@ -44,7 +47,7 @@ export function timeLines(own: string, time: TimeShown, seen: SeenTime): Html {
     // Whatever it was has gone away by itself. It still doesn't go out until somebody says so.
     const over = `${time.boxes.length === 0 ? "Something was in the way then, and it isn't" : `${listed(time.boxes)} needed fixing then, and ${time.boxes.length === 1 ? "doesn't" : "don't"}`} any more.`;
     const then = why === undefined ? 'Press Publish or Publish later.' : time.clash ? 'Press Publish or Publish later to pick which to keep.' : 'Fix it, then press Publish or Publish later.';
-    return html`<p>This didn't go out on ${at}. ${why ?? over} Nothing was published. ${then}</p>`;
+    return missed(html`This didn't go out on ${at}. ${why ?? over} Nothing was published. ${then}`);
   }
   const line =
     time.how === 'due'
@@ -52,9 +55,9 @@ export function timeLines(own: string, time: TimeShown, seen: SeenTime): Html {
       : time.how === 'stuck'
         ? time.clash
           ? html`This won't go out ${at}: ${changed} Press Publish later to pick which to keep.`
-          : html`As it is, this won't go out ${at}. ${wrong} Fix it and save before then, and it does.`
+          : html`As it is, this won't go out ${at}. ${wrong} Put that right before then, and it goes out.`
         : html`Goes out ${at}, by sallimmang's clock.${time.by === undefined ? '' : ` Set by ${time.by}.`} Whatever is saved here by then goes with it.`;
-  return html`<p>${line}</p>
+  return html`${time.how === 'going' ? html`<p>${line}</p>` : missed(line)}
 <form method="post" action="${own}/time/off">
 ${seenBoxes(seen)}<p class="actions"><a href="${own}/time?${seenQuery(seen)}">Change the time</a> <button>Take the time off</button></p>
 </form>`;
