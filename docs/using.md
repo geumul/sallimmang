@@ -69,7 +69,7 @@ earlier, and the writer goes first. If you take the writer's time off, or move i
 
 Pressing **Publish later** already says no to what couldn't be published, like a required box that's empty. If something gets in the way after
 that, the page says that it won't go out as it is. At the time nothing goes out then, not even a part, and it isn't tried again: the
-page says why until somebody presses **Publish** or picks a new time. If sallimmang was off, it goes out when it's started, and the page says when that was.
+page says why until somebody presses **Publish**, picks a new time or takes the time off. If sallimmang was off, it goes out when it's started, and the page says when that was.
 
 ## Take something off the site
 
