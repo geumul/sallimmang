@@ -85,6 +85,10 @@ first, so nobody does it by fixing a typo.
 The type's list of entries says how many are unpublished. **Show them** lists those, the longest unpublished first,
 with since when and who took it off.
 
+An entry's **Earlier saves** says each time it was off the site: from when to when, and who took it off and put it back. That's written
+down from 0.15.0 on, for as long as the entry is there. **Delete earlier saves** leaves it. One that was deleted and brought back was off from
+when it was deleted.
+
 ## Get a deleted entry back
 
 A deleted entry is kept for 30 days, whether a person or a script deleted it. At the end of its type's list of entries,

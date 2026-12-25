@@ -263,6 +263,8 @@ export function publish(
   // open while the file is in use. With `by`, whether it would at that moment (#225): a new entry it points at that goes out by then
   // counts as published.
   asking?: Asking,
+  // The time it was set to go out at, when it goes by itself.
+  due?: string,
 ): Kept {
   const go = (): Kept => {
     const found = publishingType(store, typeKey);
@@ -339,7 +341,7 @@ export function publish(
 
     // First, so that the id is free for a new one.
     store.removeWaiting(id);
-    store.removeUnpublished(id);
+    store.removeUnpublished(id, by, due);
     const data = { ...result.data, ...carried };
     if (!entry) return { ok: true, id: store.createEntry(typeKey, data, id, by).id };
     const written = store.updateEntry(typeKey, id, entry.version, data, by);

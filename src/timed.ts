@@ -133,7 +133,7 @@ function goOut(store: Store, { id, type, n }: Timed, now: Date): Came {
   return store.transaction((): Came => {
     const timed = store.getTimed(id);
     if (timed?.n !== n) return undefined;
-    const result = publish(store, type, id, seenNow(store, timed), timed.by);
+    const result = publish(store, type, id, seenNow(store, timed), timed.by, undefined, timed.due);
     if (result.ok) {
       if (now.getTime() - Date.parse(timed.due) < LATE) return 'out';
       store.putTimed({ id, type, due: timed.due, by: timed.by, late: now.toISOString() });
