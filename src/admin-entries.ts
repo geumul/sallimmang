@@ -12,6 +12,7 @@ import { layout, status } from './admin-pages.ts';
 import { dayTimeFrom, dayTimeShown } from './day-time.ts';
 import type { PointingGroup, SentBox } from './entries.ts';
 import { markOf } from './marks.ts';
+import { changesHtml } from './clash-changes.ts';
 import { previewLinkOf } from './preview.ts';
 import { cut, entryName, namesOf, tellingApart, textIn } from './entry-name.ts';
 import { keptBy, linesUnder, placeholderBy } from './field-settings.ts';
@@ -1108,13 +1109,24 @@ ${
           field.kind === 'picture'
             ? pictureBox(field, `field-${i}`, value, form.shots?.get(field.key), error, at, note)
             : fieldBox(field, i, value, error, at, pickers.get(field.key), note, clashed !== undefined, `/admin/types/${type.key}/fields/${field.key}/picture`);
+        // What somebody else changed in a long text, above the answers (#213). Only for what was saved, not for what apps get.
+        const changes =
+          clashed === undefined || clashed.apps || entry === undefined || (field.kind !== 'rich_text' && field.kind !== 'long_text')
+            ? undefined
+            : changesHtml({
+                rich: field.kind === 'rich_text',
+                theirs: valuesOf(type, entry).get(field.key) ?? '',
+                yours: value,
+                start: startOf(store, type, entry, field.key, form.marks?.get(field.key)),
+                who: form.clash?.by === undefined ? undefined : form.clash.by === 'you' ? 'You' : form.clash.by.name,
+              });
         // The mark of what was shown as theirs, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
         // It goes along with every page that hands the form back, a refusal too.
         const theirMark = form.clash?.kept?.get(field.key);
         const keptMark = theirMark === undefined ? '' : html`<input type="hidden" name="k_${field.key}" value="${theirMark}">`;
         // What a clashed box is set beside: the entry as it's saved, or as apps get it.
         const beside = clashed?.apps ? { ...entry!, data: publishing!.apps } : entry;
-        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined)}${keptMark}`;
+        return html`${box}${still?.more ?? ''}${clashed === undefined ? '' : clashPicks(store, form.pickers, field, i, clashed, beside, off !== undefined, changes)}${keptMark}`;
       })
 }
 ${also}
@@ -1432,9 +1444,20 @@ function savedText(store: Store, pickers: EntryForm['pickers'], field: FieldDef,
   return pickers.get(field.key)?.options.find((option) => option.id === text)?.name ?? shownAs(field, text);
 }
 
+// The save both of us started from (#213): the newest kept one whose box has the mark the form was opened on. Undefined once
+// it's no longer kept.
+function startOf(store: Store, type: TypeRecord, entry: Entry, key: string, mark: string | undefined): string | undefined {
+  if (mark === undefined) return undefined;
+  for (const save of store.listSaves(type.key, entry.id)) {
+    const text = valuesOf(type, { ...entry, data: save.data, version: save.version }).get(key) ?? '';
+    if (markOf(text) === mark) return text;
+  }
+  return undefined;
+}
+
 // The two answers under a clashed box: yours (the box, above) and theirs, as saved. Neither is picked until somebody picks.
 // Long text is read in a box above the answers, the answer says "the text above" (clause 3).
-function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: Clashed, saved: Entry | undefined, off: boolean): Html {
+function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef, i: number, clashed: Clashed, saved: Entry | undefined, off: boolean, changes?: Html): Html {
   const id = `field-${i}`;
   const theirs = saved ? savedText(store, pickers, field, saved.data) : 'empty';
   // Formatted text is sent as marks, like the box above, and box.ts makes both formatted: what's copied from it keeps its links.
@@ -1453,7 +1476,7 @@ function clashPicks(store: Store, pickers: EntryForm['pickers'], field: FieldDef
       : html`${whose}: ${theirs}`;
   const label = apps ? published : "Theirs, as it's saved";
   const both = `To keep both, copy what you need into your box above, then pick ${apps ? 'the waiting one' : 'Yours'}.`;
-  return html`<fieldset class="picks"><legend>Which ${field.label} should be ${apps ? 'kept' : 'saved'}?</legend>
+  return html`${changes ?? ''}<fieldset class="picks"><legend>Which ${field.label} should be ${apps ? 'kept' : 'saved'}?</legend>
 <input type="hidden" name="t_${field.key}" value="${clashed.shown}">${apps ? html`<input type="hidden" name="a_${field.key}" value="1">` : ''}
 ${
   rich

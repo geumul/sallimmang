@@ -14,6 +14,8 @@ File layout: 16. Nothing changes from 0.14.0: the file opens as it did.
 - While a picture goes up in formatted text, what's typed goes on into the text and isn't lost. The picture goes where the
   caret was when it was picked, or after that paragraph if you typed on, and pictures picked together go in in the order picked.
   Ctrl+Z takes one out. Save's "still being added" line is brought into view when Save is pressed.
+- When two people changed one long text, the screen lists only what the other person changed that yours doesn't have, and where it is.
+  Nothing else on it changes, and nothing is saved until somebody picks.
 
 ## 0.14.0
 

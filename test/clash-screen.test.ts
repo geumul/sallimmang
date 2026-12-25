@@ -338,3 +338,24 @@ for (const [what, typed] of [['type over', '7'], ['put back', '5']] as const) {
     assert.equal(store.getEntry('recipe', id)!.data['cook_time'], Number(typed));
   });
 }
+
+// What the other person changed in a long text is listed above the answers, and only that (#213).
+test('a long text clash lists what they changed that mine didn’t, and not what I changed', async (t) => {
+  const { store, send } = await setUp(t);
+  const steps = Array.from({ length: 12 }, (_, i) => `Step ${i + 1} as it was`);
+  const { id } = store.createEntry('recipe', { title: 'Monza', cook_time: 5, steps: steps.join('\n') });
+  const form = await formOf(send, id);
+  const theirs = steps.map((line, i) => (i === 4 ? 'Step 5 changed by them' : line)).join('\n');
+  store.updateEntry('recipe', id, 1, { title: 'Monza', cook_time: 5, steps: theirs }, 'admin');
+  const mine = steps.map((line, i) => (i === 9 ? 'Step 10 changed by me' : line)).join('\n');
+
+  const res = await send('POST', `${URL}${id}`, save(form, { title: 'Monza', steps: mine, cook_time: '5' }));
+
+  assert.equal(res.statusCode, 422);
+  assert.match(res.body, /changed 1 line/);
+  assert.match(res.body, /Step 5 changed by them/);
+  assert.match(res.body, /After “Step 4 as it was”/);
+  assert.doesNotMatch(res.body, /<li><p>[^<]*<\/p><p>Step 10 changed by me/, 'my own change is not listed');
+  assert.match(res.body, /Which Steps should be saved\?/);
+  assert.equal(store.getEntry('recipe', id)!.data['steps'], theirs, 'nothing is saved until somebody picks');
+});
