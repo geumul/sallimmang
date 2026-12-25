@@ -104,7 +104,7 @@ import { addPublished, addWaiting, bringBack, fixPublished, isTimed, publish, pu
 import type { RowTime } from './timed-words.ts';
 import { LATE, setTime, takeTimeOff, timeNow, type SeenTime } from './timed.ts';
 import { emptiedBy, publishAgainPage, unpublishedListPage, unpublishPage, type Off } from './admin-unpublish.ts';
-import { clockLine, publishNowPage, seenQuery, timePage, type TimeShown } from './admin-timed.ts';
+import { clockLine, neededPage, publishNowPage, seenQuery, timePage, type TimeShown } from './admin-timed.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
 import { entriesAsCsv } from './export-csv.ts';
 import { calledAfter, cut, entryName, listNames, textIn } from './entry-name.ts';
@@ -136,7 +136,7 @@ import {
   whoIs,
   type Named,
 } from './people.ts';
-import { dayTimeAt, dayTimeFrom, dayTimeShown, isDayTime } from './day-time.ts';
+import { dayTimeAt, dayTimeFrom, dayTimeShown, isDayTime, momentOf } from './day-time.ts';
 import { clockDayTime, personTime } from './person-time.ts';
 import { whyNotWritten, type Data, type Deleted, type Entry, type FieldDef, type Person, type PersonSave, type Save, type Store, type Timed, type Token, type TypeRecord, type Writer, type Waiting, type WaitingPlace } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
@@ -1731,6 +1731,16 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     });
   }
 
+  // Others that go out need this one there first, and nobody's at a desk when they don't.
+  function shownNeeded(type: TypeRecord, entry: Entry, seen: SeenTime, those: readonly Timed[], typed?: string): Html {
+    const rows = those.map(({ id, type: key, due }) => {
+      const kind = store.getType(key)!;
+      return { id, type: key, name: entryName(store, kind, withWaiting(kind, entryOrNew(kind, id)!), 'every'), due: new Date(due) };
+    });
+    const when = typed === undefined ? undefined : { typed, at: momentOf(dayTimeFrom(typed)) };
+    return neededPage(type, entry.id, entryName(store, type, withWaiting(type, entry), 'every'), new Date(store.getTimed(entry.id)!.due), seen, rows, when);
+  }
+
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/time', EDITOR, async (request, reply) => {
     const found = publishableAt(request, reply);
     if (!found) return reply;
@@ -1757,12 +1767,13 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     if (typed.trim() === '') return ask({ wrong: 'Pick a day and a time.' });
     if (!isDayTime(when)) return ask({ wrong: `"${cut(typed.trim(), 80)}" isn't a day and a time. Write it like 2026-12-24 06:00.` });
     const now = new Date();
-    const result = setTime(store, type.key, entry.id, when, seen, writerOf(request), now);
+    const result = setTime(store, type.key, entry.id, when, seen, writerOf(request), now, sent.getAll('told'));
     if (result.ok) return reply.redirect(`${own}?back=timeSet`, 303);
     if (result.reason === 'passed' || result.reason === 'too-far') {
       return ask({ wrong: result.reason === 'passed' ? `That time has passed. ${clockLine(now)}` : "That's too far off. Pick an earlier day." });
     }
     if (result.reason === 'nothing-waiting') return reply.redirect(wentOut(type, entry.id, seen) ?? own, 303);
+    if (result.reason === 'needed') return sendHtml(reply, 422, shownNeeded(type, entry, seen, result.those, typed));
     const there = seenNow(type, entry.id);
     if (result.reason === 'stale' && there.entry === seen.entry && there.waiting === seen.waiting && there.unpublished === seen.unpublished) {
       // Only the time is another one. A second press of the same is no news.
@@ -1780,8 +1791,11 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const found = publishableAt(request, reply);
     if (!found) return reply;
     const { type, entry, own } = found;
-    const seen = askedAbout(formOf(request));
-    if (seen.n !== undefined && takeTimeOff(store, entry.id, seen.n)) return reply.redirect(`${own}?back=timeOff`, 303);
+    const sent = formOf(request);
+    const seen = askedAbout(sent);
+    const result = seen.n === undefined ? undefined : takeTimeOff(store, entry.id, seen.n, sent.getAll('told'));
+    if (result?.ok) return reply.redirect(`${own}?back=timeOff`, 303);
+    if (result?.reason === 'needed') return sendHtml(reply, 422, shownNeeded(type, entry, seen, result.those));
     const timed = store.getTimed(entry.id);
     // It's off already, by a second press or somebody else, or it went out.
     if (!timed) return reply.redirect(wentOut(type, entry.id, seen) ?? `${own}?back=timeOff`, 303);

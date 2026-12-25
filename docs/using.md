@@ -64,6 +64,9 @@ Until then the entry's page says when it goes and who set it. What anybody saves
 **Change the time** and **Take the time off** are there too, and **Publish** asks whether it should go now instead. **Unpublish**,
 and throwing the changes away, take the time off.
 
+Something new can point at something else that's new, like a first story by a new writer. Give both a time, the writer's the same or
+earlier, and the writer goes first. If you take the writer's time off, or move it past the story's, you're told first that the story won't go.
+
 Pressing **Publish later** already says no to what couldn't be published, like a required box that's empty. If something gets in the way after
 that, the page says that it won't go out as it is. At the time nothing goes out then, not even a part, and it isn't tried again: the
 page says why until somebody presses **Publish** or picks a new time. If sallimmang was off, it goes out when it's started, and the page says when that was.
