@@ -579,7 +579,7 @@ test('a paste of blocks arrives as those blocks, whatever was selected, and one 
   const src = await page.getAttribute('script[src$="/box.js"]', 'src');
   const marks = () =>
     page.evaluate(`(async () => {
-      const [{ blocksIn }, { writeRich }] = await Promise.all(['box', 'rich-text'].map((name) => import(${JSON.stringify(src)}.replace('box', name))));
+      const [{ blocksIn }, { writeRich }] = await Promise.all(['read-html', 'rich-text'].map((name) => import(${JSON.stringify(src)}.replace('box', name))));
       return writeRich(blocksIn(document.querySelector('.box')));
     })()`);
   const two = '<p>x</p><p><u>y</u></p>';

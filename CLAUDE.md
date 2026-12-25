@@ -153,9 +153,9 @@ These hurt to change once somebody has data. Changing one takes an issue and a s
 - HTML goes through the one escaping template helper. No string concatenation into markup.
 - The admin works without a script. An entry form may run ours, and so may the form over a list and the page that
   asks when an entry goes out. No other page has any:
-  `src/box.ts` (#209) makes a box with buttons out of the plain one for formatted text, with `rich-text.ts` itself in the
-  browser, `src/calendar.ts` (#238) puts a calendar under a date box, wherever there is one, and `src/names.ts` puts a box to type a name in
-  where there are many to pick from. `src/served` is those files
+  `src/box.ts` (#209) makes a box with buttons out of the plain one for formatted text, with `rich-text.ts` and
+  `read-html.ts` themselves in the browser, `src/calendar.ts` (#238) puts a calendar under a date box, wherever there is
+  one, and `src/names.ts` puts a box to type a name in where there are many to pick from. `src/served` is those files
   with their types taken off: after a change to one, run `node src/script.ts`, a test says so. What the browser's editing
   makes in the box is never trusted, `blocksIn` reads whatever it is.
 - `test/browser` walks the admin in the installed Google Chrome (`npm run test:browser`), only for what a browser
