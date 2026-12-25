@@ -95,3 +95,14 @@ test('one line changed in a long text is listed as a change, not as most of it',
   assert.match(out, /Ben changed 1 line/);
   assert.match(out, /Paragraph 1000 has other words/);
 });
+
+test("one they took out and yours reworded is said, and not when yours took it out too", () => {
+  const start = text(lines);
+  const theirs = text(lines.filter((_, i) => i !== 3));
+  const reworded = text(lines.map((line, i) => (i === 3 ? 'Line 4 is here, with the new figures' : line)));
+  const out = shown(changesHtml({ rich: false, theirs, yours: reworded, start, who: 'Ben' }))!;
+  assert.match(out, /Ben changed 1 line</);
+  assert.match(out, /Ben took out “Line 4 is here”<p><b>You changed this one too\.<\/b>/);
+  const outToo = text(lines.filter((_, i) => i !== 3 && i !== 8));
+  assert.match(shown(changesHtml({ rich: false, theirs, yours: outToo, start, who: 'Ben' }))!, /Everything Ben changed is in yours already\./);
+});

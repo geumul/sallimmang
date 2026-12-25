@@ -1118,7 +1118,7 @@ ${
                 theirs: valuesOf(type, entry).get(field.key) ?? '',
                 yours: value,
                 start: startOf(store, type, entry, field.key, form.marks?.get(field.key)),
-                who: form.clash?.by === undefined ? undefined : form.clash.by === 'you' ? 'You' : form.clash.by.name,
+                who: form.clash?.by === undefined ? undefined : form.clash.by === 'you' ? 'You' : `${form.clash.by.name.charAt(0).toUpperCase()}${form.clash.by.name.slice(1)}`,
               });
         // The mark of what was shown as theirs, sent back as k_<key>: a box still holding it is theirs, not a change of ours.
         // It goes along with every page that hands the form back, a refusal too.

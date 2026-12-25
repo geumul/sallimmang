@@ -352,7 +352,7 @@ test('a long text clash lists what they changed that mine didn’t, and not what
   const res = await send('POST', `${URL}${id}`, save(form, { title: 'Monza', steps: mine, cook_time: '5' }));
 
   assert.equal(res.statusCode, 422);
-  assert.match(res.body, /changed 1 line/);
+  assert.match(res.body, /<h3>Someone changed 1 line<\/h3>/);
   assert.match(res.body, /Step 5 changed by them/);
   assert.match(res.body, /After “Step 4 as it was”/);
   assert.doesNotMatch(res.body, /<li><p>[^<]*<\/p><p>Step 10 changed by me/, 'my own change is not listed');

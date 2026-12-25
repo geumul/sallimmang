@@ -9,6 +9,8 @@ const MOST = 10;
 // The LCS table is n*m cells; past this the comparison isn't worth making, and the screen says "most of it".
 const TABLE_LIMIT = 4_000_000;
 
+const TOO = html`<b>You changed this one too.</b>`;
+
 type Unit = { key: string; words: string; block?: Block; line?: string };
 
 const spansText = (spans: readonly Span[]): string => spans.map((span) => span.text).join('');
@@ -145,8 +147,17 @@ export function changesHtml({
   const startUnits = start === undefined ? undefined : unitsOf(start, rich).units;
   const changes = startUnits === undefined ? theirUnits.units.map((unit, at) => ({ kind: 'added' as const, at, unit })) : changesFrom(startUnits, theirUnits.units);
   if (changes === undefined) return html`<p>${name} changed most of it. Read theirs below.</p>`;
+  // One they took out and yours has reworded: picking Yours puts it back, so it has to be said. If yours took it out too, there's
+  // nothing to say.
+  const reworded = new Set<Unit>();
+  if (startUnits !== undefined && changes.some((change) => change.kind === 'removed' && !yoursKeys.has(change.old!.key))) {
+    const mine = changesFrom(startUnits, yourUnits.units);
+    // Too much to compare: rather say one too many than none.
+    if (mine === undefined) for (const unit of startUnits) reworded.add(unit);
+    else for (const change of mine) if (change.kind === 'changed') reworded.add(change.old!);
+  }
   const kept = changes.filter((change) => {
-    if (change.kind === 'removed') return yoursKeys.has(change.old!.key);
+    if (change.kind === 'removed') return yoursKeys.has(change.old!.key) || reworded.has(change.old!);
     return !yoursKeys.has(change.unit.key);
   });
 
@@ -161,8 +172,8 @@ export function changesHtml({
   }
   const heading = `${name} changed ${plural(kept.length)}`;
   return html`<div class="changes"><h3>${heading}</h3><ul role="list">${kept.map((change) => {
-    if (change.kind === 'removed') return html`<li>${name} took out “${shortOf(change.old!.words)}”</li>`;
-    const youToo = change.kind === 'changed' && !yoursKeys.has(change.old!.key);
+    const youToo = change.kind !== 'added' && !yoursKeys.has(change.old!.key);
+    if (change.kind === 'removed') return html`<li>${name} took out “${shortOf(change.old!.words)}”${youToo ? html`<p>${TOO}</p>` : ''}</li>`;
     return unitLine(change.unit, placeOf(change.at), youToo, theirUnits.plain);
   })}</ul></div>`;
 }
@@ -170,5 +181,5 @@ export function changesHtml({
 // One listed change: where it is, what it says as it is in theirs, and whether yours changed it too.
 function unitLine(unit: Unit, where: string, youToo: boolean | undefined, plain: boolean): Html {
   const content = plain || !unit.block ? html`<p>${unit.line ?? unit.words}</p>` : richHtml([unit.block]);
-  return html`<li><p class="where">${where}</p>${content}${youToo ? html`<p><b>You changed this one too.</b></p>` : ''}</li>`;
+  return html`<li><p class="where">${where}</p>${content}${youToo ? html`<p>${TOO}</p>` : ''}</li>`;
 }
