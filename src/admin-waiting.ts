@@ -22,7 +22,7 @@ export function waitingListPage(type: TypeRecord, rows: readonly WaitingRow[], t
 ${
   total === 0
     ? html`<p>Nothing is waiting to be published.</p>`
-    : html`<p class="quiet">${total} in all, ${timed ? "the ones that didn't go out first, then what's set to go out, then the rest, last changed first" : 'last changed first'}. Apps don't get these changes until somebody publishes them.</p>
+    : html`<p class="quiet">${total} in all, ${timed ? "the ones that didn't go out first, then what's set to go out, soonest first, then the rest, last changed first" : 'last changed first'}. Apps don't get these changes until somebody publishes them.</p>
 <ul class="rows" role="list">${rows.map(
         (row) => {
           const goes = timedRow(row.timed);
@@ -31,7 +31,7 @@ ${
         }</li>`;
         },
       )}</ul>
-${next === null ? '' : html`<p><a href="${waitingList(type.key)}&before=${next.before}&rank=${next.rank}">${next.rank > 0 ? 'More' : 'Older changes'}</a></p>`}`
+${next === null ? '' : html`<p><a href="${waitingList(type.key)}&before=${next.before}&rank=${next.rank}&tie=${next.tie}">${next.rank > 0 ? 'More' : 'Older changes'}</a></p>`}`
 }
 <p><a href="${list}">Back to all entries</a></p>`,
     true,

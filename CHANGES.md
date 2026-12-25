@@ -8,6 +8,7 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 File layout: 17. It's changed to when the new version first opens your file: a table for when entries were off the site is added, and
 nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.14.1 won't open it after.
 
+- What's set to go out is listed soonest first among the entries that aren't published, not last changed first.
 - On a type that lets people save without publishing, an entry's **Earlier saves** says each time it was unpublished: from when to when, and
   who did it. It starts with this version. One that's unpublished now is in it, what was off and is back isn't.
 - **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't

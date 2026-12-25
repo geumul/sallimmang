@@ -100,8 +100,8 @@ export type Timed = {
   refused?: { at: string; reason: string; keys: string[] };
 };
 
-// Where a page of what's waiting ended: how far up its kind is, and the version of the last one.
-export type WaitingPlace = { rank: number; before: number };
+// Where a page of what's waiting ended: how far up its kind is, and what the last one was sorted by in it.
+export type WaitingPlace = { rank: number; before: number; tie: number };
 
 // One save for Writing's "You saved last" (#240): an entry, or what's waiting on one. `counter` is the save counter, so newer is bigger.
 export type RecentSave = { id: string; type: string; at: string; by: Writer | null; counter: number };
@@ -1201,21 +1201,28 @@ export class Store {
     return row.n;
   }
 
-  // What's waiting: first what couldn't go out at its time (#225), then what's set to go out, then the rest, in each the last saved
-  // first. `after` is the `next` of the page before. Only the numbers are sorted, not what's typed.
+  // What's waiting: first what couldn't go out at its time (#225), then what's set to go out, the first to go first (#397), then
+  // the rest. The first and last of those are the last saved first. `after` is the `next` of the page before. Only the numbers are sorted, not what's typed.
   listWaiting(type: string, options: { limit: number; after?: WaitingPlace }): { waiting: Waiting[]; next: WaitingPlace | null } {
+    // Sorted highest first, so a time is taken from a number past any it could be. `tie` puts the ones for the same time in
+    // the order they were set, which is the order they go.
     const rows = this.#db
       .prepare(
-        'SELECT waiting.*, place.rank AS rank FROM (' +
-          'SELECT w.n AS n, w.version AS version, CASE WHEN t.refused IS NOT NULL THEN 2 WHEN t.n IS NOT NULL AND t.late IS NULL THEN 1 ELSE 0 END AS rank ' +
+        'SELECT waiting.*, place.rank AS rank, place.sort AS sort, place.tie AS tie FROM (' +
+          'SELECT n, rank, CASE rank WHEN 1 THEN 1000000000000 - unixepoch(due) ELSE version END AS sort, CASE rank WHEN 1 THEN 1000000000000 - timed ELSE 0 END AS tie FROM (' +
+          'SELECT w.n AS n, w.version AS version, t.n AS timed, t.due AS due, CASE WHEN t.refused IS NOT NULL THEN 2 WHEN t.n IS NOT NULL AND t.late IS NULL THEN 1 ELSE 0 END AS rank ' +
           'FROM waiting AS w LEFT JOIN timed AS t ON t.entry = w.entry WHERE w.type = ?1 AND w.thrown IS NULL ' +
           'AND (w.new = 1 OR EXISTS (SELECT 1 FROM entry WHERE entry.id = w.entry))' +
-          ') AS place JOIN waiting ON waiting.n = place.n WHERE (place.rank, place.version) < (?2, ?3) ORDER BY place.rank DESC, place.version DESC LIMIT ?4',
+          ')) AS place JOIN waiting ON waiting.n = place.n WHERE (place.rank, place.sort, place.tie) < (?2, ?3, ?4) ORDER BY place.rank DESC, place.sort DESC, place.tie DESC LIMIT ?5',
       )
-      .all(type, options.after?.rank ?? 2, options.after?.before ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as (WaitingRow & { rank: number })[];
+      .all(type, options.after?.rank ?? 2, options.after?.before ?? Number.MAX_SAFE_INTEGER, options.after?.tie ?? Number.MAX_SAFE_INTEGER, options.limit + 1) as (WaitingRow & {
+      rank: number;
+      sort: number;
+      tie: number;
+    })[];
     const shown = rows.slice(0, options.limit);
     const last = shown.at(-1);
-    return { waiting: shown.map((row) => this.#toWaiting(row)), next: rows.length > options.limit && last ? { rank: last.rank, before: last.version } : null };
+    return { waiting: shown.map((row) => this.#toWaiting(row)), next: rows.length > options.limit && last ? { rank: last.rank, before: last.sort, tie: last.tie } : null };
   }
 
   // The newest changes waiting, of every type that publishes, the last changed first (#240's Writing page). Same rows as
