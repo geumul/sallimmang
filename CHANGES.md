@@ -18,6 +18,8 @@ nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, 
   written that way, like a raised `2.5`, is said under the text, so you can check it. Search finds `km²` when you type `km2`.
 - An entry that didn't go out at its time has **Take the time off** too, so one you've decided to hold stops being listed as
   not gone out.
+- When two people changed one long text, the screen lists only what the other person changed that yours doesn't have, and where it is.
+  Nothing else on it changes, and nothing is saved until somebody picks.
 
 ## 0.14.1
 
