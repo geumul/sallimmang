@@ -614,8 +614,8 @@ function dataOf(body: Record<string, unknown>, allowed: string[]): unknown {
 
 const UNREAD = {
   'too-deep': `This HTML has tags inside each other more than ${MOST_NESTED} deep, so it can't be read. Look for tags that are opened again and again and never closed.`,
-  'too-many': `This HTML has more than ${MOST_TAGS.toLocaleString('en')} tags in it, so it can't be read. Send one article at a time.`,
-  'too-long': "This HTML has a tag with a lot written in it that's never closed, so it comes back in every paragraph and it can't be read. Close it, or take out what's in it, like a long style.",
+  'too-many': `This HTML has more than ${MOST_TAGS.toLocaleString('en')} tags or lines in it, so it can't be read. Send one article at a time.`,
+  'too-long': "This HTML has a tag with a lot written in it, like a long style or a long address, and it's there again for every line it goes around, so it can't be read. Close the tag, or take out what's in it.",
 };
 
 // What's sent to be made into formatted text. A name that was ignored could be given a meaning later.

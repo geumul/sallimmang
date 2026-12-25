@@ -286,8 +286,9 @@ function lookOf(element: PartElement, tag: string, look: Look, left: Left | unde
     else if (left && element.textContent?.trim()) left.inside++;
   }
   if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || line.includes('line-through')) now.crossed = true;
-  if (left && !look.under && now.link === undefined && tag !== 'A' && (tag === 'U' || line.includes('underline')) && element.textContent?.trim()) {
-    left.underlined++;
+  if (left && !look.under && now.link === undefined && tag !== 'A' && (tag === 'U' || line.includes('underline'))) {
+    if (element.textContent?.trim()) left.underlined++;
+    // With no words in it there are none further in either, so nobody has to look again.
     now.under = true;
   }
   return now;

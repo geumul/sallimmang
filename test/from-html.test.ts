@@ -91,6 +91,15 @@ test('HTML that would take the server down is refused', () => {
   assert.deepEqual(fromHtml(megabyte('<p>x', `<p><b style="${'a:b;'.repeat(50_000)}">`)), { ok: false, reason: 'too-long' });
   const many = Array.from({ length: 50 }, (_, i) => `a${i}`).join(' ');
   assert.deepEqual(fromHtml(`<p>${Array.from({ length: 480 }, (_, i) => `<b c=${i} ${many}>`).join('')}${'<p>x'.repeat(200)}`), { ok: false, reason: 'too-long' });
+  // Each line is a piece of its own, and has the address of the link it's in.
+  assert.deepEqual(fromHtml(megabyte('a\n\n'), { newlines: true }), { ok: false, reason: 'too-many' });
+  assert.deepEqual(fromHtml(megabyte('a\n\n', '<pre>')), { ok: false, reason: 'too-many' });
+  const address = `https://a.example/${'p'.repeat(400_000)}`;
+  assert.deepEqual(fromHtml(`<a href="${address}">${'a\n\n'.repeat(1000)}`, { newlines: true }), { ok: false, reason: 'too-long' });
+  assert.deepEqual(fromHtml(`<a href="${address}">${'a<b>b</b>'.repeat(40_000)}`), { ok: false, reason: 'too-long' });
+  // And where the article was is read again for each link.
+  for (const link of ['<a href="/x">a</a>', '<a href="x">a</a>']) assert.deepEqual(fromHtml(link.repeat(25_000), { site: address }), { ok: false, reason: 'too-long' });
+  assert.equal(fromHtml('<a href="/x">a</a>'.repeat(5000), { site: 'https://old.example/2024/05/storm' }).ok, true);
   assert.equal(fromHtml('<div>'.repeat(490) + 'x').ok, true);
 });
 

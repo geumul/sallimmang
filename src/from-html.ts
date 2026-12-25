@@ -3,7 +3,7 @@
 
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { addressOf, blocksIn, nothingLeft, type Left, type Part, type PartElement } from './read-html.ts';
-import { richToKeep, writeRich } from './rich-text.ts';
+import { richToKeep, writeRich, type Block } from './rich-text.ts';
 
 // What the text can't hold, as a script is told. These are for good (rule 13).
 export type Kind = 'blank_line' | 'picture' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'comment' | 'deleted_word';
@@ -30,10 +30,11 @@ export type FromHtml =
   | { ok: false; reason: No };
 
 // What reads it calls itself for what's inside, and a few letters can make a parser write the same tags again for every paragraph.
-// No article comes near either.
+// So what each step hands to the next has a limit: the parser's tags, and then the lines that are made of them. No article comes near any.
 export const MOST_NESTED = 500;
+// Of tags, and of lines.
 export const MOST_TAGS = 100_000;
-// In what's written inside the tags, each time one is made. Four times all that a script can send.
+// In what's written inside the tags, each time it's there again. Four times all that a script can send.
 const MOST_LETTERS = 4_000_000;
 
 class TooMuch extends Error {
@@ -47,7 +48,9 @@ class TooMuch extends Error {
 // The text, and what it can't hold. By itself, so that a test can hold it against a browser's.
 export function readHtml(html: string, { site, newlines }: How = {}): { text: string; left: Left } {
   const left = nothingLeft();
-  return { text: writeRich(blocksIn(bodyOf(html, site), left, newlines)), left };
+  const blocks = blocksIn(bodyOf(html, site), left, newlines);
+  notTooMuch(blocks);
+  return { text: writeRich(blocks), left };
 }
 
 export function fromHtml(html: string, how?: How): FromHtml {
@@ -66,6 +69,25 @@ export function fromHtml(html: string, how?: How): FromHtml {
   return { ok: true, text: kept.text, lost: [...counts].flatMap(([kind, count]) => (count > 0 ? [{ kind, count }] : [])) };
 }
 
+// Each line is a piece of its own from here on, and one in a link has the whole address again.
+function notTooMuch(blocks: readonly Block[]): void {
+  let lines = 0;
+  let letters = 0;
+  for (const block of blocks) {
+    // Nothing that's read from HTML is a picture.
+    if (block.kind === 'picture') continue;
+    const texts = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
+    for (const { text, link } of texts.flat()) {
+      let own = 1;
+      for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) own++;
+      lines += own - 1;
+      letters += own * (link?.length ?? 0);
+      if (lines > MOST_TAGS) throw new TooMuch('too-many');
+      if (letters > MOST_LETTERS) throw new TooMuch('too-long');
+    }
+  }
+}
+
 function bodyOf(html: string, site: string | undefined): StandIn {
   let deep = 0;
   let tags = 0;
@@ -80,6 +102,8 @@ function bodyOf(html: string, site: string | undefined): StandIn {
       if (++tags > MOST_TAGS) throw new TooMuch('too-many');
       // A tag that isn't closed is made again in every paragraph after it, with all that's in it.
       for (const { name, value } of made[2]) letters += name.length + value.length;
+      // Where the article was is read again for every link.
+      if (site !== undefined && made[0] === 'a') letters += site.length;
       if (letters > MOST_LETTERS) throw new TooMuch('too-long');
       return defaultTreeAdapter.createElement(...made);
     },

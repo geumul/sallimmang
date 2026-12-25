@@ -1627,11 +1627,11 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **A long tag that is never closed**
 
-> This HTML has a tag with a lot written in it that's never closed, so it comes back in every paragraph and it can't be read. Close it, or take out what's in it, like a long style.
+> This HTML has a tag with a lot written in it, like a long style or a long address, and it's there again for every line it goes around, so it can't be read. Close the tag, or take out what's in it.
 
 **Too many tags**
 
-> This HTML has more than 100,000 tags in it, so it can't be read. Send one article at a time.
+> This HTML has more than 100,000 tags or lines in it, so it can't be read. Send one article at a time.
 
 ## Picture addresses
 
