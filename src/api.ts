@@ -279,12 +279,7 @@ export async function api(app: FastifyInstance, { store, url }: { store: Store; 
     const { html, ...how } = articleOf(bodyOf(request));
     const made = fromHtml(html, how);
     if (made.ok) return { text: made.text, lost: made.lost };
-    throw new ApiError(
-      422,
-      made.reason === 'too-deep'
-        ? `This HTML has tags inside each other more than ${MOST_NESTED} deep, so it can't be read. Look for tags that are opened again and again and never closed.`
-        : `This HTML has more than ${MOST_TAGS.toLocaleString('en')} tags in it, so it can't be read. Send one article at a time.`,
-    );
+    throw new ApiError(422, UNREAD[made.reason]);
   });
 
   app.patch<{ Params: EntryParams }>('/types/:type/entries/:id', async (request) => {
@@ -616,6 +611,12 @@ function dataOf(body: Record<string, unknown>, allowed: string[]): unknown {
   }
   return body.data;
 }
+
+const UNREAD = {
+  'too-deep': `This HTML has tags inside each other more than ${MOST_NESTED} deep, so it can't be read. Look for tags that are opened again and again and never closed.`,
+  'too-many': `This HTML has more than ${MOST_TAGS.toLocaleString('en')} tags in it, so it can't be read. Send one article at a time.`,
+  'too-long': "This HTML has a tag with a lot written in it that's never closed, so it comes back in every paragraph and it can't be read. Close it, or take out what's in it, like a long style.",
+};
 
 // What's sent to be made into formatted text. A name that was ignored could be given a meaning later.
 function articleOf(body: Record<string, unknown>): { html: string } & How {

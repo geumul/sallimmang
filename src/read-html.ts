@@ -220,7 +220,7 @@ export function blocksIn(root: Part, left?: Left, newlines = false): Block[] {
             blocksIn(cell, left, newlines).flatMap(linesIn).forEach((line, n) => {
               // Two paragraphs in a cell are two words apart, not one word.
               if (n > 0 && !/\s$/.test(into?.at(-1)?.text ?? ' ')) into!.push({ text: ' ' });
-              for (const { text } of line) (into ??= start()).push({ text });
+              (into ??= start()).push({ text: line });
             });
           });
         }
@@ -262,11 +262,12 @@ function rowsOf(table: PartElement): PartElement[] {
   return [...table.children].flatMap((part) => (part.nodeName === 'TR' || part.nodeName === 'CAPTION' ? [part] : part.nodeName === 'TABLE' ? [] : rowsOf(part)));
 }
 
-function linesIn(block: Block): Span[][] {
+// Each line as one piece, or a table in a table in a table passes every piece on again.
+function linesIn(block: Block): string[] {
   // Nothing that's read from a browser is a picture.
   if (block.kind === 'picture') return [];
   const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
-  return lines.map((line) => line.map(({ text }) => ({ text: text.replaceAll('\n', ' ') })));
+  return lines.map((line) => line.map(({ text }) => text).join('').replaceAll('\n', ' '));
 }
 
 function lookOf(element: PartElement, tag: string, look: Look, left: Left | undefined): Look {

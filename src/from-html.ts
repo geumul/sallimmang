@@ -24,18 +24,21 @@ const KINDS: Record<keyof Left, Kind> = {
 // `site` is where the article was, so that a link like /2024/05/storm goes somewhere. With `newlines` they count, as in blocksIn.
 export type How = { site?: string | undefined; newlines?: boolean | undefined };
 
+type No = 'too-deep' | 'too-many' | 'too-long';
 export type FromHtml =
   | { ok: true; text: string | null; lost: { kind: Kind; count: number }[] }
-  | { ok: false; reason: 'too-deep' | 'too-many' };
+  | { ok: false; reason: No };
 
 // What reads it calls itself for what's inside, and a few letters can make a parser write the same tags again for every paragraph.
 // No article comes near either.
 export const MOST_NESTED = 500;
 export const MOST_TAGS = 100_000;
+// In what's written inside the tags, each time one is made. Four times all that a script can send.
+const MOST_LETTERS = 4_000_000;
 
 class TooMuch extends Error {
-  readonly reason: 'too-deep' | 'too-many';
-  constructor(reason: 'too-deep' | 'too-many') {
+  readonly reason: No;
+  constructor(reason: No) {
     super(reason);
     this.reason = reason;
   }
@@ -66,11 +69,19 @@ export function fromHtml(html: string, how?: How): FromHtml {
 function bodyOf(html: string, site: string | undefined): StandIn {
   let deep = 0;
   let tags = 0;
+  let letters = 0;
   const treeAdapter = {
     ...defaultTreeAdapter,
     onItemPush: () => {
       if (++deep > MOST_NESTED) throw new TooMuch('too-deep');
+    },
+    // Every one, also a <br>, which is never open.
+    createElement: (...made: Parameters<typeof defaultTreeAdapter.createElement>) => {
       if (++tags > MOST_TAGS) throw new TooMuch('too-many');
+      // A tag that isn't closed is made again in every paragraph after it, with all that's in it.
+      for (const { name, value } of made[2]) letters += name.length + value.length;
+      if (letters > MOST_LETTERS) throw new TooMuch('too-long');
+      return defaultTreeAdapter.createElement(...made);
     },
     onItemPop: () => {
       deep--;

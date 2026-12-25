@@ -1079,6 +1079,7 @@ async function collect(t: TestContext): Promise<string> {
     say('A site that is not a whole address', await html({ html: '<p>Soup</p>', site: 'www.example.com' }));
     say('Newlines that are neither true nor false', await html({ html: 'Soup', newlines: 'yes' }));
     say('Tags too deep in each other', await html({ html: '<div>'.repeat(600) }));
+    say('A long tag that is never closed', await html({ html: `<b style="${'color:red;'.repeat(5000)}">${'<p>x'.repeat(100)}` }));
     say('Too many tags', await html({ html: '<p>x'.repeat(100_001) }));
   }
 
