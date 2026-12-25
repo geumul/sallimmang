@@ -55,7 +55,7 @@ export function timeLines(own: string, time: TimeShown, seen: SeenTime): Html {
       : time.how === 'stuck'
         ? time.clash
           ? html`This won't go out ${at}: ${changed} Press Publish later to pick which to keep.`
-          : html`As it is, this won't go out ${at}. ${wrong} Put that right and save before then, and it goes out.`
+          : html`As it is, this won't go out ${at}. ${wrong} Put that right before then, and it goes out.`
         : html`Goes out ${at}, by sallimmang's clock.${time.by === undefined ? '' : ` Set by ${time.by}.`} Whatever is saved here by then goes with it.`;
   return html`${time.how === 'going' ? html`<p>${line}</p>` : missed(line)}
 <form method="post" action="${own}/time/off">

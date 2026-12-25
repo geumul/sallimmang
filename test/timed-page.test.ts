@@ -241,7 +241,7 @@ test('one that can’t go is said before the time: what to fix, or which to pick
   const set = await timed();
   const emptied = await press(set.page, 'save', { f_title: '' });
   assert.equal(said(emptied.page), 'Saved, not published.');
-  assert.match(words(emptied.page), new RegExp(`As it is, this won't go out ${SIX}\\. .*Title.* Put that right and save before then, and it goes out\\. Change the time`));
+  assert.match(words(emptied.page), new RegExp(`As it is, this won't go out ${SIX}\\. .*Title.* Put that right before then, and it goes out\\. Change the time`));
   assert.match(emptied.page, /<div class="missed"><p>As it is/);
   assert.doesNotMatch(emptied.page, LATER);
   const fixed = await press(emptied.page, 'save', { f_title: 'Gale' });
