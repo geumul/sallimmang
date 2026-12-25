@@ -181,12 +181,15 @@ for (const release of releases) {
       assert.equal(by && typeof by === 'object' && 'person' in by && by.name, unpublished.by, 'it still says who unpublished');
       assert.equal(mark(admins).by, null, 'or that the admin did');
       assert.match(mark(off).at, /^\d{4}-\d\d-\d\dT/, 'and when');
+      // Off when the file got this layout, so that's written down (#369).
+      assert.deepEqual(store.listTakenOff(off), [{ at: mark(off).at, by, deleted: false }]);
       const picked = async () => (await app.inject({ url: `/api/types/story/entries/${after}`, headers: { authorization: 'Bearer slm_release_every' } })).json().data.follows as unknown;
       assert.equal((await app.inject({ url: unpublished.photo.url })).statusCode, 404, 'a picture of what was unpublished');
       assert.equal(await picked(), null);
       for (const id of [off, admins]) {
         assert.ok(publish(store, 'story', id, { waiting: store.getWaiting('story', id)?.version ?? 0, entry: store.getEntry('story', id)!.version, unpublished: mark(id).n }).ok);
         assert.equal(store.getUnpublished(id), undefined);
+        assert.ok(store.listTakenOff(id)[0]!.back);
       }
       assert.equal(await picked(), off);
       assert.equal(store.getEntry('story', admins)!.data.title, 'Down too, fixed');
