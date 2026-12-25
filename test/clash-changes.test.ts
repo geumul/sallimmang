@@ -106,3 +106,23 @@ test("one they took out and yours reworded is said, and not when yours took it o
   const outToo = text(lines.filter((_, i) => i !== 3 && i !== 8));
   assert.match(shown(changesHtml({ rich: false, theirs, yours: outToo, start, who: 'Ben' }))!, /Everything Ben changed is in yours already\./);
 });
+
+test('a change right after a paragraph yours reworded is not said to be at the start', () => {
+  const start = text(lines);
+  const theirs = text(lines.map((line, i) => (i === 1 ? 'Line 2 is theirs' : line)));
+  const yours = text(lines.map((line, i) => (i === 0 ? 'Line 1 is mine' : line)));
+  const out = shown(changesHtml({ rich: false, theirs, yours, start, who: 'Ben' }))!;
+  assert.match(out, /After “Line 1 is here”/);
+  assert.doesNotMatch(out, /At the start/);
+});
+
+test('another of a line that is already in the text once is not said to be in yours', () => {
+  const start = text([...lines.slice(0, 3), '* * *', ...lines.slice(3)]);
+  const theirs = text([...lines.slice(0, 3), '* * *', ...lines.slice(3, 8), '* * *', ...lines.slice(8)]);
+  const out = shown(changesHtml({ rich: false, theirs, yours: start, start, who: 'Ben' }))!;
+  assert.match(out, /Ben changed 1 line</);
+  assert.match(out, /After “Line 8 is here”/);
+  assert.match(shown(changesHtml({ rich: false, theirs, yours: theirs, start, who: 'Ben' }))!, /Everything Ben changed is in yours already\./);
+  // Without the start save, only the one yours is short of.
+  assert.match(shown(changesHtml({ rich: false, theirs, yours: start, who: 'Ben' }))!, /1 line of theirs isn't in yours/);
+});
