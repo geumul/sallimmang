@@ -8,7 +8,7 @@
 
 import { setImmediate as breathe } from 'node:timers/promises';
 import { momentOf } from './day-time.ts';
-import { publish, type Refused, type Seen } from './publishing.ts';
+import { publish, SOME_TIME, type Refused, type Seen } from './publishing.ts';
 import { whyNotWritten, type Store, type Timed, type Writer } from './store.ts';
 
 const EVERY = 10_000;
@@ -20,7 +20,7 @@ export type SeenTime = Seen & { n?: number };
 
 // `when` is a day with a time as it's stored (day-time.ts), on this machine's clock. Kept as the moment that is: when the clocks change or the
 // server moves, it goes when it was meant to. It's refused if Publish would be, so nobody finds that out at six. A new entry it
-// points at that's set to go out by then is fine: that one goes first.
+// points at that goes out by then is fine: that one goes first. `told` is as for `takeTimeOff`.
 export function setTime(
   store: Store,
   typeKey: string,
@@ -29,7 +29,8 @@ export function setTime(
   seen: SeenTime,
   by: Writer | null = null,
   now = new Date(),
-): { ok: true; timed: Timed } | Refused | { ok: false; reason: 'passed' } | { ok: false; reason: 'too-far' } {
+  told: readonly string[] = [],
+): { ok: true; timed: Timed } | Refused | { ok: false; reason: 'passed' } | { ok: false; reason: 'too-far' } | Needed {
   return store.transaction(() => {
     const due = momentOf(when);
     if (due <= now) return { ok: false, reason: 'passed' };
@@ -38,19 +39,64 @@ export function setTime(
     const result = publish(store, typeKey, id, seen, by, { by: due.toISOString() });
     if (!result.ok) return result;
     if (store.getTimed(id)?.n !== seen.n) return { ok: false, reason: 'stale' };
+    const needed = neededBy(store, typeKey, id, told, due.toISOString());
+    if (needed) return needed;
     store.putTimed({ id, type: typeKey, due: due.toISOString(), by });
     return { ok: true, timed: store.getTimed(id)! };
   });
 }
 
-// What waits goes on waiting. Also how a no is put away. False if the time isn't the one the page showed any more.
-export function takeTimeOff(store: Store, id: string, n: number): boolean {
+// What waits goes on waiting. Also how a no is put away. `stale` if the time isn't the one the page showed any more. `told` are the
+// ones that somebody has read won't go out after this.
+export function takeTimeOff(store: Store, id: string, n: number, told: readonly string[] = []): { ok: true } | { ok: false; reason: 'stale' } | Needed {
   return store.transaction(() => {
-    if (store.getTimed(id)?.n !== n) return false;
+    const timed = store.getTimed(id);
+    if (timed?.n !== n) return { ok: false, reason: 'stale' };
+    const needed = neededBy(store, timed.type, id, told);
+    if (needed) return needed;
     store.removeTimed(id);
-    return true;
+    return { ok: true };
   });
 }
+
+// Others go out only if this one does: a story by a writer who's new too. `those` are all of them, the first to go first.
+export type Needed = { ok: false; reason: 'needed'; those: Timed[] };
+
+// The ones that go out as things are now, and wouldn't if this one went at `due`, or not at all. Undefined if there are none, or
+// all of them are in `told`. Publish says which, and what one of these is needed for in turn is looked at too.
+function neededBy(store: Store, type: string, id: string, told: readonly string[], due?: string): Needed | undefined {
+  // What's published already can be pointed at whenever it goes. And with no time on this one yet, what needs it can't go as things are.
+  if (!store.getTimed(id) || !store.getWaiting(type, id)?.isNew) return undefined;
+  const all = new Map(store.dueBy(SOME_TIME).map((timed) => [timed.id, timed]));
+  const needing = new Map<string, Timed[]>();
+  for (const timed of all.values()) {
+    for (const target of pointsAt(store, timed, all)) {
+      const those = needing.get(target.id);
+      if (those) those.push(timed);
+      else needing.set(target.id, [timed]);
+    }
+  }
+  const those = new Map<string, Timed>();
+  const left = [id];
+  while (left.length > 0) {
+    for (const timed of needing.get(left.pop()!) ?? []) {
+      if (timed.id === id || those.has(timed.id)) continue;
+      const goes = (but?: { id: string; due?: string }) => publish(store, timed.type, timed.id, seenNow(store, timed), timed.by, { by: timed.due, but }).ok;
+      if (!goes() || goes({ id, due })) continue;
+      those.set(timed.id, timed);
+      left.push(timed.id);
+    }
+  }
+  if ([...those.keys()].every((one) => told.includes(one))) return undefined;
+  return { ok: false, reason: 'needed', those: [...those.values()].sort((a, b) => a.due.localeCompare(b.due) || a.n - b.n) };
+}
+
+// As if somebody had just looked at it.
+const seenNow = (store: Store, { id, type }: Timed): Seen => ({
+  waiting: store.getWaiting(type, id)?.version ?? 0,
+  entry: store.getEntry(type, id)?.version,
+  unpublished: store.getUnpublished(id)?.n,
+});
 
 // How it is with a time, for a page. `going`: it goes out then, as things are now. `stuck`: it won't, and `why` is Publish's no by now.
 // `due`: it should be out and isn't yet. `late`: it went out, at `late`. `refused`: it couldn't, and `why` is what's still in the way,
@@ -68,7 +114,7 @@ export function timeNow(store: Store, id: string, now = new Date()): TimeNow | u
   if (!timed) return undefined;
   if (timed.late) return { timed, how: 'late', late: timed.late };
   const { type, due } = timed;
-  const seen = { waiting: store.getWaiting(type, id)?.version ?? 0, entry: store.getEntry(type, id)?.version, unpublished: store.getUnpublished(id)?.n };
+  const seen = seenNow(store, timed);
   if (timed.refused) {
     const result = publish(store, type, id, seen, timed.by, {});
     return { timed, how: 'refused', keys: timed.refused.keys, ...(result.ok ? {} : { why: result }) };
@@ -87,8 +133,7 @@ function goOut(store: Store, { id, type, n }: Timed, now: Date): Came {
   return store.transaction((): Came => {
     const timed = store.getTimed(id);
     if (timed?.n !== n) return undefined;
-    const seen = { waiting: store.getWaiting(type, id)?.version ?? 0, entry: store.getEntry(type, id)?.version, unpublished: store.getUnpublished(id)?.n };
-    const result = publish(store, type, id, seen, timed.by);
+    const result = publish(store, type, id, seenNow(store, timed), timed.by);
     if (result.ok) {
       if (now.getTime() - Date.parse(timed.due) < LATE) return 'out';
       store.putTimed({ id, type, due: timed.due, by: timed.by, late: now.toISOString() });
@@ -101,7 +146,7 @@ function goOut(store: Store, { id, type, n }: Timed, now: Date): Came {
   });
 }
 
-// The ones that are due, were never out, and that this one points at.
+// The ones in `due` that were never out, and that this one points at.
 function pointsAt(store: Store, { id, type }: Timed, due: ReadonlyMap<string, Timed>): Timed[] {
   const data = store.getWaiting(type, id)?.data ?? {};
   return store.getType(type)!.fields.flatMap((field) => {

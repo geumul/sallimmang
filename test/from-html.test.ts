@@ -88,7 +88,7 @@ test('HTML that would take the server down is refused', () => {
   // A <br> is never open, and it's a tag like any other.
   assert.deepEqual(fromHtml(megabyte('<br>')), { ok: false, reason: 'too-many' });
   // What's in a tag that's never closed is there again in every paragraph: half a minute, and then the memory of 480 at once.
-  assert.deepEqual(fromHtml(megabyte('<p>x', `<b style="${'a:b;'.repeat(50_000)}">`)), { ok: false, reason: 'too-long' });
+  assert.deepEqual(fromHtml(megabyte('<p>x', `<p><b style="${'a:b;'.repeat(50_000)}">`)), { ok: false, reason: 'too-long' });
   const many = Array.from({ length: 50 }, (_, i) => `a${i}`).join(' ');
   assert.deepEqual(fromHtml(`<p>${Array.from({ length: 480 }, (_, i) => `<b c=${i} ${many}>`).join('')}${'<p>x'.repeat(200)}`), { ok: false, reason: 'too-long' });
   assert.equal(fromHtml('<div>'.repeat(490) + 'x').ok, true);

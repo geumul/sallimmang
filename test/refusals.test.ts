@@ -594,6 +594,9 @@ async function collect(t: TestContext): Promise<string> {
     say('Saving an entry somebody deleted in the meantime', await admin('POST', url, { form: { version: '2', f_title: 'Stew' } }));
     say('Opening an entry that was deleted', await admin('GET', url));
     say('A form with more than 1 MB of text', await admin('POST', '/admin/types/recipe/entries', { form: { f_title: 'x'.repeat(1_100_000) } }));
+    const twice = { id: '44444444-4444-4444-8444-444444444444', f_title: 'Harbuor' };
+    store.createEntry('recipe', { title: 'Harbuor' }, twice.id);
+    say('Back after adding an entry, something changed, and Add pressed again', await admin('POST', '/admin/types/recipe/entries', { form: { ...twice, f_title: 'Harbour' } }));
   }
 
 
@@ -1079,7 +1082,7 @@ async function collect(t: TestContext): Promise<string> {
     say('A site that is not a whole address', await html({ html: '<p>Soup</p>', site: 'www.example.com' }));
     say('Newlines that are neither true nor false', await html({ html: 'Soup', newlines: 'yes' }));
     say('Tags too deep in each other', await html({ html: '<div>'.repeat(600) }));
-    say('A long tag that is never closed', await html({ html: `<b style="${'color:red;'.repeat(5000)}">${'<p>x'.repeat(100)}` }));
+    say('A long tag that is never closed', await html({ html: `<p><b style="${'color:red;'.repeat(5000)}">${'<p>x'.repeat(100)}` }));
     say('Too many tags', await html({ html: '<p>x'.repeat(100_001) }));
   }
 

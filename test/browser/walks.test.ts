@@ -106,6 +106,10 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   const showing = new URLSearchParams({ w: String(showed.waiting), n: String(n) });
   const person0 = seeded.getType('person')!;
   seeded.updateType('person', { label: person0.label, fields: person0.fields, publishing: true });
+  // Somebody new, and what goes out only if they do.
+  const cookToo = must(addWaiting(seeded, 'person', { name: `Cook ${LONG}` })).id;
+  const needs = must(addWaiting(seeded, 'recipe', { title: `Needs ${LONG}`, cook: cookToo })).id;
+  for (const [type, id] of [['person', cookToo], ['recipe', needs]] as const) must(setTime(seeded, type, id, '9000-01-01T06:00', { waiting: seeded.getWaiting(type, id)!.version }));
   // As long as a name can be, and its link is looked at twice: by a stranger, and by who made it.
   const person = must(addPerson(seeded, { name: LONG.slice(0, 60), kind: 'owner' })).person;
   const link = `/admin/link/${makeLink(seeded, person.id, null)}`;
@@ -209,6 +213,11 @@ test('no admin page scrolls sideways on a phone', async (t) => {
   await press(page, 'Check these rows');
   await page.getByRole('button', { name: /^Publish 1 entry/ }).waitFor();
   await look('the paste preview');
+
+  await page.goto(`/admin/types/person/entries/${cookToo}`);
+  await press(page, 'Take the time off');
+  await page.getByRole('heading', { name: 'Take the time off?' }).waitFor();
+  await look('a time that others need');
 
   // The page with the link, and its box is where the keyboard is.
   await page.goto('/admin/people');
@@ -366,6 +375,8 @@ test('typing, leaving, Back, then leaving again still asks (#310)', async (t) =>
   answer = 'accept';
   await page.getByRole('link', { name: 'Back to entries' }).click();
   await until(async () => asked.length === 1);
+  // The answer isn't the next page yet, and Back before that has nothing to go back from.
+  await page.waitForURL(/\/admin\/types\/recipe\/entries$/);
   await back(page);
   await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
   answer = 'dismiss';

@@ -5,6 +5,15 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
+File layout: 16. Nothing changes from 0.14.0: the file opens as it did.
+
+- **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
+  hold, each kind with a count ([how](docs/api.md#bring-in-html)).
+- Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
+  Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
+
+## 0.14.0
+
 File layout: 16. It's changed to when the new version first opens your file: a table for the times that entries are set to go out
 is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.13.0
 won't open it after.
@@ -15,15 +24,13 @@ won't open it after.
   be published by then, it doesn't go, and its page says why.
 - **A script can add pictures**, to a picture field and to formatted text: it uploads the file with its token, then saves the entry
   that has it ([how](docs/api.md#upload-a-picture)). People at a form don't wait for more than one of a script's.
-- **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
-  hold, each kind with a count ([how](docs/api.md#bring-in-html)).
-- Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
-  Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
 - Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says
   who changed it and when. Before, you found out on pressing **Publish**.
 - A type's list of entries says how many are unpublished, and **Show them** lists those, the longest unpublished first.
+- On a new entry's page, going Back after saving, changing something and saving again made a second entry without a word. Now it
+  says which entry the page already made and saves nothing. Pressing the button once more adds the second one.
 
 ## 0.13.0
 
