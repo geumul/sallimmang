@@ -13,6 +13,7 @@ import {
   brokenPage,
   setupPage,
   writingPage,
+  type Undone,
   type WritingNote,
   loadTypesPage,
   loadTypesPreviewPage,
@@ -100,7 +101,8 @@ import { notPut, removeSavesPage, saveGonePage, savePage, savesListPage, type Ap
 import { createEntry, deleteEntry, deleteNewEntry, mergeEntry, pictureGone, restoreEntry, updateEntry, type Merged, type SentBox } from './entries.ts';
 import { markOf, valueMark } from './marks.ts';
 import { addPublished, addWaiting, bringBack, fixPublished, isTimed, publish, putBackWaiting, saveAndPublish, saveWaiting, throwAway, unpublish } from './publishing.ts';
-import { setTime, takeTimeOff, timeNow, type SeenTime } from './timed.ts';
+import type { RowTime } from './timed-words.ts';
+import { LATE, setTime, takeTimeOff, timeNow, type SeenTime } from './timed.ts';
 import { emptiedBy, publishAgainPage, unpublishedListPage, unpublishPage, type Off } from './admin-unpublish.ts';
 import { clockLine, publishNowPage, seenQuery, timePage, type TimeShown } from './admin-timed.ts';
 import { throwAwayPage, waitingListPage, type ThrownBox } from './admin-waiting.ts';
@@ -136,7 +138,7 @@ import {
 } from './people.ts';
 import { dayTimeAt, dayTimeFrom, dayTimeShown, isDayTime } from './day-time.ts';
 import { clockDayTime, personTime } from './person-time.ts';
-import { whyNotWritten, type Data, type Deleted, type Entry, type FieldDef, type Person, type PersonSave, type Save, type Store, type Token, type TypeRecord, type Writer, type Waiting } from './store.ts';
+import { whyNotWritten, type Data, type Deleted, type Entry, type FieldDef, type Person, type PersonSave, type Save, type Store, type Timed, type Token, type TypeRecord, type Writer, type Waiting, type WaitingPlace } from './store.ts';
 import { files, SCRIPT_MARK } from './script.ts';
 import { TAB_ICON } from './admin-icons.ts';
 import { countWithout, searchEntries, wordsOf, type SearchPage } from './search.ts';
@@ -884,7 +886,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string; unpublished?: string; after?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string; rank?: string; unpublished?: string; after?: string } }>(
     '/types/:key/entries',
     EDITOR,
     async (request, reply) => {
@@ -893,7 +895,8 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       // The cursor is the `next` of the page before; anything else is not a cursor, so the newest page is shown.
       const cursor = (text: string | undefined) => (/^\d+$/.test(text ?? '') && Number.isSafeInteger(Number(text)) ? Number(text) : undefined);
       const safe = cursor(request.query.before);
-      if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe));
+      const rank = Math.min(cursor(request.query.rank) ?? 0, 2);
+      if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe === undefined ? undefined : { rank, before: safe }));
       if (type.publishing && request.query.unpublished === '1') return sendHtml(reply, 200, shownUnpublished(type, cursor(request.query.after)));
       // The form over the list says what to look for in its own names. That's an address to keep, once nothing's left to pick.
       let sent = new URLSearchParams(request.url.split('?').slice(1).join('?'));
@@ -939,6 +942,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
         first: safe === undefined,
         waiting: type.publishing ? store.countWaiting(type.key) : 0,
         unpublished: type.publishing ? store.countUnpublished(type.key) : 0,
+        timed: type.publishing ? store.countTimed(type.key) : undefined,
         others: store.listTypes().length > 1,
       };
       const undated = on.by && words.length === 0 ? countWithout(store, type, on.by.key, on.where.filter(({ key }) => key !== on.by!.key)) : 0;
@@ -972,7 +976,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const type = types.find(({ key }) => key === one.type)!;
       const entry = entryOrNew(type, one.id)!;
       const name = listNames(store, type, [entry], 'every')[0]!;
-      return { id: one.id, name, type, at: one.at, by: one.by, off: store.getUnpublished(one.id) !== undefined };
+      return { id: one.id, name, type, at: one.at, by: one.by, off: store.getUnpublished(one.id) !== undefined, timed: rowTime(one.id) };
     };
     const waiting = store.recentWaiting(WRITING_WAITING).map((one) => {
       const last = Object.values(one.was).sort((a, b) => b.at.localeCompare(a.at))[0];
@@ -987,7 +991,18 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       .slice(0, WRITING_WAITING)
       .map(noteOf);
     const counts = new Map(types.map((type) => [type.key, countAll(type)]));
-    return writingPage(types, notes, find, waiting, counts, saved, login === 'server password' ? 'Saved last' : 'You saved last');
+    return writingPage(types, notes, find, waiting, counts, saved, login === 'server password' ? 'Saved last' : 'You saved last', undone(types));
+  }
+
+  // What was set to go out and didn't, and what should have by now (#225).
+  const UNDONE_SHOWN = 5;
+  function undone(types: readonly TypeRecord[]): Undone {
+    const all = store.refusedTimed();
+    const shown = all.slice(0, UNDONE_SHOWN).map(({ id, type: key }) => {
+      const type = types.find((one) => one.key === key)!;
+      return { id, type, name: listNames(store, type, [entryOrNew(type, id)!], 'every')[0]! };
+    });
+    return { refused: shown, total: all.length, stuck: store.dueBy(new Date(Date.now() - LATE).toISOString()).length };
   }
 
   // From the first one, though a few are all on the page: with no box anywhere it looks like nothing can be searched.
@@ -1221,7 +1236,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return movedLines(store, type, entry, keys.split(','), writtenBy(by, you));
   }
 
-  app.get<{ Params: { key: string; id: string }; Querystring: MovedQuery & { saved?: string; back?: string; w?: string; moved?: string; to?: string; went?: string } }>(
+  app.get<{ Params: { key: string; id: string }; Querystring: MovedQuery & { saved?: string; back?: string; w?: string; moved?: string; to?: string; went?: string; due?: string; by?: string } }>(
     '/types/:key/entries/:id',
     EDITOR,
     async (request, reply) => {
@@ -1238,7 +1253,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       if (said === 'thrown' && bringable === undefined) said = undefined;
       // Not once it's been saved again: then that's not when it went out.
       const went = one(request.query.went) === String(entry.version) ? new Date(entry.updatedAt) : undefined;
-      const notes = { saved: request.query.saved === '1', back: said, bringable, went };
+      // Not once somebody has set it again: the page says when it goes, and "It won't now" over that would be a lie.
+      const lost = pending(entry.id) ? undefined : lostTime(request, request.query);
+      const notes = { saved: request.query.saved === '1', back: said, bringable, went, lost };
       const moved = movedOn(request, type, entry);
       // Back from a move: how many it moved, to whom. Asked for a target that's there, or nothing's said.
       const target = /^[0-9a-f-]{36}$/.test(request.query.to ?? '') ? store.getEntry(type.key, request.query.to!) : undefined;
@@ -1247,6 +1264,15 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       return sendForm(reply, 200, { ...ownForm(type, entry), ...notes, moved, moveDone, threwYours: threwYours(request, type, withWaiting(type, entry)) });
     },
   );
+
+  // From the address after Unpublish: the time it took off, and whose that was. Only a moment and somebody who's there, so an address
+  // that somebody made up can't put words on the page.
+  function lostTime(request: FastifyRequest, { due, by }: { due?: unknown; by?: unknown }): { due: string; by: Saver } | undefined {
+    if (typeof due !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(due) || Number.isNaN(Date.parse(due))) return undefined;
+    const person = typeof by === 'string' ? personAt(by) : undefined;
+    if (!person && by !== 'admin') return undefined;
+    return { due, by: writtenBy(person ? { person: person.id, name: person.name } : 'admin', youOf(request)) };
+  }
 
   // Gone since the form was opened: the typed text stays on the page, so it can be copied into a new entry.
   function deletedMeanwhile(request: FastifyRequest<{ Params: { key: string; id: string } }>, reply: FastifyReply, type: TypeRecord, sent: URLSearchParams) {
@@ -1372,24 +1398,25 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   }
 
   // The entries with something waiting (#160).
-  function shownWaiting(type: TypeRecord, before: number | undefined): Html {
-    const { waiting, next } = store.listWaiting(type.key, { limit: LIST_SHOWN, before });
+  function shownWaiting(type: TypeRecord, after: WaitingPlace | undefined): Html {
+    const { waiting, next } = store.listWaiting(type.key, { limit: LIST_SHOWN, after });
     const entries = waiting.map(({ id }) => entryOrNew(type, id)!);
     const names = listNames(store, type, entries, 'every');
     const fields = visibleFieldsOf(type);
     const rows = waiting.map((one, i) => {
       const last = Object.values(one.was).sort((a, b) => b.at.localeCompare(a.at))[0];
       const changed = fields.filter(({ key }) => Object.hasOwn(one.data, key)).map((field) => field.label);
-      return { id: one.id, name: names[i]!, at: one.at, by: last?.by ?? null, fields: changed, neverOut: entries[i]!.version === 0, off: store.getUnpublished(one.id) !== undefined };
+      return { id: one.id, name: names[i]!, at: one.at, by: last?.by ?? null, fields: changed, neverOut: entries[i]!.version === 0, off: store.getUnpublished(one.id) !== undefined, timed: rowTime(one.id) };
     });
-    return waitingListPage(type, rows, store.countWaiting(type.key), next);
+    const { set, refused } = store.countTimed(type.key);
+    return waitingListPage(type, rows, store.countWaiting(type.key), set + refused > 0, next);
   }
 
   // The ones that are off the site (#365), by the name they were last out with, as in the list of all.
   function shownUnpublished(type: TypeRecord, after: number | undefined): Html {
     const { unpublished, next } = store.listUnpublished(type.key, { limit: LIST_SHOWN, after });
     const names = listNames(store, type, unpublished.map(({ entry }) => entry), 'every');
-    const rows = unpublished.map(({ entry, mark }, i) => ({ id: entry.id, name: names[i]!, mark, waiting: store.getWaiting(type.key, entry.id) !== undefined }));
+    const rows = unpublished.map(({ entry, mark }, i) => ({ id: entry.id, name: names[i]!, mark, waiting: store.getWaiting(type.key, entry.id) !== undefined, timed: rowTime(entry.id) }));
     return unpublishedListPage(type, rows, store.countUnpublished(type.key), next);
   }
 
@@ -1411,7 +1438,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   }
 
   function shownThrowAway(request: FastifyRequest, type: TypeRecord, entry: Entry, waiting: Waiting, stale = false): Html {
-    return throwAwayPage(type, entry.id, entryName(store, type, entry, 'every'), waiting.version, waitingBoxes(request, type, entry, waiting), { stale, off: store.getUnpublished(entry.id) !== undefined });
+    return throwAwayPage(type, entry.id, entryName(store, type, entry, 'every'), waiting.version, waitingBoxes(request, type, entry, waiting), { stale, off: store.getUnpublished(entry.id) !== undefined, timed: store.getTimed(entry.id) });
   }
 
   // Thrown away changes are only asked about where publishing is on: the address of one that's off leads to the entry.
@@ -1474,8 +1501,20 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return { n: mark.n, since: `${personTime(mark.at)}${mark.by === null ? '' : ` (${by === 'you' ? 'you' : by.name})`}` };
   }
 
+  // When it's set to go out, if it still is (#225).
+  const pending = (id: string): Timed | undefined => {
+    const timed = store.getTimed(id);
+    return timed && !timed.refused && timed.late === undefined ? timed : undefined;
+  };
+
+  // For a list. It asks Publish about each, which writes nothing.
+  const rowTime = (id: string): RowTime | undefined => {
+    const timed = store.getTimed(id);
+    return timed && { ...timed, stuck: pending(id) !== undefined && timeNow(store, id)?.how === 'stuck' };
+  };
+
   const shownUnpublish = (type: TypeRecord, entry: Entry, failed?: string): Html =>
-    unpublishPage(type, entry.id, entryName(store, type, entry, 'every'), emptiedBy(store, entry.id), failed);
+    unpublishPage(type, entry.id, entryName(store, type, entry, 'every'), emptiedBy(store, entry.id), pending(entry.id), failed);
 
   app.get<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/unpublish', EDITOR, async (request, reply) => {
     const found = waitingAt(request, reply);
@@ -1495,7 +1534,12 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       if (!result.ok) return reply.redirect(own, 303);
       // By a second press, this one's first press is what did it.
       const mine = !result.already || sameWriter(store.getUnpublished(entry.id)!.by, by);
-      return reply.redirect(`${own}?back=${mine ? 'off' : 'offAlready'}`, 303);
+      // A time to go out that the page didn't say is gone too. One that was off already was set to go back.
+      const { lost } = result;
+      const untold = lost && (result.already || formOf(request).get('n') !== String(lost.n)) ? lost : undefined;
+      const setBy = untold?.by && (untold.by === 'admin' ? 'admin' : 'person' in untold.by ? String(untold.by.person) : undefined);
+      const more = untold && setBy ? `&${new URLSearchParams({ due: untold.due, by: setBy })}` : '';
+      return reply.redirect(`${own}?back=${mine && !(untold && result.already) ? 'off' : 'offAlready'}${more}`, 303);
     } catch (error) {
       request.log.error(error);
       const why = whyNotWritten(error) ?? 'something went wrong on the server, so tell whoever runs sallimmang';
@@ -1928,9 +1972,9 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     const about = { name: entryName(store, type, entry, 'every'), contents: contentsOf(store, type, entry) };
     if (entry.version === 0) {
       const { version } = store.getWaiting(type.key, entry.id)!;
-      return sendHtml(reply, 200, entryDeletePage(type, entry, version, { ...about, neverOut: true }));
+      return sendHtml(reply, 200, entryDeletePage(type, entry, version, { ...about, neverOut: true, timed: pending(entry.id) }));
     }
-    return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, { ...about, waiting: appsOf(type, entry.id)?.waiting }));
+    return sendHtml(reply, 200, entryDeletePage(type, entry, entry.version, { ...about, waiting: appsOf(type, entry.id)?.waiting, timed: pending(entry.id) }));
   });
 
   app.post<{ Params: { key: string; id: string } }>('/types/:key/entries/:id/delete', EDITOR, async (request, reply) => {
@@ -2600,6 +2644,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
   function personShown(request: FastifyRequest, person: Person): PersonShown {
     return {
       unpublished: theirs(store.unpublishedBy(person.id), (one) => ({ note: store.getEntry(one.type, one.id) ? '' : 'never published' })),
+      timed: theirs(store.timedBy(person.id).map(({ id, type, due }) => ({ id, type, at: due })), () => ({ note: '' })),
       saves: savesShown(person, (request.query as { before?: unknown }).before),
       preview: store.listTypes().some((type) => type.previewAddress !== undefined),
       person,

@@ -4,15 +4,17 @@
 import { html, type Html } from './html.ts';
 import { layout } from './admin-pages.ts';
 import { who } from './admin-deleted.ts';
-import { DAYS_KEPT, type TypeRecord, type Writer } from './store.ts';
+import { DAYS_KEPT, type Timed, type TypeRecord, type WaitingPlace, type Writer } from './store.ts';
 import { personTime } from './person-time.ts';
+import { timedLost, timedRow, type RowTime } from './timed-words.ts';
 
 export const waitingList = (typeKey: string): string => `/admin/types/${typeKey}/entries?waiting=1`;
 
 // A row of the list: the entry by what apps call it, when it was last changed and by whom, and in which fields.
-export type WaitingRow = { id: string; name: string; at: string; by: Writer | null; fields: readonly string[]; neverOut: boolean; off: boolean };
+export type WaitingRow = { id: string; name: string; at: string; by: Writer | null; fields: readonly string[]; neverOut: boolean; off: boolean; timed?: RowTime };
 
-export function waitingListPage(type: TypeRecord, rows: readonly WaitingRow[], total: number, next: number | null): Html {
+// `timed`: some of them are set to go out, or couldn't (#225). Those come first, so that they're found among all the others.
+export function waitingListPage(type: TypeRecord, rows: readonly WaitingRow[], total: number, timed: boolean, next: WaitingPlace | null): Html {
   const list = `/admin/types/${type.key}/entries`;
   return layout(
     `Not published: ${type.label} entries`,
@@ -20,13 +22,16 @@ export function waitingListPage(type: TypeRecord, rows: readonly WaitingRow[], t
 ${
   total === 0
     ? html`<p>Nothing is waiting to be published.</p>`
-    : html`<p class="quiet">${total} in all, last changed first. Apps don't get these changes until somebody publishes them.</p>
+    : html`<p class="quiet">${total} in all, ${timed ? "the ones that didn't go out first, then what's set to go out, then the rest, last changed first" : 'last changed first'}. Apps don't get these changes until somebody publishes them.</p>
 <ul class="rows" role="list">${rows.map(
-        (row) => html`<li><a href="${list}/${row.id}"><b>${row.name}</b><span class="hush">, </span><span class="when">changed <time datetime="${row.at}">${personTime(row.at)}</time>${row.by === null ? '' : ` ${who(row.by)}`}${row.off ? ', unpublished' : ''}</span></a>${
+        (row) => {
+          const goes = timedRow(row.timed);
+          return html`<li><a href="${list}/${row.id}"><b>${row.name}</b><span class="hush">, </span><span class="when">changed <time datetime="${row.at}">${personTime(row.at)}</time>${row.by === null ? '' : ` ${who(row.by)}`}${row.off ? ', unpublished' : ''}</span></a>${goes ? html`<p>${goes}.</p>` : ''}${
           row.neverOut ? html`<p>Never published.</p>` : row.fields.length === 0 ? '' : html`<p>Changed: ${row.fields.join(', ')}</p>`
-        }</li>`,
+        }</li>`;
+        },
       )}</ul>
-${next === null ? '' : html`<p><a href="${waitingList(type.key)}&before=${next}">Older changes</a></p>`}`
+${next === null ? '' : html`<p><a href="${waitingList(type.key)}&before=${next.before}&rank=${next.rank}">${next.rank > 0 ? 'More' : 'Older changes'}</a></p>`}`
 }
 <p><a href="${list}">Back to all entries</a></p>`,
     true,
@@ -56,7 +61,7 @@ export function throwAwayPage(
   name: string,
   version: number,
   boxes: readonly ThrownBox[],
-  { stale = false, off = false }: { stale?: boolean; off?: boolean } = {},
+  { stale = false, off = false, timed }: { stale?: boolean; off?: boolean; timed?: Timed } = {},
 ): Html {
   const entry = `/admin/types/${type.key}/entries/${id}`;
   return layout(
@@ -72,6 +77,7 @@ ${
 <p><a href="${entry}">${name}</a></p>
 ${boxes.length === 0 ? html`<p>What's waiting is in fields that have been removed.</p>` : boxes.map((box) => boxLine(box, off))}
 <p>They're kept for ${DAYS_KEPT} days. ${off ? 'It stays unpublished.' : 'Apps see no difference.'}</p>
+${timedLost(timed)}
 <form method="post" action="${entry}/throw-away">
 <input type="hidden" name="w" value="${version}">
 <p><button>Throw them away</button></p>

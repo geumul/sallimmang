@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { copiedBoxes, copiedData, doubledRefusal, lookupIn, mergeEntry, withPictures, type Merged, type SentBox } from './entries.ts';
 import { entryName } from './entry-name.ts';
 import { markOf, valueMark } from './marks.ts';
-import type { Box, Data, Entry, Store, TypeRecord, Waiting, Writer } from './store.ts';
+import type { Box, Data, Entry, Store, Timed, TypeRecord, Waiting, Writer } from './store.ts';
 import { validateEntry, type FieldError, type Lookup } from './validate.ts';
 
 export type Refused =
@@ -192,12 +192,15 @@ export function saveWaiting(
 
 // Takes an entry off the site (#295): apps stop getting it, and it stays as it is, to edit. Nothing on it changes, and
 // what points at it doesn't stop this. Only `publish` puts it back. `already`: somebody did, and `getUnpublished` says who.
-export function unpublish(store: Store, typeKey: string, id: string, by: Writer | null = null): { ok: true; already: boolean } | Refused {
-  return store.transaction((): { ok: true; already: boolean } | Refused => {
+// `lost` is the time it was set to go out at, or back on (#225), which it isn't any more.
+export function unpublish(store: Store, typeKey: string, id: string, by: Writer | null = null): { ok: true; already: boolean; lost?: Timed } | Refused {
+  return store.transaction((): { ok: true; already: boolean; lost?: Timed } | Refused => {
     const found = publishingType(store, typeKey);
     if (!found.ok) return found;
     if (!store.getEntry(typeKey, id)) return { ok: false, reason: 'no-entry' };
-    return { ok: true, already: !store.markUnpublished(id, by) };
+    const timed = store.getTimed(id);
+    const already = !store.markUnpublished(id, by);
+    return { ok: true, already, ...(timed && !timed.refused && timed.late === undefined && { lost: timed }) };
   });
 }
 
