@@ -5,6 +5,14 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 ## Not released yet
 
+File layout: 16. Nothing changes from 0.14.0: the file opens as it did.
+
+- While a picture goes up in formatted text, what's typed goes on into the text and isn't lost. The picture goes where the
+  caret was when it was picked, or after that paragraph if you typed on, and pictures picked together go in in the order picked.
+  Ctrl+Z takes one out. Save's "still being added" line is brought into view when Save is pressed.
+
+## 0.14.0
+
 File layout: 16. It's changed to when the new version first opens your file: a table for the times that entries are set to go out
 is added, and nothing else changes. A copy is made first only if `SALLIMMANG_COPY_TO` is set, so otherwise make your own. 0.13.0
 won't open it after.
@@ -22,9 +30,6 @@ won't open it after.
 - A type's list of entries says how many are unpublished, and **Show them** lists those, the longest unpublished first.
 - On a new entry's page, going Back after saving, changing something and saving again made a second entry without a word. Now it
   says which entry the page already made and saves nothing. Pressing the button once more adds the second one.
-- While a picture goes up in formatted text, what's typed goes on into the text and isn't lost. The picture goes where the
-  caret was when it was picked, or after that paragraph if you typed on, and pictures picked together go in in the order picked.
-  Ctrl+Z takes one out. Save's "still being added" line is brought into view when Save is pressed.
 
 ## 0.13.0
 
