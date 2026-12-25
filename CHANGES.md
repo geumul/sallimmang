@@ -11,6 +11,9 @@ File layout: 16. Nothing changes from 0.14.0: the file opens as it did.
   hold, each kind with a count ([how](docs/api.md#bring-in-html)).
 - Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
   Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
+- While a picture goes up in formatted text, what's typed goes on into the text and isn't lost. The picture goes where the
+  caret was when it was picked, or after that paragraph if you typed on, and pictures picked together go in in the order picked.
+  Ctrl+Z takes one out. Save's "still being added" line is brought into view when Save is pressed.
 
 ## 0.14.0
 
