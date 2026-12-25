@@ -1664,7 +1664,7 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
   assert.equal(await page.locator('.picture-adding').evaluate((el) => el.textContent), 'boat.jpg added.');
   await page.unroute('**/admin/types/article/fields/body/picture');
   // Save waited for it, so the box says nothing's saved yet.
-  await page.getByRole('alert').filter({ hasText: 'press Save again' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'press the button again' }).waitFor();
 
   await press(page, 'Save entry');
   const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
@@ -1672,6 +1672,269 @@ test('Add picture in formatted text sends the picture as it is picked, Save wait
   assert.ok(id, `saved without the picture: ${saved.data.body}`);
   assert.ok(withStore(path, (store) => store.pictureBytes(id)), 'the picture was not kept');
   assert.equal(await page.locator('.picture-wrong').textContent(), '');
+});
+
+test('words typed while a picture goes up stay in the box, and Save\'s wait is brought into view (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'The harbour.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  // Put the caret at the end of the text, press Add picture, and pick a file: the picture goes up while typing goes on.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.picture-adding').filter({ hasText: 'Adding boat.jpg…' }).waitFor();
+  await page.keyboard.type(' Still here');
+  // Space doesn't press Add picture again, and nothing is lost: the words are in the box while it goes up.
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.box')), true);
+  assert.match(await page.locator('.box').innerText(), /Still here/);
+
+  // Save is pressed at the bottom of the page: the wait line is brought up to where it's seen.
+  await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: 'still being added' }).waitFor();
+  const shown = await page.locator('.picture-wrong').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight;
+  });
+  assert.equal(shown, true, 'the wait line is not on the screen');
+  release();
+  await page.locator('.box figure[data-picture]').waitFor();
+  await page.unroute('**/admin/types/article/fields/body/picture');
+});
+
+test('a picture that goes up while words are typed in its paragraph lands after that paragraph, and the words are whole (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'What they fo' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  // Half a word, then the picture is picked. The rest of the word is typed while it goes up, in the same paragraph.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await page.locator('.picture-adding').filter({ hasText: 'Adding boat.jpg…' }).waitFor();
+  await page.keyboard.type('und there.');
+  release();
+  await page.locator('.box figure[data-picture]').waitFor();
+  await page.unroute('**/admin/types/article/fields/body/picture');
+  assert.equal(await page.locator('.box p').first().textContent(), 'What they found there.');
+
+  await press(page, 'Save entry');
+  const saved = withStore(path, (store) => store.getEntry('article', made.id)!);
+  assert.match(saved.data.body as string, /^What they found there\.\n\n!\[[^\]]*\]\(picture:[\w-]+\)$/);
+});
+
+// Pictures held until the test lets them through (#372). They're asked for in the order they're picked, so `picked` is that order.
+async function holdPictures(page: Page) {
+  const picked: string[] = [];
+  const gates: Array<() => void> = [];
+  const order = new Map<unknown, number>();
+  page.on('response', async (response) => {
+    const index = order.get(response.request());
+    if (index !== undefined) picked[index] = (await response.json()).id;
+  });
+  await page.route('**/admin/types/article/fields/body/picture', async (route) => {
+    order.set(route.request(), picked.length);
+    picked.push('');
+    await new Promise<void>((resolve) => gates.push(resolve));
+    await route.continue();
+  });
+  return {
+    // Waits until n pictures have been asked for, then lets the oldest through, and waits until `total` are in the box.
+    async release(total: number, n = 1) {
+      for (let i = 0; i < n; i++) {
+        while (gates.length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+        gates.shift()!();
+      }
+      await page.waitForFunction((count) => document.querySelectorAll('.box figure[data-picture]').length === count, total);
+    },
+    async asked(n: number) {
+      while (picked.length < n) await new Promise((resolve) => setTimeout(resolve, 20));
+    },
+    // The box's top-level blocks, in order: the text of a paragraph, or F for a picture.
+    blocks: () =>
+      page.locator('.box').evaluate((box) =>
+        [...box.children].map((child) => (child.matches('figure[data-picture]') ? 'F' : child.textContent ?? '')).filter((text) => text !== ''),
+      ),
+    picked,
+  };
+}
+
+test('three pictures picked in one place go in in the order they were picked, whatever order they arrive in (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'One.\n\nTwo.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const held = await holdPictures(page);
+
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('End');
+  for (let i = 1; i <= 3; i++) {
+    await page.getByRole('button', { name: 'Add picture' }).click();
+    await page.locator('.picturing input').setInputFiles(photo);
+    await held.asked(i);
+  }
+  await held.release(3, 3);
+  assert.deepEqual(await held.blocks(), ['One.', 'F', 'F', 'F', 'Two.']);
+  const ids = await page.locator('.box figure[data-picture]').evaluateAll((els) => els.map((el) => el.getAttribute('data-picture')));
+  assert.deepEqual(ids, held.picked);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+});
+
+test('a picture picked with the caret at the very start goes above the first paragraph, and Ctrl+Z takes it out (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'One.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const held = await holdPictures(page);
+
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(1);
+  await held.release(1);
+  assert.deepEqual(await held.blocks(), ['F', 'One.']);
+
+  // Typing after the picture goes after it. Then Ctrl+Z takes out the typing and the picture, and the text is as it was.
+  await page.keyboard.type('Two.');
+  assert.deepEqual(await held.blocks(), ['F', 'Two.', 'One.']);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.locator('.box figure[data-picture]').count(), 0);
+  assert.deepEqual(await held.blocks(), ['One.']);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+});
+
+test('typing goes on in the box while a picture goes up, however the picture was asked for (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'One.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const held = await holdPictures(page);
+
+  // With Enter on the button, from the keyboard, the caret at the end of the paragraph.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Add picture' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(1);
+  await page.keyboard.type(' typed on');
+  await held.release(1);
+  assert.deepEqual(await held.blocks(), ['One. typed on', 'F']);
+
+  // With the mouse, and nothing in the box clicked first: the words are in the box, not nowhere.
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(2);
+  await page.keyboard.type('Late');
+  await held.release(1);
+  assert.match(await page.locator('.box').innerText(), /Late/);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+});
+
+test('a picture picked over a triple-clicked paragraph goes after that paragraph, not after the next one (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'One.\n\nTwo.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const held = await holdPictures(page);
+
+  await page.locator('.box p').first().click({ clickCount: 3 });
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(1);
+  await held.release(1);
+  assert.deepEqual(await held.blocks(), ['One.', 'F', 'Two.']);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+});
+
+test('a second picture picked later at the start of a paragraph that has one goes above that one, not under it (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'One.\n\nTwo.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const held = await holdPictures(page);
+
+  // The first picture goes in after One., and has arrived when the second is picked.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(1);
+  await held.release(1);
+  assert.deepEqual(await held.blocks(), ['One.', 'F', 'Two.']);
+
+  // Later, the caret is at the start of One., and a second picture is picked there: it goes above the first one.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(2);
+  await held.release(2);
+  assert.deepEqual(await held.blocks(), ['F', 'One.', 'F', 'Two.']);
+  const ids = await page.locator('.box figure[data-picture]').evaluateAll((els) => els.map((el) => el.getAttribute('data-picture')));
+  assert.deepEqual(ids, [held.picked[1], held.picked[0]]);
+  await page.unroute('**/admin/types/article/fields/body/picture');
 });
 
 test('a picture held for 20 hours is sent again when Save is pressed, and the card and the saved text get the new one (#180)', async (t) => {
@@ -1710,8 +1973,8 @@ test('a picture held for 20 hours is sent again when Save is pressed, and the ca
     return now !== undefined && now !== old;
   }, first);
   await page.unroute('**/admin/types/article/fields/body/picture');
-  // Save waited for it, so the box now says to press Save again, not that it's still going up.
-  await page.getByRole('alert').filter({ hasText: 'Press Save again' }).waitFor();
+  // Save waited for it, so the box now says to press the button again, not that it's still going up.
+  await page.getByRole('alert').filter({ hasText: 'press the button again' }).waitFor();
   const second = await card.getAttribute('data-picture');
   assert.notEqual(second, first);
 
