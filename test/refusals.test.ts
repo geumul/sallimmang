@@ -1073,6 +1073,19 @@ async function collect(t: TestContext): Promise<string> {
     say('Something broke on the server, sending a form with a picture box', await upload(add, form));
   }
 
+  section('HTML that a script sends');
+  {
+    const { api } = await world(t);
+    const html = (body: unknown) => api('POST', '/html', { body });
+    say('No HTML in it', await html({}));
+    say('Something else next to the HTML', await html({ html: '<p>Soup</p>', dry_run: true }));
+    say('A site that is not a whole address', await html({ html: '<p>Soup</p>', site: 'www.example.com' }));
+    say('Newlines that are neither true nor false', await html({ html: 'Soup', newlines: 'yes' }));
+    say('Tags too deep in each other', await html({ html: '<div>'.repeat(600) }));
+    say('A long tag that is never closed', await html({ html: `<p><b style="${'color:red;'.repeat(5000)}">${'<p>x'.repeat(100)}` }));
+    say('Too many tags', await html({ html: '<p>x'.repeat(100_001) }));
+  }
+
   section('Picture addresses');
   {
     const { picture } = await world(t);
