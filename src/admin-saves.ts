@@ -68,7 +68,7 @@ function takenOffRows(rows: readonly TakenOff[]): Html | '' {
     return html`${again}, at the time ${back.by !== null && typeof back.by === 'object' && 'person' in back.by ? `${back.by.name} set` : `set${whose(back.by)}`}`;
   };
   return html`<h2>Unpublished</h2>
-<ul class="rows" role="list">${rows.map((row) => html`<li>${row.deleted ? 'Deleted ' : ''}${time(row.at)}${whose(row.by)}, ${back(row)}</li>`)}</ul>`;
+<ul class="rows" role="list">${rows.map((row) => html`<li>${row.deleted ? 'Deleted ' : ''}${time(row.at)}${whose(row.by)},<br> ${back(row)}</li>`)}</ul>`;
 }
 
 export function savesListPage(
