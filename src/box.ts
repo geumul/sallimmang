@@ -1019,16 +1019,18 @@ function boxFor(area: HTMLTextAreaElement): void {
   };
   // Pictures picked in the same place go in in the order they were picked. The block they were picked in keeps the empty line
   // after its last picture here, and the next one goes in before that line.
-  const after = new WeakMap<Node, Element>();
+  let after: { block: Node; spot: Range; line: Element }[] = [];
   const sameSpot = (a: Range, b: Range) =>
     a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
   const insertCard = (id: string, spot: Range) => {
     const gap = '<p><br></p>';
     const card = shown([{ kind: 'picture', id, description: '', caption: '' }]).toString();
     const block = blockOf(spot.startContainer, spot.startOffset);
-    const key: Node = block ?? box;
-    const line = after.get(key);
-    const next = line && box.contains(line) ? line : undefined;
+    // At the end of a paragraph it's the same place too: the one before it was typed on after, and went there.
+    const rest = spot.cloneRange();
+    if (block) rest.setEnd(block, block.childNodes.length);
+    const atEnd = !!block && rest.toString() === '';
+    const next = after.findLast((one) => box.contains(one.line) && (sameSpot(one.spot, spot) || (atEnd && one.block === block)))?.line;
     const user = getSelection()!;
     // Where the typing was, to go back to when the picture went in somewhere else.
     const keep = user.rangeCount > 0 && box.contains(user.anchorNode) ? user.getRangeAt(0).cloneRange() : undefined;
@@ -1083,7 +1085,7 @@ function boxFor(area: HTMLTextAreaElement): void {
         below.innerHTML = '<br>';
         placed.after(below);
       }
-      after.set(key, below);
+      after.push({ block: block ?? box, spot, line: below });
       if (still && inserted) {
         // Where the typing goes on: the empty line after the picture, or the rest of the paragraph if the caret was in its middle.
         const at = document.createRange();
@@ -1119,6 +1121,7 @@ function boxFor(area: HTMLTextAreaElement): void {
     }
     complain('');
     const spot = pickSpot();
+    if (inFlight === 0) after = [];
     // Typing goes on in the box while it goes up: the keyboard is taken here, unless it's in another field already.
     if (!elsewhere()) {
       box.focus();

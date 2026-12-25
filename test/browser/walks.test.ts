@@ -1902,6 +1902,41 @@ test('a picture picked over a triple-clicked paragraph goes after that paragraph
   await page.unroute('**/admin/types/article/fields/body/picture');
 });
 
+test('a second picture picked later at the start of a paragraph that has one goes above that one, not under it (#372)', async (t) => {
+  const path = newPath();
+  const made = withStore(path, (store) => {
+    must(createType(store, { label: 'Article', fields: [field('Title', 'text'), field('Body', 'rich_text')] }));
+    return must(createEntry(store, 'article', { title: 'Pier', body: 'One.\n\nTwo.' })).entry;
+  });
+  const photo = join(mkdtempSync(join(tmpdir(), 'sallimmang-photo-')), 'boat.jpg');
+  writeFileSync(photo, await jpeg());
+  const { page } = await open(t, path);
+  await logIn(page);
+  await page.goto(`/admin/types/article/entries/${made.id}`);
+  const held = await holdPictures(page);
+
+  // The first picture goes in after One., and has arrived when the second is picked.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(1);
+  await held.release(1);
+  assert.deepEqual(await held.blocks(), ['One.', 'F', 'Two.']);
+
+  // Later, the caret is at the start of One., and a second picture is picked there: it goes above the first one.
+  await page.locator('.box p').first().click();
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await page.locator('.picturing input').setInputFiles(photo);
+  await held.asked(2);
+  await held.release(2);
+  assert.deepEqual(await held.blocks(), ['F', 'One.', 'F', 'Two.']);
+  const ids = await page.locator('.box figure[data-picture]').evaluateAll((els) => els.map((el) => el.getAttribute('data-picture')));
+  assert.deepEqual(ids, [held.picked[1], held.picked[0]]);
+  await page.unroute('**/admin/types/article/fields/body/picture');
+});
+
 test('a picture held for 20 hours is sent again when Save is pressed, and the card and the saved text get the new one (#180)', async (t) => {
   const path = newPath();
   const made = withStore(path, (store) => {
