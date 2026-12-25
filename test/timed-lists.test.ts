@@ -55,21 +55,39 @@ test('the list of what waits: what did not go out first, then what is set to go 
   const seen: string[] = [];
   let url: string | undefined = `${list}?waiting=1`;
   const first = words(await open(url));
-  assert.match(first, /50 in all, the ones that didn't go out first, then what's set to go out, then the rest, last changed first\./);
+  assert.match(first, /50 in all, the ones that didn't go out first, then what's set to go out, soonest first, then the rest, last changed first\./);
   assert.match(first, /Number 7\., changed [^,]+, \d\d:\d\d UTC Didn't go out\. Never published\. Number 3\./);
-  assert.match(first, /Number 34\., changed [^,]+, \d\d:\d\d UTC Goes out 16 Jan 2031, 06:00\. Never published\./);
+  assert.match(first, /Number 10\., changed [^,]+, \d\d:\d\d UTC Goes out 16 Jan 2031, 06:00\. Never published\./);
   while (url) {
     const page = await open(url);
     seen.push(...[...page.matchAll(/<b>Number (\d+)\.<\/b>/g)].map(([, n]) => n!));
     url = /<a href="([^"]*)">(?:More|Older changes)<\/a>/.exec(page)?.[1]?.replaceAll('&amp;', '&');
   }
   const down = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => from - i);
-  assert.deepEqual(seen.map(Number), [7, 3, ...down(34, 10), ...down(49, 35), 9, 8, 6, 5, 4, 2, 1, 0]);
+  assert.deepEqual(seen.map(Number), [7, 3, ...down(34, 10).reverse(), ...down(49, 35), 9, 8, 6, 5, 4, 2, 1, 0]);
 
   assert.match(words(await open(list)), /50 entries have changes that aren't published\. Show them 2 entries didn't go out\. 25 entries are set to go out\./);
   for (let i = 11; i < 35; i++) store.removeTimed(ids[i]!);
   store.removeTimed(ids[3]!);
   assert.match(words(await open(list)), /1 entry didn't go out\. 1 entry is set to go out\./);
+});
+
+test('what is set to go out is listed soonest first, whatever was changed last, and over a page', async (t) => {
+  const { store, list, open, draft, row } = await desk(t);
+  // Set in an order that's neither how they go nor how they were saved. Two go at the same time: the one set first goes first.
+  const hours = [7, 12, 6, 9, 6, ...Array.from({ length: 20 }, (_, i) => 30 - i)];
+  const ids = hours.map((_, i) => draft(`Number ${i}.`));
+  hours.forEach((hour, i) => row(ids[i]!, { due: new Date(2031, 0, 16, hour, 0).toISOString() }));
+  const seen: number[] = [];
+  let url: string | undefined = `${list}?waiting=1`;
+  while (url) {
+    const page = await open(url);
+    seen.push(...[...page.matchAll(/<b>Number (\d+)\.<\/b>/g)].map(([, n]) => Number(n)));
+    url = /<a href="([^"]*)">More<\/a>/.exec(page)?.[1]?.replaceAll('&amp;', '&');
+  }
+  const soonest = hours.map((_, i) => i).sort((a, b) => hours[a]! - hours[b]! || a - b);
+  assert.deepEqual(seen, soonest);
+  assert.equal(store.countTimed('story').set, hours.length);
 });
 
 test('Writing says what did not go out, and only then', async (t) => {

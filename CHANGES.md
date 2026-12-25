@@ -7,6 +7,7 @@ new version has opened your file, an older one won't. So stop sallimmang and cop
 
 File layout: 16. Nothing changes from 0.14.1: the file opens as it did.
 
+- What's set to go out is listed soonest first among the entries that aren't published, not last changed first.
 - **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
   hold, each kind with a count ([how](docs/api.md#bring-in-html)).
 - Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.

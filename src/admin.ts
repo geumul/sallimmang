@@ -886,7 +886,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
     return why;
   }
 
-  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string; rank?: string; unpublished?: string; after?: string } }>(
+  app.get<{ Params: { key: string }; Querystring: { deleted?: string; added?: string; already?: string; before?: string; at?: string; waiting?: string; rank?: string; tie?: string; unpublished?: string; after?: string } }>(
     '/types/:key/entries',
     EDITOR,
     async (request, reply) => {
@@ -896,7 +896,7 @@ export async function admin(app: FastifyInstance, options: AdminOptions): Promis
       const cursor = (text: string | undefined) => (/^\d+$/.test(text ?? '') && Number.isSafeInteger(Number(text)) ? Number(text) : undefined);
       const safe = cursor(request.query.before);
       const rank = Math.min(cursor(request.query.rank) ?? 0, 2);
-      if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe === undefined ? undefined : { rank, before: safe }));
+      if (type.publishing && request.query.waiting === '1') return sendHtml(reply, 200, shownWaiting(type, safe === undefined ? undefined : { rank, before: safe, tie: cursor(request.query.tie) ?? 0 }));
       if (type.publishing && request.query.unpublished === '1') return sendHtml(reply, 200, shownUnpublished(type, cursor(request.query.after)));
       // The form over the list says what to look for in its own names. That's an address to keep, once nothing's left to pick.
       let sent = new URLSearchParams(request.url.split('?').slice(1).join('?'));
