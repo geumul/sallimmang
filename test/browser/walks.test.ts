@@ -365,6 +365,8 @@ test('typing, leaving, Back, then leaving again still asks (#310)', async (t) =>
   answer = 'accept';
   await page.getByRole('link', { name: 'Back to entries' }).click();
   await until(async () => asked.length === 1);
+  // The answer isn't the next page yet, and Back before that has nothing to go back from.
+  await page.waitForURL(/\/admin\/types\/recipe\/entries$/);
   await back(page);
   await until(async () => (await page.inputValue('[name=f_title]')) === 'Dal');
   answer = 'dismiss';
