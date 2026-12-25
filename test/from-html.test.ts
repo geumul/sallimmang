@@ -7,13 +7,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
-import { fromHtml } from '../src/from-html.ts';
+import { fromHtml, type How } from '../src/from-html.ts';
 import { openStore } from '../src/store.ts';
 import { issueToken } from '../src/tokens.ts';
 import { createType } from '../src/types.ts';
 
-function made(html: string, site?: string): { text: string | null; lost: Record<string, number> } {
-  const got = fromHtml(html, site);
+function made(html: string, how?: How): { text: string | null; lost: Record<string, number> } {
+  const got = fromHtml(html, how);
   assert.ok(got.ok, html);
   return { text: got.text, lost: Object.fromEntries(got.lost.map(({ kind, count }) => [kind, count])) };
 }
@@ -40,6 +40,9 @@ test('each thing the text can\'t hold is a kind and a count', () => {
     ['<p><s>one two</s> three</p>', 'one two three', { crossed_out: 2 }],
     ['<p>a <del datetime="2024-01-01">b c</del></p>', 'a', { deleted_word: 2 }],
     ['<p>a<a class="msocomanchor" href="#c">[1]</a></p><div style="mso-element:comment-list"><div style="mso-element:comment">x</div></div>', 'a', { comment: 1 }],
+    ['Low tide.\n\nHigh <b>tide</b>.\n \nNo\ntide.', 'Low tide. High **tide**. No tide.', { blank_line: 2 }],
+    // Between tags it's only how the HTML is written, and in a <pre> it's there.
+    ['<p>a</p>\n\n<p>\n\nb\n\n</p>\n\n<pre>c\n\nd</pre>\n\n', 'a\n\nb\n\nc\n\nd', {}],
     ['', null, {}],
     ['<script>x()</script><style>p{}</style><!-- c -->', null, {}],
   ];
@@ -49,12 +52,24 @@ test('each thing the text can\'t hold is a kind and a count', () => {
 test('with the address of the site, a link within it goes there', () => {
   const site = 'https://old.example/2024/05/storm';
   const links = '<a href="/2024/06/calm?p=1#x">a</a> <a href="../04/fog">b</a> <a href="//cdn.example/c">c</a> <a href="https://d.example">d</a>';
-  assert.deepEqual(made(links, site), {
+  assert.deepEqual(made(links, { site }), {
     text: '[a](https://old.example/2024/06/calm?p=1#x) [b](https://old.example/2024/04/fog) [c](https://cdn.example/c) [d](https://d.example)',
     lost: {},
   });
   // Within the page there's nowhere to go, and these go nowhere.
-  assert.deepEqual(made('<a href="#top">a</a> <a href="">b</a> <a href="javascript:x()">c</a> <a href="mongabay://a/1">d</a>', site), { text: 'a b c d', lost: { link_local: 4 } });
+  assert.deepEqual(made('<a href="#top">a</a> <a href="">b</a> <a href="javascript:x()">c</a> <a href="mongabay://a/1">d</a>', { site }), { text: 'a b c d', lost: { link_local: 4 } });
+});
+
+test('from a database that keeps blank lines and not <p>, they are the paragraphs', () => {
+  const post = 'One <em>two\n\nthree</em>\nfour<br />\nfive\n&nbsp;\nsix\n<h2>seven</h2>\neight\n<ul>\n<li>nine</li>\n<li>ten\neleven</li>\n</ul>\n<blockquote>a\r\n\r\nb</blockquote>\n\n<p>c</p>\n\n<!--more-->\n\nd\n\n<img src=x>\n\ne';
+  assert.deepEqual(made(post, { newlines: true }), {
+    text: 'One *two*\n\n*three*\nfour\nfive\n\nsix\n\n## seven\n\neight\n\n- nine\n- ten\n  eleven\n\n> a\n>\n> b\n\nc\n\nd\n\ne',
+    lost: { picture: 1 },
+  });
+});
+
+test('two paragraphs in a cell of a table are still two words', () => {
+  assert.equal(made('<table><tr><td><p>Low</p><p>tide </p>now</td><td><ul><li>a<li>b</ul></td></table>').text, 'Low tide now | a b');
 });
 
 test('a table in a table comes in once, and what it\'s called comes too', () => {
@@ -91,6 +106,7 @@ test('a script gets the text and saves the entry with it', async (t) => {
   const answer = await post('/api/html', { html: '<p>Low <a href="/tide">tide</a></p><img src=a.jpg>', site: 'https://old.example' });
   assert.equal(answer.statusCode, 200);
   assert.deepEqual(answer.json(), { text: 'Low [tide](https://old.example/tide)', lost: [{ kind: 'picture', count: 1 }] });
+  assert.equal((await post('/api/html', { html: 'a\n\nb', newlines: true })).json().text, 'a\n\nb');
   assert.equal(store.countEntries('article'), 0);
   const saved = await post('/api/types/article/entries', { data: { body: answer.json<{ text: string }>().text } });
   assert.equal(saved.statusCode, 201);
@@ -100,7 +116,7 @@ test('a script gets the text and saves the entry with it', async (t) => {
 test('a token that only reads can\'t, and what isn\'t HTML is refused', async (t) => {
   const { post } = await serve(t);
   assert.equal((await post('/api/html', { html: '<p>x</p>' }, 'read')).statusCode, 403);
-  for (const body of [{}, { html: null }, { html: ['x'] }, { html: 'x', dry_run: true }, { html: 'x', site: '/2024' }, { html: 'x', site: 'mailto:a@b.example' }, { html: 'x', site: null }]) {
+  for (const body of [{}, { html: null }, { html: ['x'] }, { html: 'x', dry_run: true }, { html: 'x', site: '/2024' }, { html: 'x', site: 'mailto:a@b.example' }, { html: 'x', site: null }, { html: 'x', newlines: 'yes' }, { html: 'x', newlines: null }]) {
     assert.equal((await post('/api/html', body)).statusCode, 422, JSON.stringify(body));
   }
   assert.equal((await post('/api/html?dry_run=true', { html: 'x' })).statusCode, 400);

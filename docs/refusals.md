@@ -1607,11 +1607,15 @@ Written by `test/refusals.test.ts`, so don't edit it here. After changing or add
 
 **Something else next to the HTML**
 
-> This takes "html" and "site" and nothing else. Remove "dry\_run".
+> This takes "html", "site" and "newlines" and nothing else. Remove "dry\_run".
 
 **A site that is not a whole address**
 
 > "site" is the address the article was at, whole, like "https://www.example.com/2024/05/soup". Leave it out if there was none.
+
+**Newlines that are neither true nor false**
+
+> "newlines" is true if a blank line in the HTML starts a new paragraph, as in a WordPress database. Leave it out if not.
 
 **Tags too deep in each other**
 

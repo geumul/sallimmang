@@ -225,11 +225,16 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 `site` is where the article was, so that a link like `/tide` goes there. Leave it out if there was no such place. `text` is `null` when
 nothing's left. It's what you'd get by copying the article from a browser and pasting it in the admin.
 
+A database often has no `<p>` in it, only a blank line between two paragraphs. WordPress's does (`post_content`), and it puts the tags in
+when it shows the page. Send `"newlines": true` for those: a blank line starts a paragraph then, and a newline is a line break. Without
+it they're spaces, as in a browser. What's in square brackets there, like `[caption]`, comes through as words, so take that out first.
+
 `lost` is what the text can't hold, each kind once, and empty when everything came across. Run it over all of your articles and add these
 up before you save any, and you know what to look at.
 
 | `kind` | what `count` counts |
 | --- | --- |
+| `blank_line` | blank lines between words that were read as a space. You most likely want `"newlines": true` |
 | `picture` | pictures left out |
 | `embed` | videos, sound, and other pages shown in this one, left out |
 | `table` | tables that came in as plain lines, `|` between the cells |

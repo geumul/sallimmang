@@ -6,8 +6,9 @@ import { addressOf, blocksIn, nothingLeft, type Left, type Part, type PartElemen
 import { richToKeep, writeRich } from './rich-text.ts';
 
 // What the text can't hold, as a script is told. These are for good (rule 13).
-export type Kind = 'picture' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'comment' | 'deleted_word';
+export type Kind = 'blank_line' | 'picture' | 'embed' | 'table' | 'underline' | 'nested_list' | 'link_local' | 'crossed_out' | 'comment' | 'deleted_word';
 const KINDS: Record<keyof Left, Kind> = {
+  blanks: 'blank_line',
   pictures: 'picture',
   embeds: 'embed',
   tables: 'table',
@@ -19,6 +20,9 @@ const KINDS: Record<keyof Left, Kind> = {
   notes: 'comment',
   deleted: 'deleted_word',
 };
+
+// `site` is where the article was, so that a link like /2024/05/storm goes somewhere. With `newlines` they count, as in blocksIn.
+export type How = { site?: string | undefined; newlines?: boolean | undefined };
 
 export type FromHtml =
   | { ok: true; text: string | null; lost: { kind: Kind; count: number }[] }
@@ -38,16 +42,15 @@ class TooMuch extends Error {
 }
 
 // The text, and what it can't hold. By itself, so that a test can hold it against a browser's.
-export function readHtml(html: string, site?: string): { text: string; left: Left } {
+export function readHtml(html: string, { site, newlines }: How = {}): { text: string; left: Left } {
   const left = nothingLeft();
-  return { text: writeRich(blocksIn(bodyOf(html, site), left)), left };
+  return { text: writeRich(blocksIn(bodyOf(html, site), left, newlines)), left };
 }
 
-// `site` is where the article was, so that a link like /2024/05/storm goes somewhere.
-export function fromHtml(html: string, site?: string): FromHtml {
+export function fromHtml(html: string, how?: How): FromHtml {
   let read: { text: string; left: Left };
   try {
-    read = readHtml(html, site);
+    read = readHtml(html, how);
   } catch (error) {
     if (error instanceof TooMuch) return { ok: false, reason: error.reason };
     throw error;

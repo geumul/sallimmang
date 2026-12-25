@@ -19,8 +19,9 @@ export type PartElement = Part & {
 // What a paste had that this kind of text can't hold.
 // `marks` and `notes` are the comments of a Word document: where each one is, and the comments themselves.
 // `embeds` are what plays or is another page: a video, a map, a post from somewhere.
-export type Left = { pictures: number; embeds: number; tables: number; underlined: number; nested: number; inside: number; crossed: number; marks: number; notes: number; deleted: number };
-export const nothingLeft = (): Left => ({ pictures: 0, embeds: 0, tables: 0, underlined: 0, nested: 0, inside: 0, crossed: 0, marks: 0, notes: 0, deleted: 0 });
+// `blanks` are blank lines that were read as a space, as a browser does. Only a script is told: what's copied from a page has none.
+export type Left = { blanks: number; pictures: number; embeds: number; tables: number; underlined: number; nested: number; inside: number; crossed: number; marks: number; notes: number; deleted: number };
+export const nothingLeft = (): Left => ({ blanks: 0, pictures: 0, embeds: 0, tables: 0, underlined: 0, nested: 0, inside: 0, crossed: 0, marks: 0, notes: 0, deleted: 0 });
 
 type Look = { bold: boolean; italic: boolean; link?: string | undefined; crossed: boolean; under: boolean; pre: boolean };
 const PLAIN: Look = { bold: false, italic: false, crossed: false, under: false, pre: false };
@@ -53,12 +54,16 @@ function cardOf(element: HTMLElement): Picture {
   return { kind: 'picture', id: element.getAttribute('data-picture') ?? '', description: about, caption };
 }
 
-// The text in the box, or in a paste when there's a `left` to note what doesn't come along.
-export function blocksIn(root: Part, left?: Left): Block[] {
+// The text in the box, or in a paste when there's a `left` to note what doesn't come along. With `newlines`, a newline in it is a line
+// break and a blank line starts a paragraph: that's how WordPress keeps an article, and puts the tags in when it shows one.
+export function blocksIn(root: Part, left?: Left, newlines = false): Block[] {
   const blocks: Block[] = [];
   let place: Place = { in: 'text' };
   // Where the next words go. Undefined: they start something new.
   let into: Span[] | undefined;
+  // There was a blank line after the last words, and a <br> right before this.
+  let blank = false;
+  let broke = false;
   // The list being made out of Word's paragraphs, and how deep its items are.
   let word: { list: Block & { kind: 'list' }; level: number } | undefined;
 
@@ -94,7 +99,23 @@ export function blocksIn(root: Part, left?: Left): Block[] {
     }
     if (left) {
       text = text.replace(/\u200b/g, '');
-      if (!look.pre) text = text.replace(/[ \t\n\r\f]+/g, ' ');
+      if (!look.pre && newlines) {
+        // One at the end of a line that has its <br> already is only how it's written.
+        if (broke) text = text.replace(/^[^\S\n]*\n/, '');
+        text = text.replace(/[ \t\r\f]+/g, ' ');
+      } else if (!look.pre) {
+        let said = into !== undefined;
+        blank &&= said;
+        text.split(/\n[^\S\n]*\n/).forEach((part, i) => {
+          if (i > 0) blank = said;
+          if (part.trim() === '') return;
+          if (blank) left.blanks++;
+          blank = false;
+          said = true;
+        });
+        text = text.replace(/[ \t\n\r\f]+/g, ' ');
+      }
+      broke = false;
       // A browser writes some ordinary spaces this way. One between two words is somebody's own.
       text = text.replace(/\u00a0(?=[ \u00a0]|$)|(?<=^|[ \u00a0])\u00a0/g, ' ');
       if (text.startsWith(' ') && /\s$/.test(into?.at(-1)?.text ?? ' ')) text = text.slice(1);
@@ -188,6 +209,7 @@ export function blocksIn(root: Part, left?: Left): Block[] {
       } else if (tag === 'BR') {
         if (!left && place.in === 'heading') into = undefined;
         else into?.push({ text: '\n' });
+        broke = true;
       }
       else if (tag === 'TABLE' && left) {
         left.tables++;
@@ -195,7 +217,11 @@ export function blocksIn(root: Part, left?: Left): Block[] {
           into = undefined;
           (row.nodeName === 'CAPTION' ? [row] : [...row.children]).forEach((cell, i) => {
             if (i > 0) (into ??= start()).push({ text: ' | ' });
-            for (const { text } of blocksIn(cell, left).flatMap(linesIn)) (into ??= start()).push({ text });
+            blocksIn(cell, left, newlines).flatMap(linesIn).forEach((line, n) => {
+              // Two paragraphs in a cell are two words apart, not one word.
+              if (n > 0 && !/\s$/.test(into?.at(-1)?.text ?? ' ')) into!.push({ text: ' ' });
+              for (const { text } of line) (into ??= start()).push({ text });
+            });
           });
         }
         into = undefined;
@@ -236,11 +262,11 @@ function rowsOf(table: PartElement): PartElement[] {
   return [...table.children].flatMap((part) => (part.nodeName === 'TR' || part.nodeName === 'CAPTION' ? [part] : part.nodeName === 'TABLE' ? [] : rowsOf(part)));
 }
 
-function linesIn(block: Block): Span[] {
+function linesIn(block: Block): Span[][] {
   // Nothing that's read from a browser is a picture.
   if (block.kind === 'picture') return [];
   const lines = block.kind === 'list' ? block.items : block.kind === 'quote' ? block.paragraphs : [block.text];
-  return lines.flat().map(({ text }) => ({ text: text.replaceAll('\n', ' ') }));
+  return lines.map((line) => line.map(({ text }) => ({ text: text.replaceAll('\n', ' ') })));
 }
 
 function lookOf(element: PartElement, tag: string, look: Look, left: Left | undefined): Look {

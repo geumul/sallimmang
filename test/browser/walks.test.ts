@@ -588,6 +588,7 @@ test('what a script sends as HTML comes out as it does when it is pasted (#211)'
     '<span style="FONT-WEIGHT: 700 !important; font-style:italic">a</span><span style="text-decoration: underline line-through">b c</span><span style="display:block">d</span><pre>\n e  f\ng</pre>',
     '<p class=MsoListParagraph style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">1.<span>  </span></span>a</p><p class=MsoListParagraph style="mso-list:l0 level2 lfo1"><span style="mso-list:Ignore">o</span>b</p>',
     '<p>a<del cite="x">b c</del><span class="x msoDel"><del>d</del></span><del>e</del></p><template><p>q</template><style>p{}</style><!-- c --><math><mi>x',
+    'a\n\nb <i>\n \n</i>c\n&nbsp;\n<p>d\n\n</p>\n\n<table><tr><td><p>e</p><p>f </p>g</table>\n\n<pre>h\n\ni</pre>',
     '<p>a</div></p></p>b<h2>c<h3>d</h2>e<a href="https://f.example">f<a href="https://g.example">g</a>h<select><option>i</select>',
     '',
   ];

@@ -18,7 +18,7 @@ won't open it after.
 - **A script can bring in articles that are HTML**: `POST /api/html` gives back the formatted text for one, and what the text can't
   hold, each kind with a count ([how](docs/api.md#bring-in-html)).
 - Pasted into formatted text, a table inside a table no longer comes in more than once, and what a table is called comes with it.
-  Videos and other embeds are counted apart from pictures.
+  Videos and other embeds are counted apart from pictures. Two paragraphs in one cell no longer run into one word.
 - A mistake in what's published can be corrected while somebody's changes to the same entry wait: **fix what's published**, on
   the entry's page. Only the correction goes out, and the changes stay waiting ([how](docs/using.md)).
 - Under a box with a change that isn't published, when what apps get has changed since that change was started, the entry now says
